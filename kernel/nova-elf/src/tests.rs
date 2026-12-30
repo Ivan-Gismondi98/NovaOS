@@ -213,3 +213,20 @@ fn the_linked_base_is_removed() {
     let above = Program::parse_linked_at(&moved, BASE + 0x1000);
     assert_eq!(above.unwrap_err(), ElfError::Segments);
 }
+
+#[test]
+fn a_program_for_another_processor_is_accepted_only_on_request() {
+    let mut file = file(&headers());
+    put(&mut file, 18, &183_u16.to_le_bytes());
+    assert_eq!(
+        Program::parse_for(&file, 0, Machine::X86_64).unwrap_err(),
+        ElfError::Format
+    );
+    // Anche le correzioni degli indirizzi hanno un numero diverso.
+    assert_eq!(
+        Program::parse_for(&file, 0, Machine::Arm64).unwrap_err(),
+        ElfError::Relocation
+    );
+    put_u64(&mut file, DATA + 0x88, 1027);
+    assert!(Program::parse_for(&file, 0, Machine::Arm64).is_ok());
+}

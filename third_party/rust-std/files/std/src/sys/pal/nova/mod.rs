@@ -11,13 +11,8 @@ pub(crate) use environment::{Folder, environment, open_folder};
 use nova_program::files;
 use nova_rt::CallError;
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[cfg(not(test))]
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    crate::arch::naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 /// Il primo argomento distingue i servizi, il secondo è libero; il terzo è il canale con i dati di avvio oppure, per un
 /// servizio, quello del suo gestore.

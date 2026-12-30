@@ -2,6 +2,7 @@
 
 use std::fs;
 
+use crate::architecture::Architecture;
 use crate::cli::DesktopOptions;
 use crate::desktop::Script;
 use crate::{Error, disk, image, local_store, portable, scenario, std_library, vm, volume};
@@ -19,7 +20,11 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
     }
     if disk::path(&directory, 0).exists() {
         if options.is_updated {
-            volume::update_desktop(&directory, &std_library::programs()?)?;
+            volume::update_desktop(
+                &directory,
+                &std_library::programs(Architecture::X86_64)?,
+                Architecture::X86_64,
+            )?;
         } else {
             println!(
                 "Uso il disco della volta precedente, con i suoi programmi. Per aggiornarli: --update. Per ricominciare: --new"
@@ -40,7 +45,12 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
                 portable::Content::Complete,
             )?;
         } else {
-            volume::create_desktop(&partial, &std_library::programs()?, Script::Real)?;
+            volume::create_desktop(
+                &partial,
+                &std_library::programs(Architecture::X86_64)?,
+                Script::Real,
+                Architecture::X86_64,
+            )?;
         }
         if directory.exists() {
             fs::remove_dir_all(&directory)?;

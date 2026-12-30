@@ -1,6 +1,6 @@
 //! Dati propri di ogni thread.
 //!
-//! Il registro `fs` indica una tabella di puntatori, che ogni thread prepara prima di eseguire altro
+//! Un registro del processore (`fs` su x86-64, `tpidr_el0` su ARM64) indica una tabella di puntatori, che ogni thread prepara prima di eseguire altro
 //! codice. Le chiavi non si riutilizzano: sono poche e note alla compilazione.
 
 use crate::alloc::{GlobalAlloc, Layout, System};
@@ -27,12 +27,12 @@ static DESTRUCTORS: [Atomic<*mut ()>; COUNT] = [const { AtomicPtr::new(ptr::null
 pub(crate) unsafe fn init_thread() {
     // SAFETY: la dimensione non è zero.
     let table = unsafe { System.alloc_zeroed(TABLE) };
-    // SAFETY: la tabella resta valida fino a `end_thread`, e solo questo modulo usa `fs`.
+    // SAFETY: la tabella resta valida fino a `end_thread`, e solo questo modulo usa il registro.
     if table.is_null() || unsafe { nova_rt::thread::set_pointer(table) }.is_err() {
         rtabort!("no memory for thread local storage");
     }
     // Il primo posto non è una chiave: serve a ritrovare la tabella.
-    // SAFETY: `fs` indica la tabella.
+    // SAFETY: il registro indica la tabella.
     unsafe { set(0, table) };
 }
 
@@ -86,7 +86,20 @@ pub fn create(destructor: Option<Destructor>) -> Key {
 #[inline]
 pub unsafe fn set(key: Key, value: *mut u8) {
     // SAFETY: `create` limita le chiavi ai posti della tabella.
+    #[cfg(target_arch = "x86_64")]
     unsafe { asm!("mov qword ptr fs:[{} * 8], {}", in(reg) key, in(reg) value, options(nostack)) };
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: come sopra.
+    unsafe {
+        asm!(
+            "mrs {table}, tpidr_el0",
+            "str {value}, [{table}, {key}, lsl #3]",
+            table = out(reg) _,
+            key = in(reg) key,
+            value = in(reg) value,
+            options(nostack, preserves_flags)
+        );
+    };
 }
 
 /// # Safety
@@ -96,8 +109,20 @@ pub unsafe fn set(key: Key, value: *mut u8) {
 pub unsafe fn get(key: Key) -> *mut u8 {
     let value: *mut u8;
     // SAFETY: come sopra.
+    #[cfg(target_arch = "x86_64")]
     unsafe {
         asm!("mov {}, qword ptr fs:[{} * 8]", out(reg) value, in(reg) key, options(nostack, readonly));
+    }
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: come sopra.
+    unsafe {
+        asm!(
+            "mrs {value}, tpidr_el0",
+            "ldr {value}, [{value}, {key}, lsl #3]",
+            value = out(reg) value,
+            key = in(reg) key,
+            options(nostack, readonly, preserves_flags)
+        );
     }
     value
 }
