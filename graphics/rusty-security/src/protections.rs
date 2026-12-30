@@ -125,9 +125,9 @@ pub(crate) fn list(facts: &Facts) -> Vec<Protection> {
         ),
         always(
             "Disco",
-            "Non cifrato",
+            "Cifrato solo se l'hai scelto",
             false,
-            "NOVA OS non cifra ancora il disco: chi lo collega a un altro computer può leggere i documenti di tutti.",
+            "Se all'accensione NOVA OS non chiede una frase, chi collega il disco a un altro computer può leggere i documenti di tutti.",
         ),
         boot(facts.secure_boot),
     ]

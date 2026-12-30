@@ -216,6 +216,19 @@ fn one_header_is_enough() {
     );
 }
 
+/// Altrimenti chi ripara un filesystem scriverebbe sopra ai dati.
+#[test]
+fn a_volume_without_the_first_header_is_still_encrypted() {
+    let mut disk = made();
+    disk.write(0, &[0; 4096]).unwrap();
+    assert!(is_encrypted(&mut disk).unwrap());
+    // Un filesystem creato dopo, che non arriva a coprire la seconda.
+    let mut sector = [0; SECTOR];
+    sector[56..58].copy_from_slice(&[0x53, 0xef]);
+    disk.write(2, &sector).unwrap();
+    assert!(!is_encrypted(&mut disk).unwrap());
+}
+
 #[test]
 fn a_changed_key_is_noticed() {
     // Ogni parte di una chiave conta, dalla prima all'ultima. L'altra non ne risente.

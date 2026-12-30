@@ -27,6 +27,8 @@ pub struct Existing {
     /// Versione a cui si può tornare.
     pub previous: Option<Version>,
     pub has_documents: bool,
+    /// I documenti sono cifrati: da qui non si possono né copiare né controllare.
+    pub is_encrypted: bool,
     /// Versione che si trova sul supporto.
     pub available: Version,
 }
@@ -318,7 +320,9 @@ impl Setup {
             Some(version) => format!("Si avvia la versione {}.", number(version)),
             None => "Il disco non dice più quale versione avviare: serve reinstallare.".into(),
         };
-        let documents = if existing.has_documents {
+        let documents = if existing.is_encrypted {
+            "I documenti sono cifrati: da qui per ora non si aprono, e nessuna correzione li tocca."
+        } else if existing.has_documents {
             "I documenti si aprono."
         } else {
             "I documenti non si aprono: controllali."
@@ -335,7 +339,10 @@ impl Setup {
         };
         // Si può fare con qualunque danno, e conviene farlo per primo.
         let detail = "Su un disco USB, senza cambiare questo";
-        let mut items = vec![Node::list_item(SAVE, "files", "Copia i documenti", detail)];
+        let mut items = vec![
+            Node::list_item(SAVE, "files", "Copia i documenti", detail)
+                .disabled(existing.is_encrypted),
+        ];
         if is_damaged {
             items.push(item(
                 Fix::Table.id(),
@@ -351,7 +358,7 @@ impl Setup {
             "system-monitor",
             "Controlla i documenti",
             detail,
-            !is_damaged,
+            !is_damaged && !existing.is_encrypted,
         ));
         if let Some(previous) = existing.previous {
             let label = format!("Torna alla versione {}", number(previous));

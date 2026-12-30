@@ -13,12 +13,13 @@ use nova_fat::FatFileSystem;
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem};
 use nova_install_medium::MEDIUM_PARTITION;
 use nova_install_plan::{Content, EFI_SYSTEM, Mode, Plan, Sizes};
-use nova_installer::{Area, Source};
+use nova_installer::{Area, Data, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_vfs::{FileSystem, Kind, Name, Position};
 
+use crate::desktop::Script;
 use crate::scenario::{Devices, Medium};
-use crate::{Error, disk, external, image, installed, volume};
+use crate::{Error, disk, encrypted, external, image, installed, volume};
 
 const MIB: u64 = 1 << 20;
 const SECTORS_PER_MIB: u64 = MIB / SECTOR as u64;
@@ -48,6 +49,9 @@ const RESCUED: [&str; 2] = ["prova del recupero", "lettera.txt"];
 /// File di cui si perde il contenuto.
 const DAMAGED: &str = "rovinato.txt";
 const VERSION: [u32; 3] = [1, 0, 0];
+/// Chiave di recupero e utente dello scenario `installazione-cifrata`: gli stessi di `graphics/nova-desktop-test`.
+const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
+const USER: &str = "mario";
 
 pub(crate) struct Image {
     file: File,
@@ -128,8 +132,11 @@ impl Release {
             key: &volume::system_key().public(),
         };
         let content = reader(&self.content);
-        let folders = self.folders();
-        nova_installer::install(disk, plan, &source, &folders, content, now, |_, _| ())
+        let data = Data {
+            folders: &self.folders(),
+            encryption: None,
+        };
+        nova_installer::install(disk, plan, &source, data, content, now, |_, _| ())
             .map_err(|error| format!("installazione non riuscita: {error:?}"))?;
         Ok(())
     }
@@ -143,7 +150,13 @@ pub(crate) fn create(
     programs: &[(&str, PathBuf)],
     devices: Devices,
 ) -> Result<(), Error> {
-    let [system, data] = volume::separate_contents(directory, programs)?;
+    let [system, data] = if devices == Devices::Blank(Medium::Encrypted) {
+        let parts = volume::separate_desktop(directory, programs, Script::EncryptedSetup)?;
+        remove_files(&parts[1])?;
+        parts
+    } else {
+        volume::separate_contents(directory, programs)?
+    };
     let system_volume = directory.join(SYSTEM_VOLUME);
     volume::format_sealed(&system, &system_volume, SIZES.system * SECTOR as u64)?;
     let boot = directory.join("avvio.img");
@@ -169,7 +182,7 @@ pub(crate) fn create(
         )?;
     }
 
-    if matches!(devices, Devices::Blank(Medium::Window | Medium::Voice)) {
+    if matches!(devices, Devices::Blank(_)) && devices.has_assistant() {
         create_disk(directory, SMALL_DISK)?;
         let mut disk = create_empty(&disk::path(directory, 0), LARGE_DISK)?;
         return occupy(&mut disk);
@@ -512,8 +525,47 @@ fn folders(data: &Path) -> Result<Vec<String>, Error> {
     Ok(folders)
 }
 
+/// Un sistema appena installato ha solo cartelle vuote: applicazioni e scelte arrivano da chi lo usa.
+fn remove_files(data: &Path) -> Result<(), Error> {
+    let applications = data.join("programmi/applicazioni");
+    fs::remove_dir_all(&applications)?;
+    fs::create_dir(&applications)?;
+    let mut next = vec![data.to_path_buf()];
+    while let Some(folder) = next.pop() {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                next.push(entry.path());
+            } else {
+                fs::remove_file(entry.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Controlla che NOVA OS si sia avviato dal disco e che l'altro sistema, se c'era, sia intatto.
 pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
+    let data = check_system(directory, has_other)?;
+    volume::check_filesystem(&data)?;
+    installed::check_operations(&data, &["NOVA sessione-terminata ospite riuscita"])
+}
+
+/// Come [`check`], con i dati cifrati: dal disco non si legge nulla, e con la chiave di recupero si trova ciò che la prova
+/// ha fatto.
+pub(crate) fn check_encrypted(directory: &Path) -> Result<(), Error> {
+    let data = check_system(directory, false)?;
+    encrypted::reveal(
+        &data,
+        RECOVERY,
+        &[USER, "NOVA sessione-terminata", "lost+found"],
+    )?;
+    volume::check_filesystem(&data)?;
+    installed::check_operations(&data, &["NOVA sessione-terminata mario riuscita"])
+}
+
+/// Controlla tutto tranne i dati, di cui restituisce una copia.
+fn check_system(directory: &Path, has_other: bool) -> Result<PathBuf, Error> {
     let mut disk = open(&disk::path(directory, 0))?;
     let sectors = disk.sectors;
     let found = nova_install_plan::inspect(sectors, |sector, target| disk.read(sector, target))
@@ -558,8 +610,7 @@ pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
     }
     let data = directory.join("dati.img");
     extract(&disk, find(state.data)?, &data)?;
-    volume::check_filesystem(&data)?;
-    installed::check_operations(&data, &["NOVA sessione-terminata ospite riuscita"])
+    Ok(data)
 }
 
 /// Dopo l'installazione con l'assistente il disco troppo piccolo è ancora vuoto.

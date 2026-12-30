@@ -1687,6 +1687,7 @@ version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
  "nova-disk-format",
+ "nova-encrypted-volume",
  "nova-filesystem",
  "nova-install-plan",
  "nova-package",
@@ -2177,6 +2178,7 @@ name = "nova-recovery"
 version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
+ "nova-encrypted-volume",
  "nova-ext4-check",
  "nova-fat",
  "nova-filesystem",
@@ -2584,6 +2586,7 @@ dependencies = [
  "nova-driver-manifest",
  "nova-ethernet-driver",
  "nova-external-disks",
+ "nova-file-protocol",
  "nova-gpu-manager",
  "nova-host-text-driver",
  "nova-identity-client",
@@ -2614,6 +2617,7 @@ dependencies = [
  "nova-vpn-client",
  "nova-wifi-client",
  "nova-wireless-driver",
+ "zeroize",
 ]
 
 [[package]]

@@ -167,6 +167,8 @@ pub(crate) enum Script {
     Setup,
     /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
     SpokenSetup,
+    /// Come [`Self::Setup`], con i documenti cifrati, e poi il primo avvio dal disco.
+    EncryptedSetup,
     Repair,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
@@ -242,6 +244,7 @@ impl Script {
             Self::VaultCopy => "rustyvault-copia",
             Self::Setup => "installazione-guidata",
             Self::SpokenSetup => "installazione-voce",
+            Self::EncryptedSetup => "installazione-cifrata",
             Self::Repair => "riparazione-guidata",
             Self::Real => "desktop-vero",
         }
@@ -632,6 +635,14 @@ pub(crate) fn check_setup(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_spoken_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::SpokenSetup, directory, log, end)
+}
+
+pub(crate) fn check_encrypted_setup(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::EncryptedSetup, directory, log, end)
 }
 
 /// Frasi che la prova lascia finire, una per riga.

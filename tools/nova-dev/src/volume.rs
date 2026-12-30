@@ -1770,6 +1770,7 @@ fn prepare_desktop<'a>(
         | Script::Suspension(_)
         | Script::Setup
         | Script::SpokenSetup
+        | Script::EncryptedSetup
         | Script::Repair
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
@@ -1872,6 +1873,7 @@ fn prepare_desktop<'a>(
     if !matches!(
         script,
         Script::Login
+            | Script::EncryptedSetup
             | Script::Reader
             | Script::Voice
             | Script::NaturalVoice

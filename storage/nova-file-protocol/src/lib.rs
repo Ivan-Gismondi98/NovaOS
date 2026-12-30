@@ -55,9 +55,14 @@ pub mod owner {
     /// farebbe il driver di un disco. Handle: un canale verso la partizione. Dati: i KiB che il calcolo può occupare, su 4
     /// byte, e la frase, al massimo [`MAX_SECRET`] byte. Risposta: [`READY`] senza dati, oppure [`FAILED`] con un
     /// [`Locked`]. I [`CLIENT`] non hanno dati: il loro canale raggiunge tutto il contenuto.
+    ///
+    /// Se i KiB sono zero non c'è nulla da calcolare: al posto della frase c'è la chiave dei dati, ottenuta con [`DERIVE`].
     pub const UNLOCK: u32 = 8;
     /// Dopo [`UNLOCK`], se il disco era sparito: un canale nuovo verso la stessa partizione.
     pub const DISK: u32 = 9;
+    /// Come [`UNLOCK`], ma il servizio termina dopo aver risposto [`READY`] con la chiave dei dati. Provare una frase occupa
+    /// molta memoria: così la occupa un processo che dura pochi istanti, e non quello che poi serve i dati.
+    pub const DERIVE: u32 = 10;
     pub const MAX_SECRET: usize = 512;
 
     /// Perché un volume cifrato non si apre.

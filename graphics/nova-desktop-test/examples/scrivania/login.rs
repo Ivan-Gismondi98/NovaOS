@@ -40,6 +40,10 @@ impl Accounts for Fake {
         use nova_login::Request;
 
         let mut world = self.0.borrow_mut();
+        let refusal = match request {
+            Request::OpenData { .. } => Refusal::Phrase,
+            _ => Refusal::Wrong,
+        };
         let is_right = match request {
             Request::SetUp { name, password } => {
                 world.user = Some((name.into(), password.into()));
@@ -50,11 +54,15 @@ impl Accounts for Fake {
                 user.is_some_and(|user| (&*user.0, &*user.1) == (name, password))
             }
             Request::Guest => true,
+            Request::OpenData { phrase } => {
+                let user = world.user.as_ref();
+                user.is_some_and(|user| user.1 == phrase)
+            }
         };
         world.answer = Some(if is_right {
             Ok(())
         } else {
-            Err(Refusal::Wrong)
+            Err(refusal)
         });
     }
 

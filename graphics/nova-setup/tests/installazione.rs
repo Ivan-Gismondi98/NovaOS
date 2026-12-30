@@ -13,10 +13,12 @@ use nova_display_protocol::{Configuration, EventKind, Scale, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_setup::{
-    Computer, Documents, Drive, End, Existing, Failure, Fix, News, Place, Saved, Setup, Trouble,
+    Computer, Documents, Drive, End, Existing, Failure, Fix, News, Place, Saved, Secrets, Setup,
+    Trouble,
 };
-use nova_ui::core::{Action, SemanticNode};
+use nova_ui::core::{Action, EditCommand, SemanticNode};
 use nova_ui::{Application as _, View};
+use zeroize::Zeroizing;
 
 const GIB: u64 = (1 << 30) / SECTOR as u64;
 
@@ -24,6 +26,7 @@ const GIB: u64 = (1 << 30) / SECTOR as u64;
 struct World {
     news: VecDeque<News>,
     installed: Vec<(usize, Plan)>,
+    secrets: Option<Secrets>,
     looks: usize,
     checks: Vec<usize>,
     fixes: Vec<(usize, Fix)>,
@@ -43,8 +46,14 @@ impl Computer for Fake {
         self.0.borrow_mut().news.pop_front()
     }
 
-    fn install(&mut self, number: usize, plan: &Plan) {
-        self.0.borrow_mut().installed.push((number, plan.clone()));
+    fn recovery_key(&mut self) -> Option<Zeroizing<String>> {
+        Some(Zeroizing::new(KEY.into()))
+    }
+
+    fn install(&mut self, number: usize, plan: &Plan, secrets: Option<Secrets>) {
+        let mut world = self.0.borrow_mut();
+        world.installed.push((number, plan.clone()));
+        world.secrets = secrets;
     }
 
     fn check_documents(&mut self, number: usize) {
@@ -150,6 +159,11 @@ impl User {
         self.view.semantics(&self.setup)
     }
 
+    /// Anche negli errori dei campi e in ciò che contengono.
+    fn describes(&mut self, text: &str) -> bool {
+        format!("{:?}", self.nodes()).contains(text)
+    }
+
     fn has(&mut self, text: &str) -> bool {
         self.nodes().iter().any(|node| node.name.contains(text))
     }
@@ -174,11 +188,23 @@ impl User {
         self.view.invalidate();
     }
 
+    fn write(&mut self, field: &str, text: &str) {
+        let id = self.find(field).id.unwrap();
+        self.setup.act(Action::Edit(id, EditCommand::SelectAll));
+        for letter in text.chars() {
+            let command = EditCommand::Insert(letter);
+            self.setup.act(Action::Edit(id, command));
+        }
+        self.view.invalidate();
+    }
+
     fn installed(&self) -> usize {
         self.world.borrow().installed.len()
     }
 }
 
+const KEY: &str = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV";
+const ENCRYPT: &str = "Cifra documenti e applicazioni (sperimentale)";
 const AGREE: &str = "Ho capito: ciò che è elencato andrà perso";
 
 #[test]
@@ -221,6 +247,70 @@ fn data_is_erased_only_after_a_second_confirmation() {
     user.click(AGREE);
     user.click("Cancella e installa");
     assert_eq!(user.installed(), 1);
+}
+
+/// Il disco cambia solo quando la frase è buona e la chiave di recupero è stata davvero copiata.
+#[test]
+fn encryption_needs_a_phrase_and_a_copied_key() {
+    let mut user = User::new([News::Drives(vec![drive(3, 64 * GIB, &[])])]);
+    user.click("Installa");
+    user.click("Continua");
+    user.click(ENCRYPT);
+    user.click("Continua");
+    for (phrase, again, problem) in [
+        ("corta", "corta", "almeno 12"),
+        ("abababababababab", "abababababababab", "più vari"),
+        ("quattro gatti neri", "quattro gatti ner", "diverse"),
+    ] {
+        user.write("Frase", phrase);
+        user.write("Ripeti la frase", again);
+        user.click("Continua");
+        assert!(user.describes(problem), "{problem}");
+        assert!(!user.has("0123"));
+    }
+    user.write("Ripeti la frase", "quattro gatti neri");
+    assert!(!user.describes("quattro"));
+    user.click("Continua");
+    assert!(user.has("0123 4567 89AB CDEF") && user.has("GHJK MNPQ RSTV"));
+    user.click("L'ho copiata");
+    user.write("Chiave di recupero", "0123 4567 89AB CDEF GHJK MNPQ RSTW");
+    user.click("Installa");
+    assert!(user.describes("Non è la chiave"));
+    assert_eq!(user.installed(), 0);
+    // Tornando a guardarla resta la stessa.
+    user.click("Indietro");
+    assert!(user.has("0123 4567 89AB CDEF"));
+    user.click("L'ho copiata");
+    user.write("Chiave di recupero", "0123 4567 89ab cdef ghjk mnpq rstv");
+    user.click("Installa");
+    let world = user.world.borrow();
+    assert_eq!(world.installed.len(), 1);
+    let secrets = world.secrets.as_ref().unwrap();
+    assert_eq!(
+        (&**secrets.phrase, &**secrets.recovery),
+        ("quattro gatti neri", KEY)
+    );
+}
+
+#[test]
+fn encryption_can_be_given_up() {
+    let windows = Guid::new(0xebd0_a0a2_b9e5_4433_87c0_68b6_b726_99c7);
+    let disk = drive(0, 64 * GIB, &[(windows, 2048, 60 * GIB)]);
+    let mut user = User::new([News::Drives(vec![disk])]);
+    user.click("Installa");
+    user.click("Continua");
+    user.click(ENCRYPT);
+    user.click(AGREE);
+    user.click("Continua");
+    user.write("Frase", "quattro gatti neri");
+    user.click("Indietro");
+    // Anche la conferma va data di nuovo.
+    assert!(user.is_disabled("Continua"));
+    user.click(ENCRYPT);
+    user.click(AGREE);
+    user.click("Cancella e installa");
+    assert_eq!(user.installed(), 1);
+    assert!(user.world.borrow().secrets.is_none());
 }
 
 #[test]
@@ -341,6 +431,7 @@ fn broken() -> Drive {
             active: None,
             previous: None,
             has_documents: true,
+            is_encrypted: false,
             available: [1, 2, 3],
         }),
         ..drive(
@@ -358,6 +449,7 @@ fn intact() -> Drive {
         active: Some([1, 2, 0]),
         previous: Some([1, 1, 0]),
         has_documents: true,
+        is_encrypted: false,
         available: [1, 2, 3],
     });
     drive
@@ -541,4 +633,17 @@ fn a_failed_copy_can_be_repeated() {
         too_large: 1,
     })));
     assert!(user.has("2 elementi") && user.has("è finito il posto"));
+}
+
+/// Su un disco cifrato si può ancora reinstallare il sistema, ma non toccare i documenti.
+#[test]
+fn encrypted_documents_are_not_repaired() {
+    let mut drive = intact();
+    if let Some(existing) = &mut drive.existing {
+        existing.is_encrypted = true;
+        existing.has_documents = false;
+    }
+    let mut user = repair(drive);
+    assert!(user.has("I documenti sono cifrati"));
+    assert!(user.is_disabled("Copia i documenti") && user.is_disabled("Controlla i documenti"));
 }

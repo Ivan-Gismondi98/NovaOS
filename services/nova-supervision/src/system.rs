@@ -43,5 +43,15 @@ pub const RESTART: u32 = 11;
 pub const LOG_IN: u32 = 12;
 /// Byte del nome in [`LOG_IN`], al massimo.
 pub const MAX_USER: usize = 64;
+/// Primo messaggio per il programma di accesso, al posto di [`LOG_IN`]: i dati del computer sono cifrati e va chiesta la
+/// frase che li apre. Il programma può anche chiedere [`RESTART`], o terminare per spegnere.
+pub const ASK_PHRASE: u32 = 13;
+/// La frase, o la chiave di recupero. Dati: testo, al massimo [`MAX_PHRASE`] byte. Risposta: [`PHRASE_CHECKED`].
+pub const PHRASE: u32 = 14;
+/// Dati: un byte, zero se i dati sono aperti e il programma deve terminare, altrimenti
+/// `nova_file_protocol::owner::Locked`.
+pub const PHRASE_CHECKED: u32 = 15;
+/// Byte della frase in [`PHRASE`], al massimo.
+pub const MAX_PHRASE: usize = 256;
 /// Nome del canale verso il programma iniziale.
 pub const SERVICE: &str = "sistema";

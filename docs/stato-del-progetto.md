@@ -46,7 +46,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Browser | NOVA Browser: schede, preferiti, cronologia cifrata, scaricamenti, cookie, audio e video nei formati liberi, WebAssembly. Provato anche con siti veri, in una macchina virtuale con virtualizzazione |
 | Programmi per Linux | VSCodium, Claude Code, ArtCraft e Brave, in un recinto |
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
-| Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, formato cifrato LUKS2 |
+| Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
 | Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
 | AI | Un modello locale risponde a una domanda, senza rete. Spenta finché non la si accende |
 | ARM64 | Processori, memoria, programmi isolati, interrupt e driver dei dispositivi |
@@ -55,7 +55,6 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 
 | Dove | Contenuto | Punto |
 |---|---|---|
-| `claude/disco-cifrato-avvio` | Installazione con i dati cifrati e frase all'accensione | Finita e provata in QEMU; si riallinea a `main`, poi si unisce |
 | `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta; prove in QEMU in corso |
 | `claude/project-thread-vy2cal` | AI: meno memoria, permessi per misure, documenti e domande ricordate | Prova in QEMU in corso |
 | `claude/arm64-tappe-4-6` | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux | Scritte; si riallineano a `main` una alla volta |
@@ -85,7 +84,6 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | Contesto dell'AI e permessi, assistente, automazioni, consigli, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
 | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux, sospensione | 18 | 0,31 ciascuna |
 | Un motore per ogni sito, Web Shield, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
-| Cifratura del disco | 8 | 0,13 |
 | Installazione senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
 | Servizi per sviluppatori | 14 | 0,11 |

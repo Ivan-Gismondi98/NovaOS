@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use nova_identity_client::{Reply, Request, Ticket};
+use nova_identity_client::{Identity, Reply, Request, Ticket};
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::{CallError, process};
 use nova_supervision::system;
@@ -15,6 +15,14 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Che cosa ha chiesto prima di terminare.
 pub(crate) enum Answer {
     Ticket(Ticket),
+    Restart,
+    Nothing,
+}
+
+/// Vedere [`Guard::wish`].
+pub(crate) enum Wish {
+    /// Byte della frase.
+    Phrase(usize),
     Restart,
     Nothing,
 }
@@ -39,10 +47,59 @@ impl Guard {
         let (Reply::Shared, Some(identity)) = (reply, identity) else {
             return Err(Problem::Reply);
         };
+        Self::launch(system, (system::LOG_IN, name), Some(identity), pages)
+    }
+
+    /// Avvia lo stesso programma per chiedere la frase dei dati cifrati. I servizi con gli utenti sono in quei dati.
+    pub(crate) fn start_for_phrase(
+        system: &mut System<'_>,
+        pages: u64,
+    ) -> Result<Option<Self>, Problem> {
+        Self::launch(system, (system::ASK_PHRASE, ""), None, pages)
+    }
+
+    /// Ciò che il programma ha chiesto finora, se cerca di aprire i dati cifrati.
+    pub(crate) fn wish(&self, phrase: &mut [u8; system::MAX_PHRASE]) -> Result<Wish, Problem> {
+        match self.channel.receive(phrase, NOW) {
+            Ok(received) => match (received.protocol, received.kind) {
+                (system::PROTOCOL, system::PHRASE) => Ok(Wish::Phrase(received.length)),
+                (system::PROTOCOL, system::RESTART) => Ok(Wish::Restart),
+                _ => Err(Problem::Reply),
+            },
+            // Se il programma è finito se ne accorge chi chiama.
+            Err(CallError::TimedOut | CallError::Closed) => Ok(Wish::Nothing),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Esito di [`Wish::Phrase`].
+    pub(crate) fn answer_phrase(&self, result: u8) -> Result<(), Problem> {
+        let mut message = Message {
+            protocol: system::PROTOCOL,
+            kind: system::PHRASE_CHECKED,
+            data: &[result],
+            ..Message::default()
+        };
+        match self.channel.send(&mut message, NOW) {
+            Ok(()) | Err(CallError::Closed) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn channel(&self) -> &Handle {
+        &self.channel.0
+    }
+
+    fn launch(
+        system: &mut System<'_>,
+        (kind, name): (u32, &str),
+        identity: Option<Identity>,
+        pages: u64,
+    ) -> Result<Option<Self>, Problem> {
         let [channel, far] = Channel::pair()?;
         let mut message = Message {
             protocol: system::PROTOCOL,
-            kind: system::LOG_IN,
+            kind,
             data: name.as_bytes(),
             ..Message::default()
         };
@@ -55,7 +112,7 @@ impl Guard {
             threads: LOGIN_THREADS,
             home: None,
             services: [
-                Some((nova_identity_protocol::SERVICE, identity.0)),
+                identity.map(|identity| (nova_identity_protocol::SERVICE, identity.0)),
                 Some((system::SERVICE, far)),
                 has_display.then_some((nova_display_client::SERVICE, display)),
                 None,

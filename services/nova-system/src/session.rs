@@ -52,7 +52,7 @@ impl Session {
         };
         drop(folder);
         let programs = volumes.open(Access::READ, PROGRAMS)?;
-        let applications = if volumes.are_separate() {
+        let applications = if volumes.are_separate() && !volumes.is_locked {
             Some(volumes.open(Access::READ, APPLICATIONS)?)
         } else {
             None

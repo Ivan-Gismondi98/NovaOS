@@ -47,6 +47,8 @@ pub enum Purpose {
     /// Il computer non ha ancora utenti.
     SetUp,
     LogIn,
+    /// I dati del computer sono cifrati: serve la frase, prima ancora di sapere chi sono gli utenti.
+    OpenData,
     /// Lo schermo è bloccato da questo utente, l'unico che può sbloccarlo.
     Unlock(String),
 }
@@ -54,9 +56,19 @@ pub enum Purpose {
 /// Richiesta al servizio delle identità. Dura apposta a lungo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request<'a> {
-    SetUp { name: &'a str, password: &'a str },
-    LogIn { name: &'a str, password: &'a str },
+    SetUp {
+        name: &'a str,
+        password: &'a str,
+    },
+    LogIn {
+        name: &'a str,
+        password: &'a str,
+    },
     Guest,
+    /// Una frase, o la chiave di recupero.
+    OpenData {
+        phrase: &'a str,
+    },
 }
 
 /// Motivo per cui non si entra.
@@ -70,6 +82,12 @@ pub enum Refusal {
     Name,
     /// Password nuova troppo corta, troppo lunga o uguale al nome.
     Password,
+    /// La frase non apre i dati.
+    Phrase,
+    /// I dati ci sono, ma le chiavi sul disco sono rovinate o di un tipo sconosciuto.
+    Damaged,
+    /// Il calcolo richiede più memoria di quella libera.
+    Memory,
     Unavailable,
 }
 
@@ -109,6 +127,11 @@ pub struct Login {
 
 impl Login {
     pub fn new(accounts: Box<dyn Accounts>, purpose: Purpose) -> Self {
+        let focus = if purpose == Purpose::OpenData {
+            PASSWORD
+        } else {
+            NAME
+        };
         Self {
             accounts,
             purpose,
@@ -119,7 +142,7 @@ impl Login {
             is_done: false,
             problem: None,
             blocked_until: None,
-            focus: (0, NAME),
+            focus: (0, focus),
             keyboard: None,
             has_asked_keyboard: false,
         }
@@ -149,6 +172,15 @@ impl Login {
             return;
         }
         self.problem = None;
+        if self.purpose == Purpose::OpenData {
+            let phrase = self.password.text();
+            if phrase.is_empty() {
+                return self.refuse(PASSWORD, "Scrivi la frase");
+            }
+            self.accounts.ask(Request::OpenData { phrase });
+            self.is_waiting = true;
+            return;
+        }
         let name = match &self.purpose {
             Purpose::Unlock(name) => name.as_str(),
             _ => self.name.text().trim(),
@@ -206,6 +238,12 @@ impl Login {
                     "Servono almeno 8 caratteri, diversi dal nome utente",
                 );
             }
+            Refusal::Phrase => {
+                self.password = TextEdit::secret();
+                self.refuse(PASSWORD, "Frase errata");
+            }
+            Refusal::Damaged => self.refuse(PASSWORD, "Le chiavi sul disco sono danneggiate"),
+            Refusal::Memory => self.refuse(PASSWORD, "La memoria del computer non basta"),
             Refusal::Unavailable => self.refuse(PASSWORD, "Il controllo non è riuscito. Riprova"),
         }
     }
@@ -234,6 +272,10 @@ impl Login {
                 "Crea il primo utente. Potrà installare applicazioni e creare altri utenti.",
             ),
             Purpose::LogIn => ("NOVA OS", "Scrivi nome e password per entrare."),
+            Purpose::OpenData => (
+                "Dati cifrati",
+                "Scrivi la frase del disco. Se l'hai dimenticata, usa la chiave di recupero.",
+            ),
             Purpose::Unlock(name) => (name, "Lo schermo è bloccato."),
         }
     }
@@ -247,7 +289,9 @@ impl Application for Login {
             centered(Node::picture("simbolo", LOGO_SIZE)),
             centered(Node::text(title, TextRole::Title)),
             match self.purpose {
-                Purpose::SetUp => Node::paragraph(text, TextRole::Body).secondary(),
+                Purpose::SetUp | Purpose::OpenData => {
+                    Node::paragraph(text, TextRole::Body).secondary()
+                }
                 _ => centered(Node::text(text, TextRole::Body).secondary()),
             },
         ];
@@ -258,10 +302,12 @@ impl Application for Login {
                 .width(Length::Fill)
         };
         let is_unlock = matches!(self.purpose, Purpose::Unlock(_));
-        if !is_unlock {
+        let is_data = self.purpose == Purpose::OpenData;
+        if !is_unlock && !is_data {
             rows.push(field(NAME, "Nome", &self.name));
         }
-        rows.push(field(PASSWORD, "Password", &self.password));
+        let label = if is_data { "Frase" } else { "Password" };
+        rows.push(field(PASSWORD, label, &self.password));
         if self.purpose == Purpose::SetUp {
             rows.push(field(AGAIN, "Ripeti la password", &self.again));
         }
@@ -270,6 +316,7 @@ impl Application for Login {
             _ if is_busy => "Controllo in corso",
             Purpose::SetUp => "Crea ed entra",
             Purpose::LogIn => "Entra",
+            Purpose::OpenData => "Apri",
             Purpose::Unlock(_) => "Sblocca",
         };
         let is_disabled = is_busy || self.blocked_until.is_some();
