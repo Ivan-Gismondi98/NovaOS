@@ -9,6 +9,7 @@ mod defenses;
 mod exceptions;
 mod firmware;
 mod interrupts;
+mod messages;
 mod missing;
 mod paging;
 mod processors;
@@ -31,9 +32,10 @@ pub use interrupts::{
     REFERENCE_NAME, ReferenceCounter, controller_id, enable_interrupts, init_interrupts,
     interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
 };
+pub use messages::{connect_device, disconnect_device, init_messages, message_memory};
 pub use missing::{
-    KeyboardController, MISSING, PciPorts, board_date, device_message, is_virtual_machine,
-    leave_processor, protected_entry, resume_processor, sleep,
+    KeyboardController, MISSING, PciPorts, board_date, is_virtual_machine, leave_processor,
+    protected_entry, resume_processor, sleep,
 };
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub use processors::{

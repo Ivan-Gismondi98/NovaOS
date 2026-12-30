@@ -34,8 +34,6 @@ mod wayland;
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
-
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::log_format;
@@ -55,12 +53,7 @@ static HEAP: Heap = Heap::new();
 const NOT_EXECUTABLE: u32 = 126;
 const NOT_FOUND: u32 = 127;
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 /// `number` e `parent` sono i numeri dei processi, se lo avvia un altro programma per Linux.
 extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {

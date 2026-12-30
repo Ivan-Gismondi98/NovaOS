@@ -3,10 +3,10 @@
 //! I nomi esistono perché il kernel è uno solo. Dove l'interfaccia prevede l'assenza, la risposta è «assente»;
 //! altrimenti usarli ferma il kernel con un messaggio. Nessuna funzione finge di riuscire.
 
-use crate::{BoardDate, InterruptMessage, SleepRegisters};
+use crate::{BoardDate, SleepRegisters};
 
 /// Parti che mancano per completare l'avvio, da mostrare quando il kernel si ferma.
-pub const MISSING: Option<&str> = Some("driver e programma iniziale");
+pub const MISSING: Option<&str> = Some("il programma iniziale");
 
 pub(super) fn stop(what: &str) -> ! {
     panic!("non ancora disponibile su ARM64: {what}")
@@ -75,11 +75,6 @@ impl PciPorts {
     ) {
         match *self {}
     }
-}
-
-#[must_use]
-pub fn device_message(_index: usize) -> InterruptMessage {
-    stop("interrupt dei dispositivi")
 }
 
 // Orologio della scheda madre.
