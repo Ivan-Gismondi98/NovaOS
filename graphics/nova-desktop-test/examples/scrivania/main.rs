@@ -1460,7 +1460,7 @@ fn mario_engines(session: &mut Session) -> Outcome {
         session,
         "negozio.prova/seguito",
         "Nessuno ti segue - ",
-        "seguito",
+        "primo-motore",
     )?;
     open_site(
         session,
