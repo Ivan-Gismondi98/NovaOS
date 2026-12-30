@@ -15,6 +15,8 @@ const DISCONNECT: WidgetId = WidgetId::new("scollega-wifi");
 const CONNECT: WidgetId = WidgetId::new("collega-wifi");
 const OTHER: WidgetId = WidgetId::new("altra-wifi");
 const FORGET: WidgetId = WidgetId::new("dimentica-wifi");
+/// Presentarsi a una rete conservata con l'indirizzo della scheda.
+const CARD_ADDRESS: WidgetId = WidgetId::new("indirizzo-wifi");
 /// Nome di una rete nascosta.
 const WIFI_NAME: WidgetId = WidgetId::new("nome-wifi");
 const WIFI_PASSWORD: WidgetId = WidgetId::new("password-wifi");
@@ -39,6 +41,16 @@ pub struct NearNetwork {
     pub security: Security,
 }
 
+/// Una rete con una password conservata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedNetwork {
+    pub ssid: Vec<u8>,
+    /// Indirizzo con cui il computer si presenta, se è già stato scelto e la scheda c'è.
+    pub address: Option<[u8; 6]>,
+    /// È quello della scheda, uguale in tutte le reti che lo usano.
+    pub is_card: bool,
+}
+
 /// Ciò che si sa del Wi-Fi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wifi {
@@ -50,8 +62,7 @@ pub struct Wifi {
     pub ssid: Vec<u8>,
     /// Dal segnale più forte.
     pub networks: Vec<NearNetwork>,
-    /// Nomi delle reti con una password conservata.
-    pub saved: Vec<Vec<u8>>,
+    pub saved: Vec<SavedNetwork>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,6 +80,11 @@ pub enum WifiChange<'a> {
     Disconnect,
     /// Elimina la password conservata.
     Forget(&'a [u8]),
+    /// Si presenta a una rete conservata con l'indirizzo della scheda, o con uno solo per lei.
+    ChooseAddress {
+        ssid: &'a [u8],
+        is_card: bool,
+    },
 }
 
 /// La rete che l'utente sta scegliendo.
@@ -94,6 +110,11 @@ pub(crate) struct View {
 
 fn show(ssid: &[u8]) -> String {
     Name(ssid).to_string()
+}
+
+/// Come lo scrivono i router.
+fn show_address(address: [u8; 6]) -> String {
+    address.map(|byte| format!("{byte:02X}")).join(":")
 }
 
 fn reason(failure: Failure) -> &'static str {
@@ -148,7 +169,7 @@ impl Wifi {
     }
 
     fn is_saved(&self, ssid: &[u8]) -> bool {
-        self.saved.iter().any(|saved| saved == ssid)
+        self.saved.iter().any(|saved| saved.ssid == ssid)
     }
 
     fn show_state(&self, last: &[u8]) -> Node {
@@ -249,15 +270,22 @@ impl Wifi {
                 "Dopo il tuo accesso il computer si collega da solo a queste reti. Le password sono cifrate, e solo tu \
                  puoi usarle.",
             ),
+            caption(
+                "In ogni rete il computer usa un indirizzo diverso, così chi ne gestisce più d'una non lo riconosce. \
+                 Se una rete ammette solo i computer in un elenco, aggiungi l'indirizzo che vedi qui, oppure usa \
+                 quello della scheda.",
+            ),
         ];
-        for (index, ssid) in (0..).zip(&self.saved) {
-            nodes.push(
-                Node::row([
-                    Node::paragraph(show(ssid), TextRole::Body),
-                    Node::button(FORGET.item(index), "Dimentica", ButtonStyle::Secondary),
-                ])
-                .gap(base::SPACE_2),
-            );
+        for (index, saved) in (0..).zip(&self.saved) {
+            let name = show(&saved.ssid);
+            let details = match saved.address {
+                Some(address) => format!("Indirizzo {}", show_address(address)),
+                None => "Indirizzo non ancora scelto".into(),
+            };
+            let forget = Node::button(FORGET.item(index), "Dimentica", ButtonStyle::Secondary);
+            nodes.push(line(&name, details, Some(forget)));
+            let label = format!("Usa l'indirizzo della scheda per {name}");
+            nodes.push(Node::switch(CARD_ADDRESS.item(index), label, saved.is_card));
         }
         Some(group(nodes))
     }
@@ -423,9 +451,21 @@ impl Settings {
                         self.wifi.draft = Some(Draft::new(ssid, is_open));
                         self.scroll = 0.0;
                     }
-                } else if let Some((_, ssid)) = saved.find(|(index, _)| id == FORGET.item(*index)) {
-                    let ssid = ssid.clone();
-                    self.change_wifi(WifiChange::Forget(&ssid));
+                } else if let Some((index, network)) = saved.find(|(index, _)| {
+                    [FORGET, CARD_ADDRESS]
+                        .map(|it| it.item(*index))
+                        .contains(&id)
+                }) {
+                    let network = network.clone();
+                    let ssid = &network.ssid;
+                    self.change_wifi(if id == FORGET.item(index) {
+                        WifiChange::Forget(ssid)
+                    } else {
+                        WifiChange::ChooseAddress {
+                            ssid,
+                            is_card: !network.is_card,
+                        }
+                    });
                 } else {
                     return false;
                 }

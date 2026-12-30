@@ -101,6 +101,11 @@ Un amministratore riscrive la propria password prima di cambiarle, di nuovo dopo
 2. «Collega» chiede la password. Se la rete la accetta, si conserva cifrata; altrimenti la pagina dice perché il collegamento non è riuscito.
 3. Dopo ogni accesso il computer si collega da solo a una delle reti conservate. «Dimentica» elimina la password.
 4. «Rete nascosta» serve per una rete che non mostra il proprio nome.
+5. Tra le reti conservate si legge l'[indirizzo](../network/wifi.md#indirizzo-del-computer) con cui il computer si presenta a ognuna, da copiare nel router se ammette solo i computer in un elenco. «Usa l'indirizzo della scheda» lo sostituisce con quello del costruttore, solo per quella rete.
+
+![La pagina Wi-Fi in NOVA Pure: tra le reti conservate, NOVA tre con l'indirizzo della scheda](../design/prototipo/nova-os-wifi-indirizzo.jpg)
+
+*Schermata reale in QEMU, dopo aver scelto l'indirizzo della scheda per la rete «NOVA tre».*
 
 Una rete aperta si può usare dopo un avviso, ma non si conserva. Ogni utente vede solo le proprie reti conservate; un ospite non può scegliere la rete. Come funziona e con quali reti: [Wi-Fi](../network/wifi.md). Le scelte sono nella [decisione 0312](../decisions/0312-reti-wifi-e-password.md).
 

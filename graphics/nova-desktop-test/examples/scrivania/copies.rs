@@ -85,7 +85,8 @@ impl Copies {
     }
 }
 
-/// Parte della pagina delle copie che cambia ogni volta: la chiave, le date e le quantità.
+/// Parte delle impostazioni che cambia ogni volta: la chiave delle copie, le date, le quantità e l'indirizzo casuale
+/// scelto per una rete Wi-Fi.
 pub(crate) fn measured(node: &SemanticNode) -> Option<Rect> {
     let Rect {
         x,
@@ -96,7 +97,8 @@ pub(crate) fn measured(node: &SemanticNode) -> Option<Rect> {
     let is_measured = matches!(node.role, Role::Text | Role::Heading)
         && (KEY.starts_with(&node.name)
             || node.name.contains(" 2026, ")
-            || node.name.contains(" file, "));
+            || node.name.contains(" file, ")
+            || node.name == crate::services::OWN_ADDRESS_TEXT);
     // Un altro testo può essere un po' più largo, da una parte o dall'altra.
     let more = width * 0.3;
     is_measured.then(|| Rect::new(x - more, y, width + 2.0 * more, height))
