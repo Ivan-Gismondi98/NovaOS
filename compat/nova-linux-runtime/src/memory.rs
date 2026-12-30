@@ -7,10 +7,10 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::{ptr, slice};
 
-use crate::shared::View;
+use crate::shared::{PROGRAM_END, View};
 use nova_linux_abi::{Access, Action, Area, Areas, Errno, MAX_PATH, PAGE, round_up};
 use nova_rt::placed::{place, protect, remove};
-use nova_rt::{PLACED_END, PLACED_START, PlacedAccess};
+use nova_rt::{PLACED_START, PlacedAccess};
 
 pub(crate) const FIXED: u64 = 0x10;
 pub(crate) const ANONYMOUS: u64 = 0x20;
@@ -29,10 +29,11 @@ pub(crate) struct Memory {
     pub(crate) areas: Areas,
     /// Memoria che cresce con `brk`, subito dopo il programma.
     heap: Range<u64>,
+    /// Parti in cui vede un file in memoria. Le altre sono solo di questo processo.
     pub(crate) views: Vec<View>,
 }
 
-fn encode(access: Access) -> PlacedAccess {
+pub(crate) fn encode(access: Access) -> PlacedAccess {
     PlacedAccess {
         read: access.read,
         write: access.write,
@@ -49,6 +50,20 @@ fn pages(address: u64, length: u64) -> Result<Range<u64>, Errno> {
     }
 }
 
+/// Le parti di `range` fuori da `other`.
+pub(crate) fn outside(
+    range: &Range<u64>,
+    other: &Range<u64>,
+) -> impl Iterator<Item = Range<u64>> + use<> {
+    let before = range.start..range.end.min(other.start);
+    let after = range.start.max(other.end)..range.end;
+    [before, after].into_iter().filter(|part| !part.is_empty())
+}
+
+pub(crate) fn overlap(first: &Range<u64>, second: &Range<u64>) -> bool {
+    first.start < second.end && second.start < first.end
+}
+
 impl Memory {
     /// `end` è la fine degli indirizzi disponibili.
     pub(crate) fn new(end: u64) -> Self {
@@ -62,7 +77,11 @@ impl Memory {
     /// Descrizione della memoria, per un processo che ne ha una copia. La legge [`Self::from_words`].
     pub(crate) fn to_words(&self) -> Vec<u64> {
         let limits = self.areas.limits();
-        let mut words = vec![limits.end, self.heap.start, self.heap.end];
+        let count = self.views.len() as u64;
+        let mut words = vec![limits.end, self.heap.start, self.heap.end, count];
+        for view in &self.views {
+            words.extend([view.range.start, view.range.end]);
+        }
         for area in self.areas.all() {
             let access = area.access.protection() | u64::from(area.is_present) << 3;
             words.extend([area.range.start, area.range.end, access]);
@@ -71,7 +90,10 @@ impl Memory {
     }
 
     pub(crate) fn from_words(words: &[u64]) -> Option<Self> {
-        let (&[end, heap_start, heap_end], areas) = words.split_first_chunk()?;
+        let (&[end, heap_start, heap_end, count], rest) = words.split_first_chunk()?;
+        let count = usize::try_from(count).ok()?.checked_mul(2)?;
+        let (views, areas) = rest.split_at_checked(count)?;
+        let views = views.as_chunks().0.iter();
         let areas = areas.as_chunks().0.iter().map(|&[start, end, access]| {
             Some(Area {
                 range: start..end,
@@ -82,8 +104,10 @@ impl Memory {
         Some(Self {
             areas: Areas::from_areas(PLACED_START..end, areas.collect::<Option<_>>()?)?,
             heap: heap_start..heap_end,
-            // Questo processo ha una copia sua di ciò che vedeva l'altro.
-            views: Vec::new(),
+            // Continua a vedere ciò che vedeva l'altro.
+            views: views
+                .map(|&[start, end]| View::copied(start..end))
+                .collect(),
         })
     }
 
@@ -130,6 +154,7 @@ impl Memory {
 
     /// Aggiunge memoria azzerata, o niente se manca.
     pub(crate) fn add(&mut self, range: Range<u64>, access: Access) -> Result<(), Errno> {
+        self.hide(&range);
         let actions = self.areas.insert(range.clone(), access);
         self.apply(actions).inspect_err(|_| {
             self.areas.remove(&range);
@@ -142,6 +167,7 @@ impl Memory {
     }
 
     pub(crate) fn remove(&mut self, range: &Range<u64>) -> Result<(), Errno> {
+        self.hide(range);
         let actions = self.areas.remove(range);
         self.apply(actions)
     }
@@ -190,6 +216,16 @@ impl Memory {
             old = current;
         }
         Ok(old)
+    }
+
+    /// Un numero su cui un altro thread, anche di un altro processo, può attendere.
+    pub(crate) fn word(&self, address: u64) -> Result<&AtomicU32, Errno> {
+        if !address.is_multiple_of(4) {
+            return Err(Errno::Invalid);
+        }
+        self.check(address, 4, |access| access.read)?;
+        // SAFETY: la memoria esiste ed è allineata. Il riferimento serve solo per il suo indirizzo.
+        Ok(unsafe { AtomicU32::from_ptr(ptr::with_exposed_provenance_mut(address as usize)) })
     }
 
     fn check(
@@ -245,30 +281,45 @@ impl Memory {
     pub(crate) fn map(&mut self, arguments: [u64; 6]) -> Result<u64, Errno> {
         let [address, length, protection, flags, ..] = arguments;
         let access = Access::from_protection(protection).ok_or(Errno::Invalid)?;
+        if access.is_writable_code() {
+            return Err(Errno::Access);
+        }
+        let range = self.choose(address, length, flags)?;
+        self.add(range.clone(), access)?;
+        Ok(range.start)
+    }
+
+    /// Dove mettere una parte nuova, con le regole di `mmap`. Può essercene già un'altra, da sostituire.
+    pub(crate) fn choose(
+        &self,
+        address: u64,
+        length: u64,
+        flags: u64,
+    ) -> Result<Range<u64>, Errno> {
         let is_fixed = flags & (FIXED | FIXED_NO_REPLACE) != 0;
         if length == 0 || flags & SHARING == 0 || is_fixed && !address.is_multiple_of(PAGE) {
             return Err(Errno::Invalid);
         }
-        if access.is_writable_code() {
-            return Err(Errno::Access);
-        }
         let wanted = pages(address / PAGE * PAGE, length).map_err(|_| Errno::NoMemory)?;
-        let range = if is_fixed {
+        if is_fixed {
             if !self.areas.contains(&wanted) {
                 return Err(Errno::NoMemory);
             }
-            self.vacate(&wanted)?;
             if flags & FIXED_NO_REPLACE != 0 && !self.areas.is_free(&wanted) {
                 return Err(Errno::Exists);
             }
-            wanted
+            Ok(wanted)
         } else if self.areas.is_free(&wanted) {
-            wanted
+            Ok(wanted)
         } else {
-            self.find(wanted.end - wanted.start)?
-        };
-        self.add(range.clone(), access)?;
-        Ok(range.start)
+            self.find(wanted.end - wanted.start)
+        }
+    }
+
+    pub(crate) fn access_at(&self, address: u64) -> Option<Access> {
+        let mut areas = self.areas.all().iter();
+        let area = areas.find(|area| area.range.contains(&address))?;
+        Some(area.access)
     }
 
     pub(crate) fn find(&self, length: u64) -> Result<Range<u64>, Errno> {
@@ -281,10 +332,7 @@ impl Memory {
         if range.is_empty() || !self.areas.contains(&range) {
             return Err(Errno::Invalid);
         }
-        for part in self.hide(&range)? {
-            self.remove(&part)?;
-        }
-        Ok(0)
+        self.remove(&range).map(|()| 0)
     }
 
     pub(crate) fn change(
@@ -306,10 +354,7 @@ impl Memory {
 
     /// Toglie tutto ciò che appartiene al programma, prima di eseguirne un altro.
     pub(crate) fn clear(&mut self) -> Result<(), Errno> {
-        let all = PLACED_START..PLACED_END;
-        self.hide(&all)?;
-        self.vacate(&all)?;
-        self.remove(&all)
+        self.remove(&(PLACED_START..PROGRAM_END))
     }
 
     /// Restituisce sempre la fine attuale: se non è quella chiesta, l'operazione non è riuscita.
@@ -342,21 +387,10 @@ impl Memory {
         if flags & !MAY_MOVE != 0 || old.is_empty() || new.is_empty() {
             return Err(Errno::Invalid);
         }
-        if let Some((file, position)) = self.seen_at(address) {
-            if flags & MAY_MOVE == 0 {
-                return Err(Errno::NoMemory);
-            }
-            let target = self.show(&file, position, new_length)?;
-            self.unmap(address, old_length)?;
-            return Ok(target);
+        if let Some(result) = self.resize_view(&old, &new, flags & MAY_MOVE != 0) {
+            return result;
         }
-        let mut access = None;
-        for area in self.areas.all() {
-            if area.range.contains(&old.start) {
-                access = Some(area.access);
-            }
-        }
-        let access = access.ok_or(Errno::Fault)?;
+        let access = self.access_at(old.start).ok_or(Errno::Fault)?;
         if !self.areas.is_covered(&old, |area| area.access == access) {
             return Err(Errno::Fault);
         }
@@ -403,16 +437,21 @@ impl Memory {
             return Err(Errno::NoMemory);
         }
         if advice == DISCARD {
-            let parts: Vec<_> = self
-                .areas
-                .all()
-                .iter()
-                .filter(|area| area.is_present)
-                .map(|area| {
-                    let start = area.range.start.max(range.start);
-                    (start..area.range.end.min(range.end), area.access)
+            // Ciò che vedono anche altri resta com'è.
+            let mut wanted = vec![range];
+            for view in &self.views {
+                let parts = wanted.iter();
+                wanted = parts.flat_map(|part| outside(part, &view.range)).collect();
+            }
+            let areas = self.areas.all().iter().filter(|area| area.is_present);
+            let parts: Vec<_> = areas
+                .flat_map(|area| {
+                    let inside = wanted.iter().map(|part| {
+                        let start = area.range.start.max(part.start);
+                        (start..area.range.end.min(part.end), area.access)
+                    });
+                    inside.filter(|(part, _)| part.start < part.end)
                 })
-                .filter(|(part, _)| part.start < part.end)
                 .collect();
             for (part, access) in parts {
                 self.add(part, access)?;

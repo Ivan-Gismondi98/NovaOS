@@ -71,6 +71,11 @@ pub fn wait(value: &AtomicU32, expected: u32, timeout: Option<Duration>) -> Resu
     unsafe { call(Call::WaitAddress as u64, arguments) }.map(drop)
 }
 
+/// Come [`wake`], ma risveglia al massimo `limit` thread, diverso da zero, e restituisce quanti ne attendevano.
+pub fn wake_up_to(value: &AtomicU32, limit: u64) -> u64 {
+    simple(Call::WakeAddress, value.as_ptr().addr() as u64, limit).unwrap_or(0)
+}
+
 /// Risveglia i thread in attesa su questo valore. Va chiamata dopo averlo cambiato.
 pub fn wake(value: &AtomicU32) {
     let _ = simple(Call::WakeAddress, value.as_ptr().addr() as u64, 0);

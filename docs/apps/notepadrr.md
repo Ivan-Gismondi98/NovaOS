@@ -31,6 +31,6 @@ In NOVA OS aperto con `cargo nova desktop` si trova in [RustyStore](rustystore.m
 
 - Disegna con il processore, senza scheda grafica.
 - L'interfaccia è in inglese.
-- Non si sceglie una cartella, quindi la ricerca nei file di una cartella non è disponibile da quella finestra.
+- La ricerca nei file di una cartella non è stata provata.
 - I file aperti dalla riga di comando, i comandi del menu «Run» e la stampa non sono stati provati.
 - Non riceve la rete, quindi non cerca da solo le versioni nuove.

@@ -554,6 +554,10 @@ impl Linux {
             return pause;
         }
         // I blocchi tra thread sono frequenti: attendono altro solo se il programma riceve segnali.
+        if matches!(pause.event, Event::Shared(..)) {
+            // Dura poco, e poi si controlla di nuovo.
+            return pause;
+        }
         let is_flag = matches!(pause.event, Event::Flag(_));
         let listens = self.signals.listens();
         self.futexes

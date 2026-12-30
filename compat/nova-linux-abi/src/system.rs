@@ -4,6 +4,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::Area;
+
 /// Ciò che un processo può sapere di sé.
 #[derive(Clone, Debug, Default)]
 pub struct ProcessRecord<'a> {
@@ -95,9 +97,29 @@ pub fn system_file(path: &[u8], process: &ProcessRecord<'_>) -> Option<String> {
     })
 }
 
+/// Contenuto di `/proc/self/maps`: `glibc` vi cerca i limiti dello stack. Dei file non si dice il nome.
+#[must_use]
+pub fn memory_map(areas: &[Area]) -> String {
+    let mut text = String::new();
+    for Area { range, access, .. } in areas {
+        let letter = |is_allowed, letter| if is_allowed { letter } else { '-' };
+        let line = format!(
+            "{:x}-{:x} {}{}{}p 00000000 00:00 0 \n",
+            range.start,
+            range.end,
+            letter(access.read, 'r'),
+            letter(access.write, 'w'),
+            letter(access.execute, 'x'),
+        );
+        text.push_str(&line);
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Access;
 
     const PROCESS: ProcessRecord<'_> = ProcessRecord {
         number: 7,
@@ -140,6 +162,20 @@ mod tests {
         assert_eq!((fields[13], fields[19]), ("250", "2"));
         assert_eq!((fields[22], fields[23]), ("122880", "10"));
         assert_eq!(read("/sys/devices/system/cpu/online").unwrap(), "0-3\n");
-        assert_eq!(read("/proc/self/maps"), None);
+        assert_eq!(read("/proc/self/environ"), None);
+        let area = |start: u64, access| Area {
+            range: start * crate::PAGE..(start + 2) * crate::PAGE,
+            access,
+            is_present: true,
+        };
+        let code = Access {
+            read: true,
+            execute: true,
+            ..Access::default()
+        };
+        assert_eq!(
+            memory_map(&[area(1, code), area(16, Access::default())]),
+            "1000-3000 r-xp 00000000 00:00 0 \n10000-12000 ---p 00000000 00:00 0 \n"
+        );
     }
 }

@@ -10,8 +10,9 @@ use core::time::Duration;
 
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, DevicePort, FOREVER, INTERRUPTION, MANY_THREADS,
-    MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_RANDOM, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT,
-    MESSAGE_VERSION, MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Profile,
+    MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_NOTE, MAX_RANDOM, MAX_RECORD, MAX_RECORD_HANDLES,
+    MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
+    PROCESS_THREADS, PagesHeader, PlacedAccess, Priority, Profile, RECORD_VERSION, RecordHeader,
     Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
 };
 use nova_elf::Program;
@@ -25,8 +26,11 @@ use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
 use crate::entropy;
 use crate::memory::{self, MemoryError, USER_END};
-use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
+use crate::object::{
+    self, Capability, ContentCharge, Event, Object, SharedMemory, SharedPages, ThreadEnd,
+};
 use crate::pipe::{self, Closed};
+use crate::queue::{self, Record, Taken, Taker};
 use crate::suspend;
 use crate::threads::{self, Interruption, SpawnError};
 use crate::time;
@@ -67,7 +71,7 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             }),
         Call::Unmap => {
             let result = process.space.lock().remove(first, second);
-            result.map(|()| 0).map_err(address_error)
+            result.map(|_| 0).map_err(address_error)
         }
         Call::PlaceMemory => {
             let access = PlacedAccess::decode(third).ok_or(CallError::Argument)?;
@@ -230,12 +234,20 @@ pub(super) fn handle(call: SystemCall) -> u64 {
                 0 => usize::MAX,
                 limit => usize::try_from(limit).unwrap_or(usize::MAX),
             };
-            process.addresses.wake(first, limit);
-            Ok(0)
+            let shared = process.space.lock().shared_position(first);
+            Ok(match shared {
+                Some((pages, position)) => pages.addresses.wake(position, limit),
+                None => process.addresses.wake(first, limit),
+            } as u64)
         }
         Call::CreatePipe => process.create_pipe(first),
         Call::ReadPipe => process.read_pipe(first, second, third),
         Call::WritePipe => process.write_pipe(first, second, third),
+        Call::CreateQueue => process.create_queue(first),
+        Call::SendRecord => process.send_record(first, second),
+        Call::TakeRecord => process.take_record(first, second),
+        Call::CreatePages => process.create_pages(),
+        Call::PlacePages => process.place_pages(first),
         Call::CreateProgram => process.create_program(first, second),
         Call::Date => time::date().ok_or(CallError::Unavailable),
         Call::CorrectDate => match process.object(first, Rights::WRITE)? {
@@ -534,7 +546,13 @@ impl Process {
             Ok(_) => Some(Ok(0)),
             Err(error) => Some(Err(address_error(error))),
         };
-        match self.addresses.wait(address, timeout(nanoseconds), check) {
+        let shared = self.space.lock().shared_position(address);
+        // Anche i thread di altri processi possono attendere lo stesso valore, a un altro indirizzo.
+        let (waiters, key) = match &shared {
+            Some((pages, position)) => (&pages.addresses, *position),
+            None => (&self.addresses, address),
+        };
+        match waiters.wait(key, timeout(nanoseconds), check) {
             Ok(result) => result.unwrap_or(Ok(0)),
             Err(error) => Err(wait_error(error)),
         }
@@ -815,6 +833,245 @@ impl Process {
         Ok(done as u64)
     }
 
+    fn create_queue(&self, address: u64) -> Result<u64, CallError> {
+        self.check_writable(address, 16)?;
+        if self.handles.lock().available() < 2 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let (taker, sender) = queue::create(charge);
+        let handles = [
+            self.add_object(Object::Taker(taker))?,
+            self.add_object(Object::Sender(sender))?,
+        ];
+        self.write(address, handles.map(u64::to_le_bytes).as_flattened())?;
+        Ok(0)
+    }
+
+    fn read_record_header(&self, address: u64) -> Result<RecordHeader, CallError> {
+        let mut bytes = [0; RecordHeader::SIZE];
+        self.read(address, &mut bytes)?;
+        let header = RecordHeader::from_bytes(&bytes);
+        match header.version {
+            RECORD_VERSION => Ok(header),
+            _ => Err(CallError::Version),
+        }
+    }
+
+    /// Copia nel kernel memoria del programma, non più di `limit` byte.
+    fn copy_in(&self, address: u64, length: u64, limit: usize) -> Result<Vec<u8>, CallError> {
+        const STEP: usize = 16 * 1024;
+        let length = usize::try_from(length)
+            .ok()
+            .filter(|length| *length <= limit)
+            .ok_or(CallError::Size)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(length)
+            .map_err(|_| CallError::Memory)?;
+        data.resize(length, 0);
+        // A parti, per non tenere a lungo il blocco della memoria.
+        for (index, part) in data.chunks_mut(STEP).enumerate() {
+            let start = address.checked_add((index * STEP) as u64);
+            self.read(start.ok_or(CallError::Address)?, part)?;
+        }
+        Ok(data)
+    }
+
+    fn copy_out(&self, address: u64, data: &[u8]) -> Result<(), CallError> {
+        const STEP: usize = 16 * 1024;
+        for (index, part) in data.chunks(STEP).enumerate() {
+            let start = address.checked_add((index * STEP) as u64);
+            self.write(start.ok_or(CallError::Address)?, part)?;
+        }
+        Ok(())
+    }
+
+    fn send_record(&self, handle: u64, address: u64) -> Result<u64, CallError> {
+        let header = self.read_record_header(address)?;
+        if header.flags != 0 {
+            return Err(CallError::Argument);
+        }
+        let Object::Sender(sender) = self.object(handle, Rights::SEND)? else {
+            return Err(CallError::Handle);
+        };
+        let length = usize::try_from(header.length).map_err(|_| CallError::Size)?;
+        if length > MAX_RECORD || header.handle_count > MAX_RECORD_HANDLES as u64 {
+            return Err(CallError::Size);
+        }
+        // Se non c'è posto non serve copiare nulla.
+        sender.check_room(length)?;
+        let note = self.copy_in(header.note, header.note_length, MAX_NOTE)?;
+        let numbers = self.copy_in(
+            header.handles,
+            header.handle_count * 8,
+            8 * MAX_RECORD_HANDLES,
+        )?;
+        let size = length + note.len() + size_of::<Record>() + numbers.len() * 4;
+        let content = ContentCharge::take(size).ok_or(CallError::Busy)?;
+        let pages = self.space.lock().reserve(size.div_ceil(PAGE_SIZE as usize));
+        let data = self.copy_in(header.data, header.length, MAX_RECORD)?;
+        let mut record = Record::new(note, data, content, pages.ok_or(CallError::Memory)?);
+        record.capabilities = self.take_handles(&numbers)?;
+        let Err((error, record)) = sender.send(record) else {
+            return Ok(0);
+        };
+        // Un altro thread ha preso il posto. Gli handle tornano a chi li ha inviati, forse con un altro numero.
+        let mut numbers = numbers;
+        for (number, capability) in numbers
+            .as_chunks_mut()
+            .0
+            .iter_mut()
+            .zip(record.capabilities)
+        {
+            *number = self.insert(capability).unwrap_or(0).to_le_bytes();
+        }
+        self.copy_out(header.handles, &numbers)?;
+        Err(error.into())
+    }
+
+    /// Toglie al programma gli handle indicati, tutti o nessuno.
+    fn take_handles(&self, numbers: &[u8]) -> Result<Vec<Capability>, CallError> {
+        let numbers = || {
+            let numbers = numbers.as_chunks().0.iter();
+            numbers.map(|number| u64::from_le_bytes(*number))
+        };
+        let mut result = Vec::new();
+        result
+            .try_reserve_exact(numbers().len())
+            .map_err(|_| CallError::Memory)?;
+        let mut table = self.handles.lock();
+        for (index, handle) in numbers().enumerate() {
+            let object = table.get(handle)?.check(Rights::TRANSFER)?;
+            if !queue::can_travel(object) || numbers().take(index).any(|other| other == handle) {
+                return Err(CallError::Argument);
+            }
+        }
+        for handle in numbers() {
+            result.push(table.remove(handle)?);
+        }
+        Ok(result)
+    }
+
+    fn take_record(&self, handle: u64, address: u64) -> Result<u64, CallError> {
+        let mut header = self.read_record_header(address)?;
+        let has = |flag| header.flags & flag != 0;
+        let (keeps_rest, peeks) = (has(RecordHeader::KEEP_REST), has(RecordHeader::PEEK));
+        if header.flags & !(RecordHeader::KEEP_REST | RecordHeader::PEEK) != 0 {
+            return Err(CallError::Argument);
+        }
+        let Object::Taker(taker) = self.object(handle, Rights::RECEIVE)? else {
+            return Err(CallError::Handle);
+        };
+        let limit = |value: u64, limit: usize| value.min(limit as u64) as usize;
+        let length = limit(header.length, MAX_RECORD);
+        let note = limit(header.note_length, MAX_NOTE);
+        let count = limit(header.handle_count, MAX_RECORD_HANDLES);
+        self.check_writable(address, RecordHeader::SIZE)?;
+        self.check_writable(header.data, length)?;
+        if peeks {
+            return self.peek_record(&taker, address, header, length);
+        }
+        self.check_writable(header.note, note)?;
+        self.check_writable(header.handles, count * 8)?;
+        let mut whole = 0;
+        let taken = taker.take(keeps_rest.then_some(length), |record| {
+            whole = record.rest().len();
+            if record.note.len() > note || record.capabilities.len() > count {
+                return Err(CallError::Size);
+            }
+            let available = self.handles.lock().available();
+            (record.capabilities.len() <= available)
+                .then_some(())
+                .ok_or(CallError::Limit)
+        });
+        let mut portion = match taken {
+            Taken::Value(portion) => portion?,
+            Taken::Empty => return Err(CallError::Busy),
+            Taken::Closed => return Err(CallError::Closed),
+        };
+        let data = &portion.data()[..portion.data().len().min(length)];
+        self.copy_out(header.data, data)?;
+        header.length = data.len() as u64;
+        self.copy_out(header.note, &portion.note)?;
+        header.note_length = portion.note.len() as u64;
+        header.handle_count = portion.capabilities.len() as u64;
+        let mut target = header.handles;
+        for capability in portion.capabilities.drain(..) {
+            let number = self.insert(capability)?;
+            self.write(target, &number.to_le_bytes())?;
+            target += 8;
+        }
+        self.write(address, &header.to_bytes())?;
+        Ok(whole as u64)
+    }
+
+    fn peek_record(
+        &self,
+        taker: &Taker,
+        address: u64,
+        mut header: RecordHeader,
+        length: usize,
+    ) -> Result<u64, CallError> {
+        let mut data = Vec::new();
+        data.try_reserve_exact(length)
+            .map_err(|_| CallError::Memory)?;
+        let whole = taker.peek(|record| {
+            let rest = record.rest();
+            data.extend_from_slice(&rest[..rest.len().min(length)]);
+            header.note_length = record.note.len() as u64;
+            header.handle_count = record.capabilities.len() as u64;
+            rest.len() as u64
+        });
+        let whole = match whole {
+            Taken::Value(whole) => whole,
+            Taken::Empty => return Err(CallError::Busy),
+            Taken::Closed => return Err(CallError::Closed),
+        };
+        self.copy_out(header.data, &data)?;
+        header.length = data.len() as u64;
+        self.write(address, &header.to_bytes())?;
+        Ok(whole)
+    }
+
+    fn create_pages(&self) -> Result<u64, CallError> {
+        if self.handles.lock().available() == 0 {
+            return Err(CallError::Limit);
+        }
+        let charge = self.account.charge().ok_or(CallError::Limit)?;
+        let budget = self.space.lock().budget().ok_or(CallError::Memory)?;
+        self.add_object(Object::Pages(SharedPages::new(budget, charge)))
+    }
+
+    fn place_pages(&self, address: u64) -> Result<u64, CallError> {
+        let mut bytes = [0; PagesHeader::SIZE];
+        self.read(address, &mut bytes)?;
+        let header = PagesHeader::from_bytes(&bytes);
+        let access = PlacedAccess::decode(header.access).ok_or(CallError::Argument)?;
+        let (pages, can_write) = {
+            let handles = self.handles.lock();
+            let capability = handles.get(header.handle)?;
+            let Object::Pages(pages) = capability.check(Rights::READ)? else {
+                return Err(CallError::Handle);
+            };
+            (
+                Arc::clone(pages),
+                capability.rights().contains(Rights::WRITE),
+            )
+        };
+        if access.write && !can_write {
+            return Err(CallError::Rights);
+        }
+        let end = header.address.checked_add(header.length);
+        let range = header.address..end.ok_or(CallError::Address)?;
+        let mut space = self.space.lock();
+        let result = space.place_pages(&pages, header.first, range, access, can_write);
+        drop(space);
+        result.map(|()| 0).map_err(|error| match error {
+            MemoryError::OutOfFrames => CallError::Memory,
+            _ => CallError::Address,
+        })
+    }
+
     /// Copia un programma nel kernel, così che chi lo ha creato non possa più cambiarlo.
     fn create_program(&self, address: u64, length: u64) -> Result<u64, CallError> {
         const STEP: usize = 64 * 1024;
@@ -1006,6 +1263,15 @@ impl Process {
         self.write(header.data, message.data())?;
         self.write(address, &header.to_bytes())?;
         Ok(0)
+    }
+}
+
+impl From<queue::SendError> for CallError {
+    fn from(error: queue::SendError) -> Self {
+        match error {
+            queue::SendError::Closed => Self::Closed,
+            queue::SendError::Full => Self::Busy,
+        }
     }
 }
 

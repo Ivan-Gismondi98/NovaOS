@@ -187,7 +187,7 @@ fn what_cannot_be_shown_ends_at_once() {
         body.signature("b");
         body.number(1);
     });
-    for (request, opened) in [(folder, 0), (ask("SaveFile", |_| ()), 1)] {
+    for (request, opened) in [(folder, 1), (ask("SaveFile", |_| ()), 2)] {
         server.receive(&request);
         let messages = read(&server.take_output(usize::MAX));
         assert_eq!(messages.len(), 2);
@@ -196,6 +196,7 @@ fn what_cannot_be_shown_ends_at_once() {
         assert_eq!(user.opened.borrow().len(), opened);
         assert_eq!(server.dialogs().count(), 0);
     }
+    assert_eq!(user.opened.borrow()[0], Dialog::Folder);
     // Un nome che uscirebbe dal suo posto.
     server.receive(&ask("OpenFile", |body| option(body, "handle_token", "a/b")));
     assert_eq!(read(&server.take_output(usize::MAX))[0].0, 3);

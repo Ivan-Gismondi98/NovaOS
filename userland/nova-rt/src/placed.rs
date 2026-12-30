@@ -4,9 +4,9 @@
 use core::ptr;
 use core::time::Duration;
 
-use nova_abi::{Call, INTERRUPTION, PlacedAccess};
+use nova_abi::{Call, INTERRUPTION, PagesHeader, PlacedAccess, Rights};
 
-use crate::ipc::Event;
+use crate::ipc::{Event, Handle, simple};
 use crate::{CallError, call};
 
 /// Aggiunge memoria azzerata dove non ce n'è ancora. Ogni pagina si occupa al primo uso, che termina il
@@ -15,6 +15,45 @@ pub fn place(address: usize, length: usize, access: PlacedAccess) -> Result<(), 
     let arguments = [address as u64, length as u64, access.encode()];
     // SAFETY: la chiamata aggiunge soltanto memoria, in un'area che il resto del programma non usa.
     unsafe { call(Call::PlaceMemory as u64, arguments) }.map(drop)
+}
+
+/// Memoria che più processi possono usare insieme, a indirizzi scelti da loro. Ogni pagina si occupa al primo uso.
+#[derive(Debug)]
+pub struct SharedPages(pub Handle);
+
+impl SharedPages {
+    pub fn new() -> Result<Self, CallError> {
+        let number = simple(Call::CreatePages, 0, 0)?;
+        Handle::from_raw(number).map(Self).ok_or(CallError::Handle)
+    }
+
+    /// Altro handle per la stessa memoria.
+    pub fn try_clone(&self) -> Result<Self, CallError> {
+        let rights = Rights::READ | Rights::WRITE | Rights::TRANSFER | Rights::DUPLICATE;
+        self.0.duplicate(rights).map(Self)
+    }
+
+    /// Come [`place`], per la parte che inizia dalla pagina `first`. La si cambia e si toglie allo stesso modo, e resta
+    /// anche dopo la fine di questo valore.
+    pub fn place(
+        &self,
+        first: u64,
+        address: usize,
+        length: usize,
+        access: PlacedAccess,
+    ) -> Result<(), CallError> {
+        let header = PagesHeader {
+            handle: self.0.raw(),
+            address: address as u64,
+            length: length as u64,
+            first,
+            access: access.encode(),
+        }
+        .to_bytes();
+        let arguments = [header.as_ptr().addr() as u64, 0, 0];
+        // SAFETY: la chiamata aggiunge soltanto memoria, in un'area che il resto del programma non usa.
+        unsafe { call(Call::PlacePages as u64, arguments) }.map(drop)
+    }
 }
 
 /// Cambia i permessi di memoria ottenuta con [`place`].
