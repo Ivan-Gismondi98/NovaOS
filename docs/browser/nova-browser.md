@@ -82,6 +82,14 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 - **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
 - **Notifiche:** i siti che hai accettato o rifiutato. Da qui si cambia idea.
 
+### Audio e video
+
+Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in file WebM, MP4 e Ogg. Sono formati che si usano senza pagare licenze: H.264 e AAC, che le richiedono, restano esclusi. Si può mettere in pausa, saltare a un altro punto e riascoltare, con i comandi della pagina o, se li chiede al browser, con pausa, barra del tempo e volume disegnati da questo.
+
+Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
+
+**YouTube e i siti che inviano il video a pezzi non funzionano ancora.** Scelte e limiti: [decisione 0324](../decisions/0324-audio-e-video.md).
+
 ### Notifiche dei siti
 
 Un sito può chiedere di avvisarti solo da una connessione cifrata e subito dopo un tuo clic o un tasto. La domanda la fa il browser, con il nome del sito, e la risposta vale finché non la cambi nelle impostazioni. L'avviso compare come quelli delle altre applicazioni, con il nome del sito davanti al titolo, e resta nell'elenco delle notifiche. **Arriva solo finché la pagina è aperta.** NOVA OS può togliere le notifiche a tutto il browser, nelle Impostazioni di sistema.
@@ -120,6 +128,7 @@ Un'applicazione può avviare un motore solo se il suo [manifesto](../apps/pacche
 cargo nova engine --test
 cargo nova run --scenario browser --timeout 420
 cargo nova run --scenario browser-siti --timeout 420
+cargo nova run --scenario browser-video --timeout 420
 ```
 
 Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Preparare il pacchetto](motore.md#preparare-il-pacchetto).
@@ -136,6 +145,8 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
+| Un video con quattro colori e quattro note: le immagini si vedono, e il suono esce dalla scheda audio senza pause | Scenario `browser-video` |
+| Video 720p a 30 immagini al secondo: differenza tra suono e immagini, pausa, salto, fine e ripartenza; i comandi del browser; file rovinato, mancante o in un formato escluso | Esempio `siti` |
 | Testo cercato in una pagina | Scenario `browser`, esempio `siti` |
 | Pagina ingrandita e riportata com'era | Scenario `browser` |
 | Schermo che cresce, o si ruota, dopo l'avvio del motore: la pagina lo riempie | `browser/nova-browser`, prove |
@@ -219,7 +230,7 @@ Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più ape
 | github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
 | reddit.com | Si vede bene, icone comprese |
 | repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |
-| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. **I video non partono**: il browser non ha ancora audio e video |
+| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. **I video non partono**: il sito li invia a pezzi, e il browser non sa ancora riceverli così |
 | taleteweb.it | Si vede bene. Una volta su sette non è arrivato un carattere del sito |
 | corriere.it, youtube.com | Come prima |
 
@@ -269,7 +280,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano una finestra che non ricordi nulla, stampa, audio e video.
+- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano una finestra che non ricordi nulla, stampa e i video inviati a pezzi, come quelli di YouTube.
 - Non si scaricano i file preparati da una pagina con JavaScript, né quelli oltre i 64 MB. Nulla controlla se un file è dannoso.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.

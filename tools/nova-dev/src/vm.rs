@@ -184,7 +184,10 @@ pub(crate) fn boot(
             if matches!(script, Script::Store | Script::Search) {
                 network::start_repository(&work_dir.0)?;
             }
-            if matches!(script, Script::BrowserSites | Script::Craft(crafts::BRAVE)) {
+            if matches!(
+                script,
+                Script::BrowserSites | Script::BrowserVideo | Script::Craft(crafts::BRAVE)
+            ) {
                 network::start_sites(&work_dir.0)?;
             }
             if script == Script::NetworkTime {
@@ -338,6 +341,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
+        Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
@@ -400,7 +404,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
-        Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
+        Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserVideo) => 240,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
         // Python e git leggono molti file.
@@ -537,6 +541,7 @@ pub(crate) fn boot(
         }
         Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
+        Devices::Desktop(Script::BrowserVideo) => sound::check_video(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
         Devices::Desktop(Script::Voice | Script::SlowVoice) => {
@@ -897,6 +902,7 @@ fn qemu_args(
             | Devices::Desktop(
                 Script::Browser
                 | Script::BrowserSites
+                | Script::BrowserVideo
                 | Script::BrowserFaults
                 | Script::BrowserHistory
                 | Script::Tools,
@@ -1638,6 +1644,7 @@ fn device_args(
                     | Script::Suspension(_)
                     | Script::Browser
                     | Script::BrowserSites
+                    | Script::BrowserVideo
                     | Script::Craft(crafts::BRAVE)
             )
             | Devices::Portable { .. }
@@ -1673,6 +1680,7 @@ fn device_args(
                         | Script::NetworkTime
                         | Script::Names
                         | Script::BrowserSites
+                        | Script::BrowserVideo
                         | Script::Craft(crafts::BRAVE)
                 )
             )
@@ -1803,6 +1811,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::NaturalVoice
                     | Script::SlowVoice
                     | Script::Layout
+                    | Script::BrowserVideo
                     | Script::Suspension(_)
                     | Script::Vpn
                     | Script::Wifi

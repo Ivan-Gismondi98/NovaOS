@@ -1440,7 +1440,7 @@ pub(crate) fn create_desktop(
     };
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
-        Script::Browser | Script::BrowserSites => ENGINE,
+        Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
         Script::Craft(index) => crafts::space(index),
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
@@ -1648,10 +1648,14 @@ fn prepare_desktop<'a>(
         }
         Script::Browser
         | Script::BrowserSites
+        | Script::BrowserVideo
         | Script::BrowserFaults
         | Script::BrowserHistory
         | Script::BrowserMemory => {
-            let is_real = matches!(script, Script::Browser | Script::BrowserSites);
+            let is_real = !matches!(
+                script,
+                Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+            );
             install_browser(directory, programs, script)?;
             if script == Script::BrowserSites {
                 install_documents(&content, &[])?;

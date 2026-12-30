@@ -35,10 +35,34 @@ impl Replies {
         self.waiting.load(Ordering::Relaxed) < MAX_REPLIES
     }
 
+    /// Dice quanto suono è uscito. Falso se il motore è finito. Se il motore è occupato si tralascia: ne arriva subito un altro.
+    pub fn heard(&self, sound: u32, count: u64) -> bool {
+        let sent = self.commands.try_send(Command::Heard(sound, count));
+        !matches!(sent, Err(TrySendError::Disconnected(_)))
+    }
+
     /// Falso se il motore è finito. Attende se il motore è molto in ritardo.
     pub fn send(&self, connection: u32, reply: Reply) -> bool {
         self.waiting.fetch_add(1, Ordering::Relaxed);
         self.commands.send(Command::Link(connection, reply)).is_ok()
+    }
+}
+
+/// Chi dà al motore ciò che c'è fuori da lui. Viene chiamato dal thread che legge i messaggi, e non deve attendere.
+pub trait Outside: Send + 'static {
+    /// Una richiesta sulle connessioni.
+    fn link(&mut self, connection: u32, request: Request);
+
+    /// Parte di un suono: vedere [`Event::Sound`]. Se nessuno la riproduce, il motore se ne accorge e prosegue.
+    fn sound(&mut self, _sound: u32, _part: Vec<u8>) {}
+
+    /// Vedere [`Event::Hush`].
+    fn hush(&mut self, _sound: u32) {}
+}
+
+impl<F: FnMut(u32, Request) + Send + 'static> Outside for F {
+    fn link(&mut self, connection: u32, request: Request) {
+        self(connection, request);
     }
 }
 
@@ -89,9 +113,9 @@ pub struct Link {
 
 impl Link {
     /// Con un motore che risponde entro `limit` anche mentre disegna. `arrived` viene chiamata, da un altro thread, dopo ogni
-    /// messaggio e alla fine. `connect` riceve il modo di rispondere, e restituisce chi tratta le richieste sulle connessioni:
-    /// anche questo da un altro thread.
-    pub fn new<N: FnMut(u32, Request) + Send + 'static>(
+    /// messaggio e alla fine. `connect` riceve il modo di rispondere, e restituisce chi tratta connessioni e suoni: anche
+    /// questo da un altro thread.
+    pub fn new<N: Outside>(
         mut source: impl Read + Send + 'static,
         mut target: impl Write + Send + 'static,
         limit: Duration,
@@ -100,7 +124,7 @@ impl Link {
     ) -> io::Result<Self> {
         let (commands, waiting) = sync_channel::<Command>(MAX_COMMANDS);
         let count = Arc::new(AtomicUsize::new(0));
-        let mut network = connect(Replies {
+        let mut outside = connect(Replies {
             commands: commands.clone(),
             waiting: Arc::clone(&count),
         })?;
@@ -109,7 +133,15 @@ impl Link {
             loop {
                 let event = match receive(&mut source) {
                     Ok(Event::Link(connection, request)) => {
-                        network(connection, request);
+                        outside.link(connection, request);
+                        continue;
+                    }
+                    Ok(Event::Sound(sound, part)) => {
+                        outside.sound(sound, part);
+                        continue;
+                    }
+                    Ok(Event::Hush(sound)) => {
+                        outside.hush(sound);
                         continue;
                     }
                     event => event,

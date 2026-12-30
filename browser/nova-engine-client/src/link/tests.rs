@@ -44,6 +44,38 @@ fn messages_go_both_ways() {
 }
 
 #[test]
+fn sounds_go_to_who_plays_them() {
+    struct Horn(Replies);
+
+    impl Outside for Horn {
+        fn link(&mut self, _: u32, _: Request) {}
+
+        fn sound(&mut self, sound: u32, part: Vec<u8>) {
+            assert!(self.0.heard(sound, part.len() as u64 / 4));
+        }
+
+        fn hush(&mut self, sound: u32) {
+            assert!(self.0.heard(sound, 0));
+        }
+    }
+
+    let (source, mut output) = pipe().unwrap();
+    let (mut input, target) = pipe().unwrap();
+    let mut link = Link::new(source, target, LONG, || {}, |replies| Ok(Horn(replies))).unwrap();
+    send(&Event::Sound(5, vec![1; 40]), &mut output).unwrap();
+    send(&Event::Hush(5), &mut output).unwrap();
+    send(&Event::Ready, &mut output).unwrap();
+    // Al browser non arrivano.
+    assert_eq!(link.next(LONG).unwrap(), Some(Event::Ready));
+    for count in [10, 0] {
+        assert_eq!(
+            receive::<Command>(&mut input).unwrap(),
+            Command::Heard(5, count)
+        );
+    }
+}
+
+#[test]
 fn a_silent_engine_is_noticed() {
     let (mut link, mut input, mut output) = connect();
     // Finché risponde non succede nulla.

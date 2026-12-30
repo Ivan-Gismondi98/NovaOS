@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
 use std::time::Duration;
 
-use nova_engine_protocol::{Command, Event, Request, Size};
+use nova_engine_protocol::{Command, Event, Size};
 use nova_linux_abi::SHARED_SERVICE;
 use nova_rt::Rights;
 use nova_rt::ipc::{Event as Signal, Handle};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-use crate::link::{Broken, Link, Replies};
+use crate::link::{Broken, Link, Outside, Replies};
 
 /// Ciò che serve ai programmi per Linux, e chi li esegue.
 const COMPATIBILITY: &str = "/programmi/compatibilita";
@@ -69,7 +69,7 @@ fn shared(length: usize) -> io::Result<(Mapping, SharedMemory)> {
 impl Engine {
     /// Avvia il motore con una pagina vuota di dimensione `size`. Nessuna immagine può essere più grande di `largest`.
     /// Per `connect` vedere [`Link::new`].
-    pub fn start<N: FnMut(u32, Request) + Send + 'static>(
+    pub fn start<N: Outside>(
         place: &Place,
         size: Size,
         largest: Size,

@@ -58,6 +58,10 @@ pub const MAX_SITES: usize = 512;
 pub const MAX_COOKIES: usize = 120 << 10;
 /// Byte dei programmi con cui il motore disegna, tutti insieme.
 pub const MAX_PROGRAMS: usize = 8 << 20;
+/// Istanti di suono al secondo.
+pub const SOUND_RATE: u32 = 48_000;
+/// Byte di un istante di suono: sinistra e destra, 16 bit con segno, dal meno significativo.
+pub const SOUND_FRAME: usize = 4;
 /// Byte del contenuto di un messaggio.
 pub const MAX_LENGTH: usize = 256 << 10;
 
@@ -293,6 +297,8 @@ pub enum Command {
     /// Parte successiva di ciò che è arrivato con [`Event::Programs`] da un motore precedente. L'ultima è vuota. Il motore non
     /// ne ha bisogno, ma senza li prepara di nuovo.
     Programs(Vec<u8>),
+    /// Istanti di questo suono usciti finora.
+    Heard(u32, u64),
     /// L'utente ha chiuso la finestra. Il motore manda un'ultima volta [`Event::Cookies`], se sono cambiati, e finisce.
     Finish,
 }
@@ -343,7 +349,8 @@ pub enum Event {
     /// Il motore è pronto per la prima pagina.
     Ready,
     /// Gli eventi che seguono riguardano questa scheda, tranne [`Event::Alive`], [`Event::Failed`], [`Event::Cancel`],
-    /// [`Event::Withdraw`], [`Event::Sites`], [`Event::Cookies`], [`Event::Programs`] e [`Event::Link`].
+    /// [`Event::Withdraw`], [`Event::Sites`], [`Event::Cookies`], [`Event::Programs`], [`Event::Sound`], [`Event::Hush`] e
+    /// [`Event::Link`].
     Tab(u32),
     /// Una pagina della scheda ne ha aperta un'altra con questo numero, da [`OWN_TABS`] in poi, dopo un'azione dell'utente.
     Opened(u32),
@@ -388,6 +395,12 @@ pub enum Event {
     /// La pagina intera a questo indirizzo non è arrivata.
     Failed(String),
     Link(u32, Request),
+    /// Parte successiva di un suono, al massimo [`MAX_PART`] byte: istanti di [`SOUND_FRAME`] byte, [`SOUND_RATE`] al secondo.
+    /// Un numero nuovo comincia un suono nuovo, che si sente insieme agli altri. Il browser risponde con [`Command::Heard`]
+    /// mentre esce.
+    Sound(u32, Vec<u8>),
+    /// Questo suono è finito. Ciò che non è ancora uscito non serve, e il numero non torna.
+    Hush(u32),
     /// I siti che hanno lasciato qualcosa, al massimo [`MAX_SITES`].
     Sites(Vec<Site>),
     /// Un sito ha risposto con un file da salvare e non con una pagina: quella di prima resta. Il motore non lo legge finché il

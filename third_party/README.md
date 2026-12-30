@@ -209,9 +209,10 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna e li rimette: chi usa la libreria li può conservare.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie, e conserva un disegno finché lo usa almeno un elemento: prima, togliendo un'icona dalla pagina sparivano tutte quelle uguali.
+- `http_loader.rs` non conserva audio e video, che possono essere più grandi della memoria, e di una pagina fatta solo da un film non scarica il contenuto: il lettore lo chiede a parte.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) e [0309](../docs/decisions/0309-conservare-i-cookie.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md) e [0324](../docs/decisions/0324-audio-e-video.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 
@@ -235,5 +236,7 @@ Un sito può anche tenere le icone in un file SVG e richiamarle con `<use>`. Ser
 Quando arrivano molti messaggi insieme, per esempio cento foto dalla copia sul computer, Servo ridisegnava la pagina solo dopo l'ultimo. Ora lo fa anche nel mezzo. Un riquadro che nasce mentre la pagina intorno sparisce non ferma più il motore.
 
 Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo solo una classe del motore di JavaScript. Quando il programma del browser aggiunge `document.all`, `userscripts.rs` lo mette dietro a un oggetto di quella classe, prima dei programmi della pagina. Vedere la [decisione 0308](../docs/decisions/0308-funzioni-mancanti.md).
+
+Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Tra i comandi che Servo disegna sul video, la barra del tempo e quella del volume ora si spostano con il mouse; il pulsante dello schermo intero, che non faceva nulla, non c'è più. `offsetX` e `offsetY` dicevano il punto nella finestra invece che nell'elemento, e nelle barre del tempo di molti siti si finiva nel punto sbagliato: ora sono giusti. Vedere la [decisione 0324](../docs/decisions/0324-audio-e-video.md).
 
 Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.

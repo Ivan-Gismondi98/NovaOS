@@ -1,0 +1,18 @@
+[package]
+name = "nova-media"
+description = "Audio e video delle pagine: legge il file mentre arriva, lo decodifica e tiene insieme immagini e suono"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+workspace = "../nova-engine"
+
+[dependencies]
+# Senza `spectrograms` la trasformata è quella semplice, oltre cento volte più lenta.
+ruopus = { version = "=0.2.0", default-features = false, features = ["spectrograms", "std"] }
+rusty_vp9 = "=0.4.0"
+# Solo formati senza brevetti attivi noti: niente AAC, e nei file MP4 solo gli stessi contenuti.
+symphonia = { version = "=0.6.1", default-features = false, features = ["exp-video-codecs", "flac", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

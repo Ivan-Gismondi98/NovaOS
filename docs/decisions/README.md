@@ -474,6 +474,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0321](0321-scegliere-un-file-nei-programmi-linux.md) | Scegliere un file nei programmi per Linux | Da rivedere |
 | [0322](0322-portale-per-scegliere-un-file.md) | Il portale di Linux per scegliere un file | Da rivedere |
 | [0323](0323-programmi-che-collaborano.md) | Programmi che collaborano: messaggi con file, memoria e attese in comune | Da rivedere |
+| [0324](0324-audio-e-video.md) | Audio e video in NOVA Browser | Prima tappa approvata, dettagli da rivedere |
 | [0326](0326-file-osservati-sveglie-e-prese.md) | File osservati, sveglie, prese con un nome e scelta di una cartella per i programmi Linux | Da rivedere |
 | [0327](0327-codice-in-comune-tra-i-processi.md) | Codice in comune tra i processi di un programma Linux | Da rivedere |
 | [0328](0328-terminali-creati-dai-programmi-linux.md) | Terminali creati dai programmi Linux | Da rivedere |

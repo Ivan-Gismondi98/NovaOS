@@ -13,6 +13,7 @@ mod drawing;
 mod find;
 mod fonts;
 mod input;
+mod media;
 mod network;
 mod output;
 mod page;
@@ -124,6 +125,7 @@ fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloa
             Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
             // Servono prima del primo disegno.
             Ok(Command::Programs(part)) => programs::receive(&part),
+            Ok(Command::Heard(sound, count)) => media::hear(sound, count),
             Ok(Command::Download(number, is_wanted)) => downloads.answer(number, is_wanted),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
@@ -203,6 +205,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(reason) = programs::connect() {
         eprintln!("{reason}");
     }
+    // Il primo che si presenta resta: Servo ha solo il proprio, che non riproduce nulla.
+    media::prepare(output.clone());
     let servo = ServoBuilder::default()
         .preferences(preferences())
         .event_loop_waker(Box::new(Waker(sender)))
