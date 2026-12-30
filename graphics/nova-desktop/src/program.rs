@@ -31,7 +31,7 @@ use crate::documents_link::DocumentsLink;
 use crate::updates_link::{News, UpdatesLink};
 use crate::vpn_link::VpnLink;
 use crate::wifi_link::WifiLink;
-use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, has_trash, read_installed};
+use crate::{Command, DockLook, End, Part, Shelves, State, VpnChange, has_trash};
 
 const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -42,6 +42,8 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 const MINUTE: u64 = 60;
 /// Tempo tra due sguardi al Cestino mentre RustyFiles è aperto. Altrimenti basta uno al minuto.
 const TRASH_INTERVAL: Duration = Duration::from_secs(2);
+/// Attesa prima di rileggere le applicazioni installate, se il disco non risponde.
+const SHELVES_INTERVAL: Duration = Duration::from_secs(5);
 /// Tempo che le applicazioni hanno per chiudersi, prima di chiedere all'utente.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -125,6 +127,9 @@ struct Desktop<'a> {
     /// Assente se il servizio non funziona: le scelte valgono fino all'uscita.
     memory: Option<Memory>,
     state: State,
+    shelves: Shelves,
+    /// Quando rileggere le applicazioni installate, se l'ultima lettura non è riuscita.
+    shelves_check: Option<Instant>,
     /// Nell'ordine di [`Part::ALL`].
     parts: [Option<Shown>; Part::COUNT],
     last_id: u32,
@@ -171,6 +176,8 @@ pub fn run(
             settings: None,
         }),
         state: State::new(options.user),
+        shelves: Shelves::default(),
+        shelves_check: None,
         parts: [const { None }; Part::COUNT],
         last_id: 0,
         style: None,
@@ -298,6 +305,9 @@ impl Desktop<'_> {
         } else {
             self.trash_check.saturating_duration_since(Instant::now())
         });
+        if let Some(check) = self.shelves_check {
+            next = next.min(check.saturating_duration_since(Instant::now()));
+        }
         let mut handles = vec![&self.display.0.0, self.applications.handle()];
         handles.extend(self.vpn.as_ref().map(VpnLink::handle));
         handles.extend(self.wifi.as_ref().map(WifiLink::handle));
@@ -357,14 +367,25 @@ impl Desktop<'_> {
             self.minute = minute;
             self.state.set_time(minute);
             self.refresh();
+        } else if self
+            .shelves_check
+            .is_some_and(|check| check <= Instant::now())
+        {
+            self.refresh();
         }
         Ok(())
     }
 
     /// Le applicazioni installate possono cambiare in ogni momento.
     fn refresh(&mut self) {
-        let installed: Vec<Installed> = read_installed(Path::new(SYSTEM), Path::new(INSTALLED));
-        self.state.set_installed(installed);
+        let read = self.shelves.read(Path::new(SYSTEM), Path::new(INSTALLED));
+        if let Err(error) = &read
+            && self.shelves_check.is_none()
+        {
+            println!("Applicazioni installate non lette: {error}");
+        }
+        self.shelves_check = read.is_err().then(|| Instant::now() + SHELVES_INTERVAL);
+        self.state.set_installed(self.shelves.all());
     }
 
     fn receive(&mut self) -> Result<(), Problem> {

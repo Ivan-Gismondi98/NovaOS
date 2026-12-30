@@ -382,6 +382,8 @@ Peso 3, conclusa.
 - QEMU, `linux`: processi di un programma Linux senza file né rete, con il recinto del kernel e i filtri di `seccomp`
 - QEMU, `rscode`: RSCode ufficiale apre una cartella, avvia le estensioni, modifica un file e lo salva
 - QEMU, `codium`: VSCodium ufficiale apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno, con la protezione di Chromium accesa
+- QEMU, `brave`: Brave ufficiale apre un sito con la protezione di Chromium accesa, scarica un file e riproduce un film con il suono
+- da fare: siti veri in Brave, su un computer vero
 - da fare: estensioni nuove, Git e debug in RSCode e VSCodium
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file

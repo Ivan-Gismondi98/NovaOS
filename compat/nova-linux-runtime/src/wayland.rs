@@ -227,7 +227,10 @@ impl State {
 
     /// Porta a termine ciò che la connessione ha chiesto.
     fn settle(&mut self) {
-        if let Some(text) = self.server.wanted_keymap() {
+        // I caratteri in attesa possono chiederne subito un'altra.
+        while let Some(text) = self.server.wanted_keymap()
+            && !self.is_over
+        {
             let length = text.len() as u32;
             match MemoryFile::with_content(&text) {
                 Ok(file) => {
