@@ -25,6 +25,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 | Cambiare scheda | Clic sul titolo | Ctrl+Tab e Ctrl+Maiusc+Tab, oppure Ctrl+Pag giù e Ctrl+Pag su |
 | Aggiungere la pagina ai preferiti, o toglierla | Stella accanto all'indirizzo | Ctrl+D |
 | Andare a una scheda | | Ctrl+1 … Ctrl+8, Ctrl+9 per l'ultima |
+| Aprire la cronologia | «Cronologia», nella pagina iniziale | Ctrl+H |
 | Aprire le impostazioni del browser | Ingranaggio nella barra | |
 
 - **Un indirizzo** si apre in https. Accanto compare un lucchetto con «Cifrata».
@@ -41,6 +42,14 @@ Le schede sono al massimo 32. Quella in uso è l'unica che si disegna; le altre 
 ### Preferiti
 
 I preferiti sono nella pagina iniziale, che è anche quella di ogni nuova scheda: un clic li apre, il cestino li toglie. Sono al massimo 100 e restano dopo la chiusura, solo per il tuo utente. Dall'indirizzo si toglie l'eventuale nome con la password. Scelte e limiti: [decisione 0303](../decisions/0303-preferiti.md).
+
+### Cronologia
+
+![Cronologia di NOVA Browser, con le pagine visitate oggi](../design/prototipo/nova-os-browser-cronologia.jpg)
+
+*Schermata di riferimento della prova in QEMU, che la confronta punto per punto. Le pagine sono di prova.*
+
+Ctrl+H mostra le pagine visitate negli ultimi 30 giorni, dalla più recente. Si cercano per titolo o indirizzo, e un clic le riapre. Accanto a ognuna, la croce elimina quella visita e il cestino tutte quelle allo stesso sito; in fondo si elimina un periodo, o tutto. La cronologia è cifrata sul disco e gli altri utenti non la vedono. Con «Ricorda le pagine che visito» si spegne, e ciò che c'era si elimina. Scelte e limiti: [decisione 0352](../decisions/0352-cronologia-del-browser.md).
 
 ### Scaricare un file
 
@@ -101,15 +110,15 @@ Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro
 
 ## Che cosa può fare il programma
 
-Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche, i preferiti e i cookie. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
+Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche, i preferiti, i cookie e la cronologia. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
 
 - Un sito non legge i dati di un altro, a meno che quello lo permetta.
 - I cookie valgono solo per il sito nella barra dell'indirizzo. Un inserzionista presente su più siti non li riceve e non ne può salvare.
 - La pagina riceve un riquadro sotto la barra e non può disegnare altrove.
 - Menu, avvisi e domande di una pagina li disegna il browser, che scrive sopra chi li chiede. Dal secondo in poi si possono fermare.
 - La pagina non legge gli appunti: riceve un testo solo quando lo incolli.
-- Cronologia e dati delle pagine restano in memoria e spariscono con la finestra.
-- I cookie sul disco sono cifrati con una chiave che sta tra i [segreti dell'utente](../services/segreti.md). Se i segreti non sono aperti, non si conservano.
+- I dati delle pagine restano in memoria e spariscono con la finestra.
+- I cookie e la cronologia sul disco sono cifrati con una chiave che sta tra i [segreti dell'utente](../services/segreti.md). Se i segreti non sono aperti, non si conservano.
 - Allo stesso modo si conservano i programmi con cui il motore disegna, preparati prima che apra una pagina. La prima volta servono alcuni secondi. Vedere la [decisione 0313](../decisions/0313-programmi-per-disegnare.md).
 
 Un'applicazione può avviare un motore solo se il suo [manifesto](../apps/pacchetti.md#manifesto) contiene `motore = sì`, e solo quello del proprio pacchetto. Per le altre il programma che lo esegue non esiste. RustyStore e le Impostazioni lo indicano nella riga «Pagine web».
@@ -130,6 +139,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Pagina iniziale prima del motore; collegamenti, testo, menu, domande, invio di un modulo, indietro, avanti, ricarica; copia e incolla; metà schermo, rotellina, dito, schermo intero | Scenario `browser`, utente `mario` |
 | Dito, tema scuro e ingrandimento al 150% | Scenario `browser`, utente `anna` |
 | Permesso di usare la rete negato, poi un sito, delle parole e un collegamento esterno: un avviso lo spiega, e nei pacchetti usciti dalla scheda di rete non c'è alcun loro nome | Scenario `browser` |
+| Cronologia: ricerca, chiusura e riapertura, eliminazione, scelta spenta, un altro utente, nessun indirizzo leggibile sul disco | Scenario `browser-cronologia` |
 | Siti cifrati, anche con TLS 1.2, con immagini, stili, programmi e reindirizzamenti; sito in chiaro | Scenario `browser-siti` |
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |
@@ -271,7 +281,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano cronologia conservata e stampa.
+- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano una finestra che non ricordi nulla e la stampa.
 - Non si scaricano i file preparati da una pagina con JavaScript, né quelli oltre i 64 MB. Nulla controlla se un file è dannoso.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.

@@ -53,7 +53,7 @@ Su 357 voci, 8 sono complete, 280 funzionano solo in QEMU e 69 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 35% | 0 | 15 | 6 | 8 | in corso |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 36% | 0 | 14 | 5 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
 | 18 | ARM64 | `█░░░░░░░░░` 18% | 0 | 3 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -92,6 +92,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori. Altri tre cambiano come le applicazioni si dividono i processori occupati, senza fermarne nessuna: Giochi dà più tempo a quella in uso, Creatività a quelle che eseguono più lavori insieme, Sviluppo evita che una compilazione rallenti il programma che l'ha avviata. Misurati in QEMU con programmi di prova.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
+- Riusa per prima la memoria appena restituita: un video non fa più crescere quella occupata dalla macchina virtuale fino al limite.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
@@ -768,6 +769,10 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *Le impostazioni del browser e la notifica di un sito, in QEMU.*
 
+![Cronologia di NOVA Browser, con le pagine visitate oggi](docs/design/prototipo/nova-os-browser-cronologia.jpg)
+
+*La cronologia del browser, con pagine di prova: schermata di riferimento della prova in QEMU, che la confronta punto per punto.*
+
 ![nodejs.org e crates.io, prima e dopo le correzioni: compaiono logo, icone, titolo, disegni e numeri di riga](docs/design/prototipo/nova-os-resa.jpg)
 
 *Due siti veri prima e dopo le correzioni della [decisione 0301](docs/decisions/0301-resa-dei-siti.md), con lo stesso browser su Linux.*
@@ -777,6 +782,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;
 - le schede, fino a 32, che si aprono anche da un collegamento;
 - i preferiti, nella pagina iniziale;
+- la cronologia di 30 giorni, cifrata: si cerca, e si elimina per pagina, sito o periodo;
 - la ricerca di un testo nella pagina;
 - l'ingrandimento delle pagine, di una scheda o di tutte;
 - i file da scaricare: il browser chiede prima, e tu scegli dove salvarli;
@@ -788,10 +794,10 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube: i suoi video vanno anche su GhismoPC, dentro a NOVA OS, ma non sono ancora fluidi;
 - i programmi [WebAssembly](docs/decisions/0329-webassembly.md) delle pagine, con un interprete in Rust che non genera codice: più lento degli altri browser, ma senza indebolire il motore;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
-- la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
+- la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza e la cronologia, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
-**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Manca la cronologia conservata, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
+**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Manca una finestra che non ricordi nulla, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->
