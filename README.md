@@ -698,7 +698,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Il supporto funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega. La stessa chiavetta parte anche nei computer non recenti, senza firmware UEFI e senza USB 3.0.
 
-**Limiti:** tutto funziona soltanto con dischi virtuali. Nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
+**Limiti:** tutto funziona soltanto con dischi virtuali. Nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.** Con 256 MB di memoria il sistema si avvia, ma tralascia ricerca delle nuove versioni, ora dalla rete e VPN.
 
 **Approfondimenti:** [installazione](docs/boot/installazione.md) · [versioni del sistema](docs/boot/versioni-del-sistema.md) · [supporto](docs/boot/supporto.md) · [avvio da una chiavetta](docs/boot/avvio-da-chiavetta.md) · [riparazione](docs/boot/riparazione.md)
 <!-- fine area: installazione -->
