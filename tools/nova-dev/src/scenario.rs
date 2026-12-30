@@ -5077,6 +5077,24 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         programs: true,
+        devices: Devices::Direct,
+        processors: 2,
+        ..arm64(
+            "arm64-dispositivi",
+            "ARM64: registri, interrupt e memoria di un dispositivo usati da un programma",
+            KERNEL_SUCCESS,
+            &[
+                "Interrupt dei dispositivi: controller a ",
+                "Uso di un dispositivo provato",
+                "Dispositivo abbandonato e ripreso",
+                "non ripristinabile",
+                "Dispositivo senza ripristino provato",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
         processors: 4,
         ..arm64(
             "arm64-servizi",

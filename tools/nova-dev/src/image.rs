@@ -485,7 +485,8 @@ fn loader_config(scenario: &Scenario) -> String {
     if uses_manager(scenario) {
         config.push_str(MANAGER_MODULE);
     }
-    if scenario.devices != Devices::None {
+    // I driver non sono ancora disponibili per ARM64.
+    if scenario.devices != Devices::None && scenario.program != Program::Arm64Kernel {
         add_modules(&mut config, &device_programs(scenario));
     }
     config
