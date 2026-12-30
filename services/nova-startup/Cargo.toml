@@ -17,6 +17,7 @@ nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
 nova-input-client = { path = "../../drivers/nova-input-client" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-sealed-volume = { path = "../../storage/nova-sealed-volume" }
 nova-supervision = { path = "../nova-supervision" }
 
 [lints]

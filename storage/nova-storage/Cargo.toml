@@ -21,6 +21,7 @@ nova-file-protocol = { path = "../nova-file-protocol" }
 nova-file-server = { path = "../nova-file-server" }
 nova-filesystem = { path = "../nova-filesystem" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-sealed-volume = { path = "../nova-sealed-volume" }
 nova-vfs = { path = "../nova-vfs" }
 
 [lints]

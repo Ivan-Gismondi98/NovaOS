@@ -64,6 +64,7 @@ Non stanno nel repository, perché GitHub non accetta file così grandi. `tools/
 | QEMU con KVM, su un computer Windows | Prima frase dopo la richiesta | 68 ms. Il limite è 700 |
 | Lo stesso computer | Ascolto del responsabile del progetto, il 29 dicembre 2026 | Approvata |
 | QEMU, `voce-naturale` | Una frase intera esce dalla scheda audio, senza pause | Somiglianza 0,99 con quella prodotta su Linux, dove 1 è lo stesso suono |
+| GhismoPC con KVM, 4 volte `voce-naturale` | La frase intera, senza i suoni di sistema | Somiglianza 0,991 ogni volta, prima frase dopo 262-283 ms. Con il suono di avvio acceso le due registrazioni si sovrappongono: è il limite descritto nella [decisione 0172](0172-voce-italiana.md) |
 | QEMU, `voce-riserva` | Giovanni non arriva mai in tempo | eSpeak NG dice le stesse frasi per intero |
 
 I campioni non sono identici perché Linux e NOVA OS arrotondano in modo diverso le funzioni matematiche. La prova richiede almeno 0,95.

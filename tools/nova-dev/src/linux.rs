@@ -261,7 +261,11 @@ pub(crate) fn copy_libraries(sources: &[PathBuf], root: &Path) -> Result<(), Err
         let path = rest.split(' ').next().unwrap_or_default();
         let target = libraries.join(name);
         if !target.exists() {
-            fs::copy(path, target).map_err(|error| format!("libreria {name}: {error}"))?;
+            fs::copy(path, target).map_err(|error| {
+                format!(
+                    "libreria {name}: {error}. Installare il pacchetto di Ubuntu che la contiene"
+                )
+            })?;
         }
     }
     Ok(())
