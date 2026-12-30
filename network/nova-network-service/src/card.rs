@@ -118,6 +118,14 @@ impl Retry {
     }
 }
 
+/// Che cosa è cambiato con la scheda scelta.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Change {
+    Card,
+    /// Anche l'indirizzo, passando per il Wi-Fi: chi ascolta non deve riconoscere il computer di prima.
+    Identity,
+}
+
 /// Posizioni in [`Card::used`].
 const CABLE: usize = 0;
 const WIFI: usize = 1;
@@ -181,8 +189,8 @@ impl Card {
         Ok(())
     }
 
-    /// Passa alla scheda collegata a una rete. Vero se ora è un'altra.
-    pub(crate) fn choose(&mut self) -> bool {
+    /// Passa alla scheda collegata a una rete.
+    pub(crate) fn choose(&mut self) -> Option<Change> {
         let is_connected = |used: &Option<Used>| used.as_ref().is_some_and(Used::is_connected);
         let best = self
             .used
@@ -190,14 +198,17 @@ impl Card {
             .position(is_connected)
             .or_else(|| self.used[self.current].is_some().then_some(self.current))
             .or_else(|| self.used.iter().position(Option::is_some));
-        let Some((best, used)) = best.and_then(|best| Some((best, self.used[best].as_ref()?)))
-        else {
-            return false;
+        let best = best?;
+        let used = self.used[best].as_ref()?;
+        let is_other = used.address != self.address;
+        let change = if is_other && [best, self.current].contains(&WIFI) {
+            Some(Change::Identity)
+        } else {
+            (is_other || best != self.current).then_some(Change::Card)
         };
-        let has_changed = best != self.current || used.address != self.address;
         self.current = best;
         self.address = used.address;
-        has_changed
+        change
     }
 
     pub(crate) fn address(&self) -> Address {

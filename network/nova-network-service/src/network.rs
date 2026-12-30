@@ -21,7 +21,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources};
 
-use crate::card::Card;
+use crate::card::{Card, Change};
 use crate::connection::{CHUNK, Connection};
 use crate::guard::Guard;
 use crate::messages::Messages;
@@ -267,10 +267,14 @@ impl Network {
         self.choose_card();
     }
 
-    /// Passa a un'altra scheda, se serve. Connessioni e porte restano aperte.
+    /// Passa a un'altra scheda, se serve. Le porte restano aperte, e anche le connessioni se il computer è
+    /// riconoscibile come lo stesso.
     fn choose_card(&mut self) {
-        if self.card.choose() {
+        if let Some(change) = self.card.choose() {
             self.stack.set_card(self.card.address());
+            if change == Change::Identity {
+                self.stack.forget_network(nova_rt::now());
+            }
             // Il cavo della scheda nuova può portare a un'altra rete.
             self.cable = Some(Cable::default());
         }

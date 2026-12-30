@@ -2600,6 +2600,9 @@ fn mario_wifi(session: &mut Session) -> Outcome {
     session.look("ritrovata")?;
     session.key(ESCAPE)?;
     session.look("ancora-collegata")?;
+    // Il computer entra di nuovo, con l'indirizzo che la macchina virtuale ha dato alla scheda.
+    session.click_in(Role::Switch, "Usa l'indirizzo della scheda per NOVA tre")?;
+    session.look("indirizzo-della-scheda")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")

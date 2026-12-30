@@ -51,9 +51,9 @@ use nova_wifi_protocol::{Failure as WifiFailure, Phase as WifiPhase, Security};
 use rusty_settings::{
     BackupContents, CardChange, CardError, CardList, Connection, EVENTS, Entry, Event,
     FirewallChange, Grant, Installation, NearNetwork, PackageError, PackageFile, Page, Permission,
-    Question, Refusal, SavedVpn, SearchChange, SearchError, Services, Settings, Sounds,
-    UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, Wifi, WifiChange, heard,
-    list_profiles, read_profile, save_profile,
+    Question, Refusal, SavedNetwork, SavedVpn, SearchChange, SearchError, Services, Settings,
+    Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, Wifi,
+    WifiChange, heard, list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -429,6 +429,9 @@ impl Services for Fake {
             WifiChange::ConnectSaved(ssid) => format!("torna a {}", name(ssid)),
             WifiChange::Disconnect => "scollega".into(),
             WifiChange::Forget(ssid) => format!("dimentica {}", name(ssid)),
+            WifiChange::ChooseAddress { ssid, is_card } => {
+                format!("indirizzo {} {is_card}", name(ssid))
+            }
         };
         world.wifi_changes.push(text);
         let wifi = world.wifi.as_mut().unwrap();
@@ -441,7 +444,11 @@ impl Services for Fake {
                 wifi.phase = WifiPhase::Idle;
                 wifi.ssid.clear();
             }
-            WifiChange::Forget(ssid) => wifi.saved.retain(|saved| saved != ssid),
+            WifiChange::Forget(ssid) => wifi.saved.retain(|saved| saved.ssid != ssid),
+            WifiChange::ChooseAddress { ssid, is_card } => {
+                let saved = wifi.saved.iter_mut().find(|saved| saved.ssid == ssid);
+                *saved.unwrap() = stored(&name(ssid), is_card);
+            }
             WifiChange::Search => {}
         }
         Ok(())
@@ -2133,6 +2140,45 @@ fn wireless(role: rusty_settings::Role, wifi: Option<Wifi>) -> Window {
     window
 }
 
+/// Una rete conservata, con il proprio indirizzo o con quello della scheda.
+fn stored(name: &str, is_card: bool) -> SavedNetwork {
+    SavedNetwork {
+        ssid: name.into(),
+        address: Some(if is_card {
+            [0x52, 0x54, 0, 0xab, 0xcd, 1]
+        } else {
+            [2, 0, 0, 0, 0, 0x1f]
+        }),
+        is_card,
+    }
+}
+
+#[test]
+fn a_saved_network_can_see_the_address_of_the_card() {
+    let mut empty = stored("Nuova", false);
+    empty.address = None;
+    let wifi = Wifi {
+        phase: WifiPhase::Idle,
+        failure: None,
+        is_searching: false,
+        ssid: Vec::new(),
+        networks: Vec::new(),
+        saved: vec![stored("Casa", false), empty],
+    };
+    let mut window = wireless(rusty_settings::Role::Standard, Some(wifi));
+    assert!(window.has("Indirizzo 02:00:00:00:00:1F"));
+    assert!(window.has("Indirizzo non ancora scelto"));
+    let label = "Usa l'indirizzo della scheda per Casa";
+    window.click(Role::Switch, label);
+    assert!(window.has("Indirizzo 52:54:00:AB:CD:01"));
+    window.click(Role::Switch, label);
+    assert!(window.has("Indirizzo 02:00:00:00:00:1F"));
+    assert_eq!(
+        window.world.borrow().wifi_changes,
+        ["indirizzo Casa true", "indirizzo Casa false"]
+    );
+}
+
 fn refresh(window: &mut Window) {
     std::thread::sleep(window.settings.pause().unwrap());
     window.settings.work();
@@ -2153,7 +2199,7 @@ fn a_wireless_network_is_chosen_with_its_password() {
             near("Vecchia", -80, Security::Obsolete),
             near("", -80, Security::Wpa2),
         ],
-        saved: vec![b"Ufficio".to_vec()],
+        saved: vec![stored("Ufficio", false)],
     };
     let mut window = wireless(rusty_settings::Role::Standard, Some(wifi));
     for text in [
@@ -2222,7 +2268,7 @@ fn a_known_network_needs_no_password_and_an_open_one_warns() {
         is_searching: false,
         ssid: Vec::new(),
         networks: vec![near("Casa", -40, Security::Wpa2)],
-        saved: vec![b"Casa".to_vec()],
+        saved: vec![stored("Casa", false)],
     };
     let mut window = wireless(rusty_settings::Role::Standard, Some(wifi.clone()));
     window.click(Role::Button, "Collega");

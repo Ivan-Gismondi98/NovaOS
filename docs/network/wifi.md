@@ -69,13 +69,16 @@ La sessione di un utente riceve un canale verso il servizio; un ospite no, e nem
 
 ## Indirizzo del computer
 
-I messaggi radio contengono in chiaro l'indirizzo della scheda. NOVA OS non trasmette mai quello del costruttore:
+I messaggi radio contengono in chiaro l'indirizzo della scheda. NOVA OS non trasmette quello del costruttore, a meno che l'utente non lo scelga:
 
 | Quando | Indirizzo |
 |---|---|
 | Cerca le reti senza essere collegato | Nuovo a ogni ricerca |
 | Rete con password | Casuale e diverso per ogni rete, sempre lo stesso per quella. Si conserva con la password |
 | Rete aperta | Nuovo ogni volta che la si sceglie |
+| Rete per cui si sceglie l'indirizzo della scheda | Quello del costruttore, con quella rete e nelle ricerche fatte mentre è collegata |
+
+La scelta è nella pagina [Wi-Fi](../apps/impostazioni.md#wi-fi) delle Impostazioni, dove si legge anche l'indirizzo in uso. Se la rete è collegata, il computer vi entra di nuovo.
 
 Dimenticando una rete si dimentica anche l'indirizzo.
 
@@ -131,7 +134,7 @@ Una rete WPA2 non dice che la password è sbagliata: lo si deduce quando smette 
 - Se la rete cambia canale il collegamento si interrompe finché una ricerca non la ritrova.
 - Prima dell'accesso di un utente il Wi-Fi non è collegato.
 - Ogni utente conserva al massimo 32 reti.
-- Una rete che ammette solo gli indirizzi in un elenco rifiuta il computer: NOVA OS non mostra ancora quello che usa, e non permette di usare quello del costruttore.
+- L'indirizzo si vede e si sceglie solo dopo il primo collegamento riuscito. Una rete che ammette solo i computer in un elenco va quindi aperta per un momento, per la prima volta.
 - L'ultima parte degli indirizzi IPv6 cambia a ogni avvio, non da una rete all'altra.
 - Mancano la pagina di accesso delle reti pubbliche e il passaggio tra più router della stessa rete senza interruzioni.
 
@@ -164,6 +167,6 @@ Nello scenario `impostazioni-wifi`, con lo stesso router e confrontando ogni pun
 - `anna` trova il computer collegato, ma non vede le reti conservate da `mario`;
 - sul disco e nel registro non si leggono né la password né il nome della rete.
 
-`cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, se si sente l'indirizzo del costruttore o se il computer non verifica le false chiusure. Nello scenario `wifi` controlla anche che ogni rete veda un indirizzo diverso, lo stesso anche dopo un nuovo accesso, e che le ricerche ne usino altri. La scheda simulata, come una vera, sente solo i messaggi per l'indirizzo scelto.
+`cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, se si sente l'indirizzo del costruttore con una rete per cui non è stato scelto o se il computer non verifica le false chiusure. Nello scenario `wifi` controlla anche che ogni rete veda un indirizzo diverso, lo stesso anche dopo un nuovo accesso, e che le ricerche ne usino altri. La scheda simulata, come una vera, sente solo i messaggi per l'indirizzo scelto.
 
 In questi due scenari la scheda è una Ethernet di QEMU che trasporta messaggi Wi-Fi: non prova radio, distanza, disturbi e velocità. Nessuna scheda e nessun router veri sono stati ancora usati. La prima volta la prova scarica circa 150 MB di [pacchetti di Ubuntu](../../LICENSES/README.md#router-per-la-prova-del-wi-fi).
