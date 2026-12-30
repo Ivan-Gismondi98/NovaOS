@@ -4,7 +4,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 
 ## In breve
 
-- **39,1% fatto.** Su 363 voci, 8 sono complete, 289 funzionano solo in QEMU e valgono metà, 66 sono da fare.
+- **39,2% fatto.** Su 364 voci, 8 sono complete, 290 funzionano solo in QEMU e valgono metà, 66 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
