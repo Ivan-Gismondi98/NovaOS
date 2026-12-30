@@ -1,7 +1,8 @@
 //! La finestra, il motore vero e i siti simulati, su Linux. Le stesse regole si provano in QEMU: qui bastano pochi secondi.
 //!
 //! `cargo run --example siti -- <motore> <cartella>`. Con altri indirizzi alla fine apre invece quelli, attraverso
-//! l'intermediario indicato da `HTTPS_PROXY`. `NOVA_AUTORITA` può indicare un'altra autorità di cui fidarsi, in formato DER.
+//! l'intermediario indicato da `HTTPS_PROXY`. Con `NOVA_SECONDI` preme nella pagina e attende tanto: serve per i film.
+//! `NOVA_AUTORITA` può indicare un'altra autorità di cui fidarsi, in formato DER.
 
 #![allow(
     clippy::unwrap_used,
@@ -243,6 +244,17 @@ fn look(test: &mut Test, addresses: &[String]) {
             begin.elapsed()
         );
         test.save(&format!("sito-{index}"));
+        // Un clic nella pagina fa partire un film: quanto è fluido lo scrive il motore.
+        if let Ok(time) = env::var("NOVA_SECONDI") {
+            test.window.click_at(400.0, 330.0);
+            let begin = Instant::now();
+            while begin.elapsed().as_secs() < time.parse().unwrap() {
+                test.window.settle();
+                test.window.view.draw(&test.window.browser).unwrap();
+                thread::sleep(Duration::from_millis(2));
+            }
+            test.save(&format!("film-{index}"));
+        }
     }
 }
 
@@ -418,7 +430,13 @@ fn check_controls(test: &mut Test) {
 /// quando tutto è riuscito.
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
+    // WebAssembly: in una pagina, in secondo piano, e vietato da una pagina.
+    test.open("negozio.prova/calcolo", "Calcolo riuscito");
     test.open("negozio.prova/funzioni", "abcdefghijkl");
+    test.open(
+        "negozio.prova/lingua",
+        "Lingua it-IT 05/01/2026 12.345,6 true true",
+    );
     test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 

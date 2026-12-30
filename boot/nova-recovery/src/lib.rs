@@ -50,6 +50,8 @@ pub struct Report {
     pub state: Option<State>,
     /// I dati si possono leggere.
     pub has_data: bool,
+    /// I dati sono cifrati: finché non si aprono non si possono né controllare né riparare.
+    pub is_encrypted: bool,
 }
 
 impl Report {
@@ -58,6 +60,15 @@ impl Report {
     #[must_use]
     pub fn is_table_damaged(&self) -> bool {
         self.table.from_backup
+    }
+
+    /// Partizione dei dati, se il suo contenuto si legge: su una cifrata una riparazione cancellerebbe tutto.
+    fn data(&self) -> Result<Partition, Error> {
+        if self.is_encrypted {
+            Err(Error::Encrypted)
+        } else {
+            Ok(self.parts.data)
+        }
     }
 
     /// Versione a cui si può tornare senza reinstallare.
@@ -77,6 +88,8 @@ pub enum Error {
     Changed,
     /// La riparazione non serve o non è possibile in questa situazione. Il disco non è cambiato.
     NotAllowed,
+    /// I documenti sono cifrati, e da qui non si aprono. Il disco non è cambiato.
+    Encrypted,
     Disk,
     /// La nuova copia del sistema non si può installare.
     Install(nova_installer::Error),
@@ -146,12 +159,14 @@ pub fn inspect<D: Disk>(disk: &mut D) -> Result<Report, Error> {
     }
     // In sola lettura l'ora non serve.
     let mut area = Area::read_only(disk, parts.data);
+    let is_encrypted = nova_encrypted_volume::is_encrypted(&mut &mut area)?;
     let has_data = Ext4FileSystem::mount(&mut area, || 0).is_ok();
     Ok(Report {
         table,
         parts,
         state,
         has_data,
+        is_encrypted,
     })
 }
 
@@ -223,13 +238,13 @@ pub fn verify<D: Disk>(
 
 /// Controlla per intero il filesystem dei dati, senza modificarlo. Con dischi grandi può richiedere alcuni minuti.
 pub fn check_data<D: Disk>(disk: &mut D, report: &Report) -> Result<DataReport, Error> {
-    let mut area = Area::read_only(disk, report.parts.data);
+    let mut area = Area::read_only(disk, report.data()?);
     Ok(nova_ext4_check::examine(&mut &mut area)?)
 }
 
 /// Elenca i file che la riparazione dei dati non può correggere, e quanto se ne legge ancora. Non modifica il disco.
 pub fn data_losses<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Losses, Error> {
-    let mut area = Area::read_only(disk, report.parts.data);
+    let mut area = Area::read_only(disk, report.data()?);
     Ok(nova_ext4_check::losses(&mut &mut area, now)?)
 }
 
@@ -242,7 +257,7 @@ pub fn rescue_data<D: Disk>(
     now: Now,
     show: &mut dyn FnMut(u64),
 ) -> Result<Rescued, Error> {
-    let mut area = Area::read_only(disk, report.parts.data);
+    let mut area = Area::read_only(disk, report.data()?);
     Ok(nova_ext4_check::rescue(&mut &mut area, target, now, show)?)
 }
 
@@ -253,7 +268,7 @@ pub fn preview_data<D: Disk>(
     loss: &Loss,
     now: Now,
 ) -> Result<Effect, Error> {
-    let mut area = Area::read_only(disk, report.parts.data);
+    let mut area = Area::read_only(disk, report.data()?);
     Ok(nova_ext4_check::preview(&mut &mut area, loss, now)?)
 }
 
@@ -266,14 +281,14 @@ pub fn eliminate_data<D: Disk>(
     now: Now,
 ) -> Result<Operation, Error> {
     check(disk, report)?;
-    let mut area = Area::new(disk, report.parts.data);
+    let mut area = Area::new(disk, report.data()?);
     Ok(nova_ext4_check::eliminate(&mut &mut area, loss, now)?)
 }
 
 /// Corregge il filesystem dei dati, se si può fare senza perdere nulla. Altrimenti non scrive.
 pub fn repair_data<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Outcome, Error> {
     check(disk, report)?;
-    let mut area = Area::new(disk, report.parts.data);
+    let mut area = Area::new(disk, report.data()?);
     Ok(nova_ext4_check::repair(&mut &mut area, now)?)
 }
 

@@ -6,7 +6,7 @@ use std::{env, fs};
 
 use nova_engine_client::{Broken, Command, Event, Local, Size, no_network};
 
-use crate::pages::{Motor, check};
+use crate::pages::{Motor, check, wait_ready};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -34,7 +34,7 @@ pub(crate) fn run() {
         Ok(no_network(replies))
     })
     .unwrap();
-    assert_eq!(motor.next(LIMIT).unwrap(), Some(Event::Ready));
+    wait_ready(&mut motor, LIMIT);
     let seen = check(motor);
     println!("Prima pagina in {:?}", seen.first);
     fs::write(image, seen.image).unwrap();

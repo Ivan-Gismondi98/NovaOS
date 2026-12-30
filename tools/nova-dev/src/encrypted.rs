@@ -20,6 +20,9 @@ const COST: Cost = Cost {
     passes: 1,
 };
 
+/// KiB per il calcolo della frase, al massimo: più di quanti ne usa l'installazione.
+const MAX_MEMORY: u32 = 1 << 20;
+
 struct Memory(Vec<u8>);
 
 impl Disk for Memory {
@@ -101,4 +104,74 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     fs::write(&path, data)?;
     volume::check_filesystem(&path)?;
     volume::expect_managed(&path)
+}
+
+/// Decifra una partizione in un file, che resta con lo stesso nome. Prima controlla che non vi si legga nessuno di questi
+/// testi, e dopo che ci siano tutti.
+pub(crate) fn reveal(path: &Path, secret: &str, texts: &[&str]) -> Result<(), Error> {
+    const BLOCK: usize = 1 << 20;
+
+    let find = |data: &[u8], found: &mut Vec<bool>| {
+        for (text, found) in texts.iter().zip(found) {
+            let text = text.as_bytes();
+            *found = *found || data.windows(text.len()).any(|window| window == text);
+        }
+    };
+    let mut disk = RawFile(File::open(path)?);
+    let name = |error| format!("dati cifrati: {error:?}");
+    let header = Header::read(&mut disk).map_err(name)?;
+    let key = header.unlock(&mut disk, secret.as_bytes(), MAX_MEMORY);
+    let mut encrypted = EncryptedDisk::new(disk, &header, &key.map_err(name)?).map_err(name)?;
+
+    let source = File::open(path)?;
+    let plain_path = path.with_extension("decifrato");
+    let plain = File::create(&plain_path)?;
+    plain.set_len(encrypted.sectors() * SECTOR as u64)?;
+    let (mut before, mut after) = (vec![false; texts.len()], vec![false; texts.len()]);
+    let mut block = vec![0; BLOCK];
+    for start in (0..encrypted.sectors() * SECTOR as u64).step_by(BLOCK) {
+        source.read_exact_at(&mut block, start + LENGTH)?;
+        // Mai scritta: decifrarla darebbe dati a caso, e il file occuperebbe tutta la partizione.
+        if block.iter().all(|byte| *byte == 0) {
+            continue;
+        }
+        find(&block, &mut before);
+        let read = encrypted.read(start / SECTOR as u64, &mut block);
+        read.map_err(|_| "dati cifrati non letti")?;
+        find(&block, &mut after);
+        plain.write_all_at(&block, start)?;
+    }
+    if before.contains(&true) {
+        return Err(format!("nel disco si legge in chiaro: {texts:?}, {before:?}").into());
+    }
+    if after.contains(&false) {
+        return Err(format!("tra i dati decifrati manca: {texts:?}, {after:?}").into());
+    }
+    fs::rename(plain_path, path)?;
+    Ok(())
+}
+
+struct RawFile(File);
+
+impl Disk for RawFile {
+    fn sectors(&self) -> u64 {
+        self.0.metadata().map_or(0, |data| data.len()) / SECTOR as u64
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
+        let read = self.0.read_exact_at(target, sector * SECTOR as u64);
+        read.map_err(|_| DiskError)
+    }
+
+    fn write(&mut self, _sector: u64, _source: &[u8]) -> Result<(), DiskError> {
+        Err(DiskError)
+    }
+
+    fn flush(&mut self) -> Result<(), DiskError> {
+        Ok(())
+    }
 }

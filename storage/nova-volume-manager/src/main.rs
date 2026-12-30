@@ -327,10 +327,12 @@ impl Slot {
     }
 
     fn is_encrypted(&mut self, partition: Partition) -> Result<bool, Refusal> {
-        let mut sector = [0; SECTOR];
-        let result = self.disk.read(partition.first, &mut sector);
-        result.map_err(|_| Refusal::Busy)?;
-        Ok(nova_encrypted_volume::is_first_sector(&sector))
+        // Le intestazioni occupano i primi 32 KiB.
+        if partition.sectors < 64 {
+            return Ok(false);
+        }
+        let read = |sector, data: &mut [u8]| self.disk.read(partition.first + sector, data);
+        nova_encrypted_volume::looks_encrypted(read).map_err(|_| Refusal::Busy)
     }
 }
 

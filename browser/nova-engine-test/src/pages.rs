@@ -74,6 +74,17 @@ const STEP: usize = 50;
 const GREEN: [u8; 3] = [0x10, 0xc0, 0x40];
 const TEXT: &str = "ciao";
 
+/// Attende che il motore sia pronto. Al primo avvio consegna prima i programmi con cui disegna, da conservare.
+pub(crate) fn wait_ready(motor: &mut impl Motor, timeout: Duration) {
+    let first = loop {
+        match motor.next(timeout).unwrap() {
+            Some(Event::Programs(_)) => {}
+            event => break event,
+        }
+    };
+    assert_eq!(first, Some(Event::Ready));
+}
+
 /// Il motore: su NOVA OS nel processo isolato, su Linux in uno normale.
 pub(crate) trait Motor {
     fn send(&mut self, command: Command) -> Result<(), Broken>;
@@ -378,6 +389,14 @@ fn check_controls<M: Motor>(browser: &mut Browser<M>) {
     });
     browser.send(Command::Paste("perché".into()));
     browser.wait("incolla", title("Campo: perché"));
+    for (area, text, expected) in [
+        (place(235), "due parole", "Foglio: due parole"),
+        (place(285), "ciao", "Messaggio: ciao"),
+    ] {
+        browser.click(area);
+        browser.send(Command::Paste(text.into()));
+        browser.wait("incolla in un riquadro", title(expected));
+    }
     println!("Puntatore, combinazioni di tasti, copia e incolla");
 
     browser.click(choice);
@@ -442,7 +461,7 @@ mod nova {
         Broken, Command, Engine, Event, LIMIT, MEMORY, Place, Size, no_network,
     };
 
-    use super::{Duration, LONG, Motor, SIZE, check};
+    use super::{Duration, LONG, Motor, SIZE, check, wait_ready};
 
     /// Prima pagina, che `tools/nova-dev` confronta con quella attesa.
     const IMAGE: &str = "/dati/motore.rgba";
@@ -471,7 +490,7 @@ mod nova {
         };
         let mut engine =
             Engine::start(&place, SIZE, SIZE, |replies| Ok(no_network(replies))).unwrap();
-        assert_eq!(engine.next(LONG).unwrap(), Some(Event::Ready));
+        wait_ready(&mut engine, LONG);
         println!("Motore pronto in {:?}", start.elapsed());
         let seen = check(engine);
         println!("Prima pagina in {:?}", seen.first);

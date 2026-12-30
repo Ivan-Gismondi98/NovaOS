@@ -20,7 +20,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 | Indietro e avanti | Prime due frecce | Alt+Sinistra e Alt+Destra |
 | Ricaricare o interrompere | Terzo pulsante | F5, Esc |
 | Scorrere | Rotellina, o un dito sulla pagina | Frecce, Pag su e Pag giù |
-| Copiare e incollare | | Ctrl+C, Ctrl+X e Ctrl+V |
+| Copiare e incollare, anche nei riquadri in cui si scrivono i messaggi | | Ctrl+C, Ctrl+X e Ctrl+V |
 | Aprire e chiudere una scheda | «Nuova scheda», e la croce accanto al titolo | Ctrl+T e Ctrl+W |
 | Cambiare scheda | Clic sul titolo | Ctrl+Tab e Ctrl+Maiusc+Tab, oppure Ctrl+Pag giù e Ctrl+Pag su |
 | Aggiungere la pagina ai preferiti, o toglierla | Stella accanto all'indirizzo | Ctrl+D |
@@ -78,6 +78,7 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 *Schermate reali in QEMU, affiancate.*
 
 - **Motore di ricerca:** DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia o Qwant. Vale da subito, e resta per la volta successiva.
+- **Lingua e schermo:** se un sito non sceglie una lingua, date e numeri sono in italiano. Alla domanda su quanto è grande lo schermo, il browser risponde con la misura della pagina: quella vera aiuterebbe i siti a riconoscere il computer.
 - **Ora dei siti:** le pagine usano il fuso orario scelto nelle Impostazioni. Se lo cambi, il browser lo usa dalla prossima apertura.
 - **Restare nei siti:** i cookie con una scadenza restano dopo la chiusura, cifrati sul disco. Quelli senza finiscono con la finestra: molti siti danno una scadenza all'accesso solo se scegli «Ricordami». Si può spegnere, e allora si eliminano subito dal disco: vedere la [decisione 0309](../decisions/0309-conservare-i-cookie.md).
 - **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
@@ -89,7 +90,7 @@ Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in fil
 
 Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
 
-Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, e VP9 e Opus in MP4, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Scelte e limiti: decisioni [0324](../decisions/0324-audio-e-video.md) e [0325](../decisions/0325-film-a-tratti.md).
+Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, e VP9 e Opus in MP4, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Mentre un film va, ogni 20 secondi il registro dice quante immagini ha mostrato, senza dire quale sia. Scelte e limiti: decisioni [0324](../decisions/0324-audio-e-video.md) e [0325](../decisions/0325-film-a-tratti.md).
 
 ### Notifiche dei siti
 
@@ -277,7 +278,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
 - Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
 - I puntini di un testo che non ci sta (`text-overflow: ellipsis`) compaiono solo nelle scritture da sinistra a destra.
-- Le regole CSS con `@container` e le colonne di testo non valgono. Mancano WebAssembly e la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md).
+- Le regole CSS con `@container` e le colonne di testo non valgono. Manca la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md). WebAssembly c'è, ma con un interprete: i programmi pesanti vanno a rilento. Vedere la [decisione 0329](../decisions/0329-webassembly.md).
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.

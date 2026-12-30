@@ -3,6 +3,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::{Aes256, Block as AesBlock};
@@ -15,7 +16,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::Error;
 
 /// Le due chiavi di AES-256-XTS.
-pub(crate) const KEY: usize = 64;
+pub const KEY: usize = 64;
 pub(crate) const HASH: usize = 32;
 pub(crate) const SALT: usize = 32;
 /// Parti in cui si divide una chiave sul disco: se se ne perde una sola, la chiave non si ricava più. Così basta poco per
@@ -105,12 +106,63 @@ fn combine_block(block: &mut [u8; 16], tweak: u128) {
 /// La chiave dei dati. Non si salva mai: sul disco è sempre cifrata.
 pub struct VolumeKey(pub(crate) Zeroizing<[u8; KEY]>);
 
+impl VolumeKey {
+    /// Per consegnarla a un altro processo. Chi la riceve la controlla con [`crate::Header::accepts`].
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8; KEY]) -> Self {
+        Self(Zeroizing::new(*bytes))
+    }
+
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; KEY] {
+        &self.0
+    }
+}
+
+// Per `Cost::for_this_computer`. La memoria è in KiB.
+const LARGEST_MEMORY: u32 = 256 << 10;
+const SMALLEST_MEMORY: u32 = 64 << 10;
+const SMALLEST_PASSES: u32 = 3;
+const WANTED: Duration = Duration::from_secs(1);
+
 /// Quanto costa provare una frase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cost {
     /// KiB di memoria.
     pub memory: u32,
     pub passes: u32,
+}
+
+impl Cost {
+    /// Circa un secondo per ogni frase su questo computer, con al massimo `max_memory` KiB. `now` è un orologio che non torna
+    /// indietro.
+    ///
+    /// La memoria conta più dei passaggi, perché è ciò che costa di più a chi prova molte frasi insieme. Da 64 MiB e tre
+    /// passaggi, i valori minimi consigliati da RFC 9106, non si scende: un computer lento impiega di più.
+    pub fn for_this_computer(
+        max_memory: u32,
+        mut now: impl FnMut() -> Duration,
+    ) -> Result<Self, Error> {
+        if max_memory < SMALLEST_MEMORY {
+            return Err(Error::Memory);
+        }
+        let mut memory = max_memory.min(LARGEST_MEMORY);
+        loop {
+            let once = Self { memory, passes: 1 };
+            let start = now();
+            Derivation::argon2(once, vec![0; SALT]).derive(b"misura", memory)?;
+            let elapsed = now().saturating_sub(start).max(Duration::from_millis(1));
+            if elapsed * SMALLEST_PASSES > WANTED * 2 && memory > SMALLEST_MEMORY {
+                memory = (memory / 2).max(SMALLEST_MEMORY);
+                continue;
+            }
+            let passes = (WANTED.as_millis() / elapsed.as_millis()) as u32;
+            return Ok(Self {
+                memory,
+                passes: passes.clamp(SMALLEST_PASSES, MAX_PASSES),
+            });
+        }
+    }
 }
 
 /// Calcolo che ricava una chiave da una frase.
@@ -130,6 +182,15 @@ pub(crate) enum Derivation {
 }
 
 impl Derivation {
+    pub(crate) fn argon2(cost: Cost, salt: Vec<u8>) -> Self {
+        Self::Argon2 {
+            is_hybrid: true,
+            cost,
+            lanes: 1,
+            salt,
+        }
+    }
+
     /// `max_memory` è in KiB.
     pub(crate) fn derive(
         &self,
@@ -257,6 +318,24 @@ pub(crate) fn split_area() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cost_follows_the_computer() {
+        // Un orologio che avanza di tanto a ogni lettura simula computer diversi.
+        let cost = |step: u64, memory| {
+            let mut time = Duration::ZERO;
+            Cost::for_this_computer(memory, || {
+                time += Duration::from_millis(step);
+                time
+            })
+        };
+        let expected = |memory, passes| Ok(Cost { memory, passes });
+        assert_eq!(cost(100, 100 << 10), expected(100 << 10, 10));
+        assert_eq!(cost(500, 70 << 10), expected(70 << 10, 3));
+        // Troppo lento: meno memoria, ma mai meno del minimo consigliato.
+        assert_eq!(cost(5000, 100 << 10), expected(64 << 10, 3));
+        assert_eq!(cost(1, 63 << 10), Err(Error::Memory));
+    }
 
     /// Vettore 10 di IEEE 1619-2007, appendice B, riprodotto anche con OpenSSL.
     #[test]

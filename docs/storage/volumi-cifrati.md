@@ -1,6 +1,6 @@
 # Volumi cifrati
 
-NOVA OS può usare una partizione cifrata nel formato LUKS2, quello di Linux. **Non la crea ancora durante l'installazione, e all'avvio nessuno chiede la frase**: oggi si apre solo nelle prove in QEMU. Le tappe sono nella [decisione 0354](../decisions/0354-disco-cifrato-luks2.md).
+NOVA OS può cifrare documenti, applicazioni e preferenze nel formato LUKS2, quello di Linux. Si sceglie durante l'[installazione](../boot/supporto.md#documenti-cifrati), e a ogni accensione serve la frase. **È sperimentale e provato solo in QEMU.** Le tappe sono nella [decisione 0354](../decisions/0354-disco-cifrato-luks2.md).
 
 ```text
 driver del disco ── volume cifrato (ha la chiave) ── servizio dei file ── applicazioni
@@ -23,6 +23,15 @@ driver del disco ── volume cifrato (ha la chiave) ── servizio dei file �
 | 16 MiB | Dati |
 
 Una frase non cifra i dati: apre la chiave che li cifra. Si può quindi avere più di una frase, e cambiarne una senza riscrivere il disco.
+
+## All'accensione
+
+1. Il gestore dei volumi riconosce i dati cifrati, e il sistema avvia solo lo schermo con ciò che gli serve.
+2. La schermata chiede la frase. Accetta anche la chiave di recupero, con o senza trattini.
+3. Un processo a parte la prova, usando per circa un secondo molta memoria, e poi finisce.
+4. Con la chiave giusta il sistema ricomincia da capo con i dati aperti, e mostra il solito accesso.
+
+Dettagli nella [decisione 0357](../decisions/0357-installazione-cifrata.md).
 
 ## Uso della libreria
 
@@ -53,7 +62,9 @@ QEMU simula anche le istruzioni AES, quindi i primi due valori dicono solo che l
 
 ## Che cosa manca
 
-- L'installazione, la schermata per la frase e i dischi esterni cifrati.
+- I dischi esterni cifrati.
+- Riparare o copiare documenti cifrati dal supporto di installazione.
+- Cifrare un sistema già installato: va reinstallato.
 - Le istruzioni AES dei processori ARM64.
 - Aggiungere, cambiare e togliere una frase.
 - La revisione di un esperto: fino ad allora è sperimentale.

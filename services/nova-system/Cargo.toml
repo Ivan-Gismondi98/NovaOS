@@ -58,6 +58,8 @@ nova-wifi-client = { path = "../../network/nova-wifi-client" }
 nova-simulated-radio = { path = "../../drivers/nova-simulated-radio" }
 nova-wireless-driver = { path = "../../drivers/nova-wireless-driver" }
 nova-vpn-client = { path = "../../network/nova-vpn-client" }
+nova-file-protocol = { path = "../../storage/nova-file-protocol" }
+zeroize = { version = "1.9.2", default-features = false }
 
 [lints]
 workspace = true

@@ -433,6 +433,9 @@ const TUNE: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi
 /// Come [`COLORS`], in 720p e per 64 secondi.
 const FILM: &[u8] = include_bytes!("../siti/minuto.webm");
 
+/// Un programma WebAssembly con una funzione, `somma`, che somma due numeri interi.
+const SUM: &[u8] = b"\0asm\x01\0\0\0\x01\x07\x01\x60\x02\x7f\x7f\x01\x7f\x03\x02\x01\0\x07\x09\x01\x05somma\0\0\x0a\x09\x01\x07\0\x20\0\x20\x01\x6a\x0b";
+
 fn respond(request: &Request) -> Response {
     let path = request.path.split('?').next().unwrap_or_default();
     let method = request.method.as_str();
@@ -473,6 +476,16 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/video" | "/breve") => page("Video", include_str!("../siti/video.html")),
         (SHOP, _, "/comandi") => page("Comandi", include_str!("../siti/comandi.html")),
         (SHOP, _, "/minuto.webm") => film("video/webm", FILM, request),
+        (SHOP, _, "/calcolo") => page("Calcola", include_str!("../siti/calcolo.html")),
+        (SHOP, _, "/calcolo-vietato") => {
+            let page = page("Vietato", include_str!("../siti/calcolo-vietato.html"));
+            page.header("Content-Security-Policy: script-src 'unsafe-inline'")
+        }
+        (SHOP, _, "/calcolo.js") => {
+            file("text/javascript", include_bytes!("../siti/calcolo.js"))
+        }
+        (SHOP, _, "/calcolo.wasm") => file("application/wasm", SUM),
+        (SHOP, _, "/lingua") => page("", include_str!("../siti/lingua.html")),
         (SHOP, _, "/fuso") => page("", include_str!("../siti/fuso.html")),
         (SHOP, _, "/pezzi") => page("", include_str!("../siti/pezzi.html")),
         (SHOP, _, "/pezzi-piccolo.webm") => film("video/webm", SMALL, request),

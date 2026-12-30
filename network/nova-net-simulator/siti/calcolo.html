@@ -1,0 +1,34 @@
+<!-- Un programma WebAssembly in una pagina, in secondo piano, e in una pagina che non lo vuole. -->
+<p>Un sito che calcola.</p>
+<script>
+const check = (is, text) => { if (!is) throw new Error(text); };
+const answer = (target) => new Promise((done) => { target.onmessage = (event) => done(event.data); });
+
+(async () => {
+  const { module, instance } = await WebAssembly.instantiateStreaming(fetch("/calcolo.wasm"));
+  check(instance.exports.somma(2, 40) === 42 && module instanceof WebAssembly.Module, "nella pagina");
+  const bytes = await (await fetch("/calcolo.wasm")).arrayBuffer();
+  const again = await WebAssembly.instantiate(await WebAssembly.compile(bytes));
+  check(again.exports.somma(-1, 1) === 0, "in due passi");
+  // Un file di un altro tipo, un programma rovinato e una cosa qualunque: ciascuno con il suo errore.
+  for (const [kind, act] of [
+    [TypeError, () => WebAssembly.compileStreaming(fetch("/calcolo.js"))],
+    [WebAssembly.CompileError, () => WebAssembly.compile(bytes.slice(0, 20))],
+    [TypeError, () => WebAssembly.instantiate(5)],
+  ]) {
+    let error;
+    try { await act(); } catch (caught) { error = caught; }
+    check(error instanceof kind, `errore ${error}`);
+  }
+  const worker = new Worker("/calcolo.js");
+  worker.postMessage([20, 22]);
+  const sum = await answer(worker);
+  check(sum === 42, `in secondo piano: ${sum}`);
+  const frame = document.createElement("iframe");
+  frame.src = "/calcolo-vietato";
+  document.body.append(frame);
+  const refused = await answer(window);
+  check(refused === "CompileError", `vietato: ${refused}`);
+  document.title = "Calcolo riuscito";
+})().catch((error) => { document.title = "Errore: " + error; });
+</script>

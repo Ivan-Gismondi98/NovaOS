@@ -21,6 +21,8 @@ struct Horn {
     /// Ogni suono, con l'istante in cui comincia a uscire.
     state: Mutex<(Vec<Frame>, u64, Option<Instant>)>,
     is_broken: AtomicBool,
+    /// Millesimi di secondo che escono insieme. Con zero, 10.
+    step: AtomicU64,
 }
 
 impl Horn {
@@ -28,7 +30,11 @@ impl Horn {
         let Some(begin) = state.2.filter(|_| !self.is_broken.load(Ordering::Relaxed)) else {
             return state.1;
         };
-        let played = (begin.elapsed().as_millis() as u64 / 10 * 10) * u64::from(RATE) / 1000;
+        let step = match self.step.load(Ordering::Relaxed) {
+            0 => 10,
+            step => step,
+        };
+        let played = (begin.elapsed().as_millis() as u64 / step * step) * u64::from(RATE) / 1000;
         (state.1 + played).min(state.0.len() as u64)
     }
 }
@@ -64,12 +70,14 @@ struct Wall {
     /// Il colore al centro, e quanto suono era uscito quando è comparso.
     colors: Mutex<Vec<(usize, u64)>>,
     pictures: AtomicU64,
+    times: Mutex<Vec<Instant>>,
     horn: Arc<Horn>,
 }
 
 impl Screen for Wall {
     fn show(&self, picture: Picture) {
         self.pictures.fetch_add(1, Ordering::Relaxed);
+        self.times.lock().unwrap().push(Instant::now());
         self.widths.lock().unwrap().push(picture.width);
         assert_eq!(
             picture.pixels.len(),
@@ -369,6 +377,47 @@ fn volume_silence_and_speed() {
     test.wait("fine", |news| *news == News::Ended);
     let length = begin.elapsed().as_secs_f64();
     assert!((1.2..2.2).contains(&length), "{length}");
+}
+
+/// Alcuni dispositivi prendono molto suono per volta: le immagini devono scorrere lo stesso.
+#[test]
+fn a_card_that_takes_sound_in_bursts_does_not_shake_the_film() {
+    let _quiet = quiet();
+    let test = Test::new(FILM, true);
+    test.horn.step.store(160, Ordering::Relaxed);
+    test.player.play();
+    test.wait("fine", |news| *news == News::Ended);
+    assert!(test.pictures() >= 105, "{} immagini", test.pictures());
+    let times = test.wall.times.lock().unwrap();
+    let gaps = times.windows(2).skip(10).map(|pair| pair[1] - pair[0]);
+    // Il film ne ha una ogni 33 millesimi.
+    let long = gaps.filter(|gap| *gap > Duration::from_millis(55)).count();
+    assert!(long <= 5, "{long} attese lunghe");
+}
+
+/// Dopo ogni pausa il suono riprende da dove era uscito, e le immagini con lui.
+#[test]
+fn pauses_with_a_slow_card_lose_no_sound() {
+    let _quiet = quiet();
+    let test = Test::new(FILM, true);
+    test.horn.step.store(160, Ordering::Relaxed);
+    for _ in 0..4 {
+        test.player.play();
+        thread::sleep(Duration::from_millis(610));
+        test.player.pause();
+        thread::sleep(Duration::from_millis(60));
+    }
+    test.player.play();
+    test.wait("fine", |news| *news == News::Ended);
+    let total = test.horn.heard() as f64 / f64::from(RATE);
+    assert!((total - 4.0).abs() < 0.1, "{total}");
+    let colors = test.wall.colors.lock().unwrap();
+    for color in 0..4 {
+        let (_, heard) = *colors.iter().find(|(shown, _)| *shown == color).unwrap();
+        let error = heard as f64 / f64::from(RATE) - color as f64;
+        assert!(error.abs() < 0.3, "{color}: {error}");
+        assert_eq!(test.note(color * RATE as usize + 9600), Some(color));
+    }
 }
 
 #[test]

@@ -479,6 +479,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0326](0326-file-osservati-sveglie-e-prese.md) | File osservati, sveglie, prese con un nome e scelta di una cartella per i programmi Linux | Da rivedere |
 | [0327](0327-codice-in-comune-tra-i-processi.md) | Codice in comune tra i processi di un programma Linux | Da rivedere |
 | [0328](0328-terminali-creati-dai-programmi-linux.md) | Terminali creati dai programmi Linux | Da rivedere |
+| [0329](0329-webassembly.md) | WebAssembly nelle pagine, con un interprete in Rust | Approvata, dettagli da rivedere |
 | [0330](0330-programmi-con-molti-thread.md) | Programmi con molti thread: limiti, ora e risvegli | Da rivedere |
 | [0331](0331-volume-del-sistema-controllato.md) | Volume del sistema controllato mentre si legge, con impronte legate alla configurazione di avvio | Da rivedere |
 | [0332](0332-file-che-sopravvivono-al-servizio.md) | File aperti che sopravvivono al servizio dei file, con canali e stato conservati da chi lo avvia | Da rivedere |
@@ -488,6 +489,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0336](0336-rinuncia-ai-permessi.md) | Un processo può rinunciare per sempre ai propri permessi | Da rivedere |
 | [0337](0337-recinto-dei-programmi-linux.md) | I programmi per Linux possono chiudere i propri processi in un recinto | Da rivedere |
 | [0338](0338-brave.md) | Brave nella versione ufficiale per Linux | Da rivedere |
+| [0339](0339-immagini-che-seguono-il-suono.md) | Le immagini di un film seguono il suono poco per volta | Da rivedere |
 | [0340](0340-installazioni-insieme.md) | Più applicazioni si installano insieme | Da rivedere |
 | [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |
 | [0342](0342-ai-locale.md) | Un modello linguistico locale, in un programma senza permessi | Da rivedere |
@@ -501,4 +503,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0354](0354-disco-cifrato-luks2.md) | Disco cifrato nel formato LUKS2 | Piano approvato, dettagli da rivedere |
 | [0355](0355-chiave-del-disco-in-un-processo.md) | La chiave del disco in un processo a parte | Piano approvato, dettagli da rivedere |
 | [0356](0356-pagine-gia-usate.md) | Le pagine già usate si riassegnano per prime | Da rivedere |
+| [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
 | [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |

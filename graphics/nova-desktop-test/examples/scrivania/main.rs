@@ -1406,6 +1406,12 @@ fn mario_visits(session: &mut Session) -> Outcome {
         ("negozio.prova/furbo", "Pagamento - ", "furbo"),
         ("negozio.prova/annunci", "Annunci mostrati - ", "annunci"),
         ("negozio.prova/router", "Raggiunti: 0 - ", "router"),
+        ("negozio.prova/calcolo", "Calcolo riuscito - ", "calcolo"),
+        (
+            "negozio.prova/lingua",
+            "Lingua it-IT 05/01/2026 12.345,6 true true - ",
+            "lingua",
+        ),
         (
             "negozio.prova/fuso",
             "Fuso America/New_York 300,240 06:00:00 - ",
@@ -5097,6 +5103,10 @@ fn main() -> Outcome {
         }
         Some("installazione-voce") => {
             let actions = setup::install_by_ear(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("installazione-cifrata") => {
+            let actions = setup::install_encrypted(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("riparazione-guidata") => {

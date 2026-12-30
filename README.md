@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
 
-Su 359 voci, 8 sono complete, 285 funzionano solo in QEMU e 66 sono da fare.
+Su 361 voci, 8 sono complete, 286 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 359 voci, 8 sono complete, 285 funzionano solo in QEMU e 66 sono da fare.
 | 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 44% | 0 | 16 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 36% | 0 | 17 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
@@ -158,7 +158,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
-**Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano. Dalle copie si ripristinano tutti i documenti insieme, non un singolo file.
+**Limiti:** il disco è cifrato solo se lo si sceglie durante l'installazione. I dischi NTFS si leggono ma non si modificano. Dalle copie si ripristinano tutti i documenti insieme, non un singolo file.
 
 **Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [controllo di ext4](docs/storage/controllo-ext4.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->
@@ -697,6 +697,12 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 *Riepilogo prima di installare, in QEMU.*
 
 - Si può installare anche senza vedere lo schermo: Ctrl+Sistema+Invio accende una voce italiana, che legge tutto ciò che verrà cancellato prima della conferma. Bastano i tasti.
+- Se vuoi, cifra documenti e applicazioni: a ogni accensione serve una frase, e una chiave di recupero si conserva su carta. È [sperimentale](docs/storage/volumi-cifrati.md) e all'inizio è spento.
+
+![Installazione con i documenti cifrati: la chiave di recupero da copiare e la frase chiesta all'accensione](docs/design/prototipo/nova-os-cifratura.jpg)
+
+*Schermate reali in QEMU, affiancate. La chiave è di prova.*
+
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.
 - Al primo accesso ogni utente sceglie se cercarle una volta al giorno: prima non contatta nessun server. Quando ce n'è una, la scrivania avvisa una volta sola e un amministratore la installa dalle Impostazioni. Provato in QEMU con un server di prova: la domanda comparirà quando esisterà quello pubblico.
@@ -735,7 +741,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Schermate reali in QEMU, affiancate. A sinistra Secure Boot è attivo, con chiavi di prova. Le operazioni dei giorni precedenti sono di prova.*
 
-- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca: oggi il disco non è cifrato. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
+- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca. Del disco spiega come capire se è cifrato: non lo riconosce ancora da sola. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
 
 - Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sette errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
@@ -743,7 +749,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** i file dell'utente non sono cifrati. Il sistema sa usare una [partizione cifrata](docs/storage/volumi-cifrati.md) nel formato di Linux, ma **solo nelle prove in QEMU**: l'installazione non la crea e all'avvio nessuno chiede la frase. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
+**Limiti:** i file dell'utente sono cifrati solo se lo si sceglie [durante l'installazione](docs/storage/volumi-cifrati.md). È una funzione sperimentale, provata solo in QEMU, e attende la revisione di un esperto. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
 
 **Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [RustySecurity](docs/apps/rustysecurity.md) · [avvio protetto](docs/boot/versioni-del-sistema.md#avvio-protetto) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->
@@ -791,7 +797,9 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
 - il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube;
-- audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube: i suoi video vanno anche su GhismoPC, dentro a NOVA OS, ma non sono ancora fluidi;
+- audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube. Nella prima prova con una persona i film andavano a scatti: un [difetto](docs/decisions/0339-immagini-che-seguono-il-suono.md) è corretto, ma la causa su quel computer non è ancora certa;
+- i programmi [WebAssembly](docs/decisions/0329-webassembly.md) delle pagine, con un interprete in Rust che non genera codice: più lento degli altri browser, ma senza indebolire il motore;
+- date e numeri in italiano, anche quando la pagina non indica una lingua, e una misura dello schermo su cui i siti si possono regolare;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza e la cronologia, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
@@ -914,6 +922,7 @@ I documenti di ogni area sono nella sua sezione.
 | Documento | Contenuto |
 |---|---|
 | [Specifica REV20](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV20.md) | Riferimento vincolante del progetto |
+| [Stato del progetto](docs/stato-del-progetto.md) | Che cosa funziona, lavoro non ancora unito, che cosa resta e come ripartire da zero |
 | [Avanzamento del lavoro](docs/avanzamento.md) | Voci fatte e da fare, fase per fase |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |

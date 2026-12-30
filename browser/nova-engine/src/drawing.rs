@@ -6,6 +6,7 @@ use std::fs::{File, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Instant;
 
 use dpi::PhysicalSize;
 use euclid::Scale;
@@ -15,6 +16,7 @@ use servo::{
     DeviceIndependentPixel, DevicePixel, RenderingContext, SoftwareRenderingContext, WebView,
 };
 
+use crate::pace::Pace;
 use crate::page::Page;
 
 pub(crate) struct Canvas {
@@ -25,6 +27,7 @@ pub(crate) struct Canvas {
     percent: u16,
     /// Il browser non ha ancora copiato l'ultima immagine.
     is_busy: Cell<bool>,
+    pace: Pace,
 }
 
 fn physical(size: Size) -> PhysicalSize<u32> {
@@ -45,6 +48,7 @@ impl Canvas {
             size,
             percent: 100,
             is_busy: Cell::new(false),
+            pace: Pace::new(),
         })
     }
 
@@ -83,6 +87,7 @@ impl Canvas {
 
     pub(crate) fn release(&self) {
         self.is_busy.set(false);
+        self.pace.taken();
     }
 
     /// Disegna, se la pagina è cambiata e la memoria è libera.
@@ -90,7 +95,9 @@ impl Canvas {
         if self.is_busy.get() || !page.take_change() {
             return None;
         }
+        let begin = Instant::now();
         view.paint();
+        let painted = Instant::now();
         let [width, height] = [self.size.width, self.size.height].map(i32::from);
         let area = Box2D::from_size(Size2D::new(width, height));
         let image = self.context.read_to_image(area.cast_unit())?;
@@ -102,6 +109,7 @@ impl Canvas {
             return None;
         }
         self.is_busy.set(true);
+        self.pace.drawn(begin, painted);
         Some(self.size)
     }
 }

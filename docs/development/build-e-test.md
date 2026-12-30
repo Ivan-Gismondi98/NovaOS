@@ -38,7 +38,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-identity-test`, `userland/nova-permissions-test` e `userland/nova-packages-test`: accesso, sessioni e applicazione di prova;
 - `applications/`: manifesto, formato, servizio e client dei [pacchetti](../apps/pacchetti.md), [archivi](../apps/archivi.md) e [gestore delle applicazioni](../apps/gestore-delle-applicazioni.md);
 - `compat/nova-linux-abi`, `compat/nova-linux-runtime` e `compat/nova-linux-test`: [programmi per Linux](../compat/programmi-linux.md) e programma di prova;
-- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-browser`: la sua [finestra](../browser/nova-browser.md). `browser/nova-engine`, con Servo, e `browser/nova-media`, che legge audio e video, si compilano a parte. Le prove della seconda non sono in `cargo nova check`: `cargo test` nella sua cartella, circa mezzo minuto;
+- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-browser`: la sua [finestra](../browser/nova-browser.md). `browser/nova-engine`, con Servo, `browser/nova-media`, che legge audio e video, e `browser/nova-wasm`, che esegue i programmi WebAssembly delle pagine, si compilano a parte. Le loro prove non sono in `cargo nova check`: `cargo test` nella cartella della seconda, circa mezzo minuto; per la terza `cargo test --release -p nova-wasm -p nova-engine --test prova` in `browser/nova-engine`, dopo `cargo nova engine`;
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
@@ -90,7 +90,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
 | QEMU per ARM64 e firmware AAVMF | verificati con 8.2.2 e 2024.02 (Ubuntu 24.04) | scenari `arm64-*`, tralasciati con un messaggio se manca QEMU |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `disco-cifrato`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `appunti-condivisi`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `disco-cifrato`, `installazione-cifrata`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `appunti-condivisi`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
@@ -184,7 +184,7 @@ In WSL2 un testo copiato o tagliato in NOVA OS si incolla in Windows, e vicevers
 - Passa solo testo, fino a 1 MiB.
 - Windows riceve subito ciò che si copia in NOVA OS. NOVA OS legge gli appunti di Windows solo quando ci si incolla qualcosa.
 - Le password copiate da RustyVault non escono.
-- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
+- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Se si ferma prima, alla copia successiva ne parte un altro, e un messaggio lo dice. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
 
 La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --ignored`: usa gli appunti veri, e alla fine rimette il testo che c'era.
 
@@ -271,6 +271,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `wifi` | [Wi-Fi](../network/wifi.md) con una scheda simulata e un router Linux in un'altra macchina virtuale: ricerca, password sbagliata, collegamento con WPA2 e WPA3, interruzione, passaggio al cavo, falsa chiusura, password conservate e rete nascosta. La prima volta scarica circa 150 MB |
 | `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro, e un volume ext4 [allungato](../storage/riparazione-dischi.md#allungare-un-volume) |
 | `installazione-guidata` | [Installazione guidata](../boot/supporto.md#installazione-guidata) dal supporto, con mouse e tastiera, su un disco che contiene altro |
+| `installazione-cifrata` | Installazione con i [documenti cifrati](../boot/supporto.md#documenti-cifrati), poi avvio dal disco: frase sbagliata, frase giusta e primo utente |
 | `installazione-voce` | La stessa installazione con la sola tastiera, ascoltando il [lettore dello schermo](../boot/supporto.md#lettore-dello-schermo) da una scheda audio |
 | `riparazione-guidata` | [Riparazione guidata](../boot/supporto.md#riparazione-guidata) dal supporto, con mouse e tastiera, di un disco che non si avvia più, dopo aver copiato i documenti su una chiavetta |
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
