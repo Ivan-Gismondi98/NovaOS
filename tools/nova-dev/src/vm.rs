@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs, io, path, process, thread};
 
+use crate::architecture::Architecture;
 use crate::check::{Check, Function};
 use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
@@ -68,6 +69,10 @@ pub(crate) fn boot(
     if options.kvm {
         volume::expect_transparency();
     }
+    let architecture = scenario.program.architecture();
+    if architecture == Architecture::Arm64 {
+        volume::expect_no_suspension();
+    }
     let work_dir = WorkDir::create()?;
     let mut protected = None;
     let mut router = None;
@@ -82,8 +87,8 @@ pub(crate) fn boot(
         }
         Devices::Volume | Devices::Volumes(_) => volume::create(&work_dir.0, &[])?,
         Devices::EncryptedVolume => encrypted::create(&work_dir.0)?,
-        Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
-        Devices::Shell => volume::create_shell(&work_dir.0, &std_library::programs()?)?,
+        Devices::Programs => volume::create(&work_dir.0, &std_library::programs(architecture)?)?,
+        Devices::Shell => volume::create_shell(&work_dir.0, &std_library::programs(architecture)?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
         Devices::LinuxTerminal => {
             volume::create(&work_dir.0, &linux::terminal_programs()?)?;
@@ -92,73 +97,147 @@ pub(crate) fn boot(
             volume::create(&work_dir.0, &linux::programs()?)?;
             network::start(&work_dir.0, true)?;
         }
-        Devices::Graphics => volume::create_graphics(&work_dir.0, &std_library::programs()?)?,
-        Devices::System => volume::create_system(&work_dir.0, &std_library::programs()?)?,
-        Devices::Identity => volume::create_identity(&work_dir.0, &std_library::programs()?)?,
+        Devices::Graphics => {
+            volume::create_graphics(&work_dir.0, &std_library::programs(architecture)?)?
+        }
+        Devices::System => volume::create_system(
+            &work_dir.0,
+            &std_library::programs(architecture)?,
+            architecture,
+        )?,
+        Devices::Identity => volume::create_identity(
+            &work_dir.0,
+            &std_library::programs(architecture)?,
+            architecture,
+        )?,
         Devices::Permissions => {
-            volume::create_permissions(&work_dir.0, &std_library::programs()?)?;
+            volume::create_permissions(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             network::start(&work_dir.0, true)?;
             sound::create(&work_dir.0)?;
         }
         Devices::SoundFault => {
-            volume::create_sound_fault(&work_dir.0, &std_library::programs()?)?;
+            volume::create_sound_fault(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             sound::create(&work_dir.0)?;
         }
         Devices::Restored => {
-            volume::create_restored(&work_dir.0, &std_library::programs()?)?;
+            volume::create_restored(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             network::start(&work_dir.0, false)?;
             sound::create(&work_dir.0)?;
         }
-        Devices::Packages => volume::create_packages(&work_dir.0, &std_library::programs()?)?,
+        Devices::Packages => volume::create_packages(
+            &work_dir.0,
+            &std_library::programs(architecture)?,
+            architecture,
+        )?,
         Devices::Windows => {
-            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
+            volume::create_windows(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                "prova-finestre",
+                architecture,
+            )?;
             windows::prepare(&work_dir.0)?;
         }
         Devices::HotPlug { .. } => {
-            volume::create_hotplug(&work_dir.0, &std_library::programs()?)?;
+            volume::create_hotplug(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             interaction::prepare(&work_dir.0)?;
             external::create(&work_dir.0)?;
         }
         Devices::KnownCards => {
-            volume::create_known_cards(&work_dir.0, &std_library::programs()?)?;
+            volume::create_known_cards(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             external::create(&work_dir.0)?;
         }
         Devices::Interaction | Devices::UsbInteraction => {
-            volume::create_interaction(&work_dir.0, &std_library::programs()?)?;
+            volume::create_interaction(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             interaction::prepare(&work_dir.0)?;
             if scenario.devices != Devices::Interaction {
                 external::create(&work_dir.0)?;
             }
         }
         Devices::Backups => {
-            volume::create_backups(&work_dir.0, &std_library::programs()?)?;
+            volume::create_backups(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             backups::create(&work_dir.0)?;
         }
         Devices::Repairs => {
-            volume::create_repairs(&work_dir.0, &std_library::programs()?)?;
+            volume::create_repairs(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             repairs::create(&work_dir.0)?;
         }
         Devices::Engine { is_real } => {
-            volume::create_engine(&work_dir.0, &std_library::programs()?, is_real)?;
+            volume::create_engine(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                is_real,
+                architecture,
+            )?;
         }
         Devices::Vpn => {
-            volume::create_vpn(&work_dir.0, &std_library::programs()?)?;
+            volume::create_vpn(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             network::start_vpn(&work_dir.0)?;
         }
         Devices::Wifi => {
-            volume::create_wifi(&work_dir.0, &std_library::programs()?)?;
+            volume::create_wifi(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             let output = image.parent().ok_or("immagine senza cartella")?;
             router = Some(wifi::start(&work_dir.0, output, &log, true)?);
         }
         Devices::Timing => {
-            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
+            volume::create_windows(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                "prova-tempi",
+                architecture,
+            )?;
         }
         Devices::Components => {
-            volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-componenti")?;
+            volume::create_windows(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                "prova-componenti",
+                architecture,
+            )?;
             components::prepare(&work_dir.0)?;
         }
         Devices::Desktop(script) => {
-            let programs = std_library::programs()?;
+            let programs = std_library::programs(architecture)?;
             if script == Script::Updates {
                 installed::create(&work_dir.0, image, &programs, Second::Chosen, |_| Ok(()))?;
             } else if script == Script::Search {
@@ -166,7 +245,7 @@ pub(crate) fn boot(
             } else if script == Script::Protected {
                 protected = Some(secure_boot::create(options, &work_dir.0, image, &programs)?);
             } else {
-                volume::create_desktop(&work_dir.0, &programs, script)?;
+                volume::create_desktop(&work_dir.0, &programs, script, architecture)?;
             }
             if script == Script::Repairs {
                 repairs::create(&work_dir.0)?;
@@ -208,23 +287,43 @@ pub(crate) fn boot(
             }
         }
         Devices::Preferences => {
-            volume::create_preferences(&work_dir.0, &std_library::programs()?)?;
+            volume::create_preferences(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             preferences::prepare(&work_dir.0)?;
         }
         Devices::Sharing { .. } => {
-            volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
+            volume::create_sharing(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             sharing::prepare(&work_dir.0)?;
         }
         Devices::Kit => {
-            volume::create_kit(&work_dir.0, &std_library::programs()?)?;
+            volume::create_kit(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
             sound::create(&work_dir.0)?;
         }
-        Devices::Fonts => volume::create_fonts(&work_dir.0, &std_library::programs()?)?,
+        Devices::Fonts => volume::create_fonts(
+            &work_dir.0,
+            &std_library::programs(architecture)?,
+            architecture,
+        )?,
         Devices::Repository => {
-            volume::create_repository(&work_dir.0, &std_library::programs()?)?;
+            volume::create_repository(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
         }
         Devices::Slots(Second::Signed) => {
-            let programs = std_library::programs()?;
+            let programs = std_library::programs(architecture)?;
             protected = Some(secure_boot::prepare(
                 options,
                 &work_dir.0,
@@ -234,11 +333,11 @@ pub(crate) fn boot(
             )?);
         }
         Devices::Slots(second) => {
-            let programs = std_library::programs()?;
+            let programs = std_library::programs(architecture)?;
             installed::create(&work_dir.0, image, &programs, second, |_| Ok(()))?;
         }
         Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged(_) => {
-            let programs = std_library::programs()?;
+            let programs = std_library::programs(architecture)?;
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
             match scenario.devices {
                 Devices::Blank(Medium::Window) => desktop::prepare(&work_dir.0, Script::Setup)?,
@@ -264,23 +363,29 @@ pub(crate) fn boot(
             portable::enlarge(&work_dir.0)?;
         }
         Devices::Applications => {
-            volume::create_applications(&work_dir.0, &std_library::programs()?)?;
+            volume::create_applications(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
         }
         Devices::LinuxApplications => {
             volume::create_linux_applications(
                 &work_dir.0,
-                &std_library::programs()?,
+                &std_library::programs(architecture)?,
                 &linux::programs()?,
+                architecture,
             )?;
             network::start(&work_dir.0, true)?;
         }
         Devices::LinuxTools(script) | Devices::LinuxSound(script) => {
             volume::create_linux_tools(
                 &work_dir.0,
-                &std_library::programs()?,
+                &std_library::programs(architecture)?,
                 &linux::programs()?,
                 script,
                 has_sound(scenario.devices),
+                architecture,
             )?;
             network::start(&work_dir.0, true)?;
             if has_sound(scenario.devices) {
@@ -422,7 +527,13 @@ pub(crate) fn boot(
         Devices::Blank(Medium::Encrypted) => 240,
         _ => 0,
     };
-    let timeout = options.timeout + Duration::from_secs(rest);
+    // Lo stesso lavoro dura di più nell'emulazione di ARM64.
+    let slower = if architecture == Architecture::Arm64 && scenario.devices.has_system() {
+        60
+    } else {
+        0
+    };
+    let timeout = options.timeout + Duration::from_secs(rest + slower);
     let check = check.map(|function| Check::start(function, &work_dir.0, &log, timeout));
     let status = wait_for_shutdown(qemu, &log, timeout, check.as_ref());
     if let Some(check) = check {
@@ -484,8 +595,10 @@ pub(crate) fn boot(
         Devices::Programs => volume::check_programs(&work_dir.0)?,
         Devices::Shell => volume::check_shell(&work_dir.0)?,
         Devices::Linux | Devices::LinuxNetwork => volume::check_linux(&work_dir.0)?,
-        Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
-        Devices::System => volume::check_system(&work_dir.0)?,
+        Devices::Graphics => {
+            volume::check_graphics(architecture, &work_dir.0, &log.with_extension(""))?
+        }
+        Devices::System => volume::check_system(&work_dir.0, architecture)?,
         Devices::Identity => volume::check_identity(&work_dir.0)?,
         Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
@@ -821,87 +934,10 @@ impl Firmware {
     }
 }
 
-/// Mebibyte della macchina di `cargo nova desktop`: 15 GiB, purché al computer ne restino 8. QEMU li occupa man mano che
-/// servono.
-fn desktop_memory(host: u64) -> u64 {
-    host.saturating_sub(8 << 10).clamp(4 << 10, 15 << 10)
-}
-
-/// Mebibyte del computer, o zero se non si conoscono.
-fn host_memory() -> u64 {
-    fs::read_to_string("/proc/meminfo").map_or(0, |content| total_memory(&content))
-}
-
-fn total_memory(meminfo: &str) -> u64 {
-    let total = meminfo
-        .lines()
-        .find_map(|line| line.strip_prefix("MemTotal:")?.trim().strip_suffix(" kB"));
-    total
-        .and_then(|total| total.parse::<u64>().ok())
-        .map_or(0, |total| total >> 10)
-}
-
-fn qemu_args(
-    accelerator: Accelerator,
-    code: &Path,
-    vars: &Path,
-    log: &Path,
-    image: Option<(&Path, &Scenario)>,
-) -> Result<Vec<OsString>, Error> {
-    let is_old = image.is_some_and(|(_, scenario)| scenario.devices.is_old());
-    let has_ps2 = image.is_none_or(|(_, scenario)| {
-        matches!(scenario.devices, Devices::Ps2 | Devices::SuspendedPs2)
-    });
-    let mut args: Vec<OsString> = [
-        "-machine",
-        match (is_old, has_ps2) {
-            (true, _) => "pc",
-            (false, true) => "q35",
-            // Altrimenti tastiera e mouse PS/2 si aggiungono ai dispositivi che ogni scenario conta e usa.
-            (false, false) => "q35,i8042=off",
-        },
-        "-accel",
-        accelerator.options(),
-        // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
-        "-nodefaults",
-        // Il kernel lo usa per chiudere QEMU con un esito: indirizzo in kernel/nova-hal.
-        "-device",
-        "isa-debug-exit,iobase=0xf4,iosize=0x04",
-        "-display",
-        "none",
-    ]
-    .map(OsString::from)
-    .into();
-    // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
-    if !image.is_some_and(|(_, scenario)| {
-        scenario.devices.has_slots()
-            || matches!(
-                scenario.devices,
-                Devices::Preferences | Devices::Desktop(Script::Launcher | Script::Quiet)
-            )
-    }) {
-        args.push("-no-reboot".into());
-    }
-    // Senza queste parti QEMU usa il proprio firmware, che non è UEFI.
-    if !is_old {
-        args.push("-drive".into());
-        args.push(
-            format!(
-                "if=pflash,format=raw,unit=0,readonly=on,file={}",
-                option_value(code)?
-            )
-            .into(),
-        );
-        args.push("-drive".into());
-        args.push(format!("if=pflash,format=raw,unit=1,file={}", option_value(vars)?).into());
-    }
-    args.push("-chardev".into());
-    args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
-    args.push("-serial".into());
-    args.push("chardev:serial0".into());
-    // Mebibyte. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
+/// Mebibyte della macchina. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
+pub(crate) fn memory(devices: Option<Devices>) -> String {
     let real_memory = desktop_memory(host_memory()).to_string();
-    let memory = match image.map(|(_, scenario)| scenario.devices) {
+    let memory = match devices {
         Some(Devices::Desktop(Script::Real)) => real_memory.as_str(),
         // Ne può usare fino a 4 GB, e il disco si legge attraverso la memoria.
         Some(Devices::Desktop(Script::Craft(crafts::VSCODIUM | crafts::BRAVE))) => "8192",
@@ -968,7 +1004,83 @@ fn qemu_args(
         ) => "512",
         _ => "256",
     };
-    args.extend(["-m", memory].map(OsString::from));
+    memory.into()
+}
+
+/// Mebibyte della macchina di `cargo nova desktop`: 15 GiB, purché al computer ne restino 8. QEMU li occupa man mano che
+/// servono.
+fn desktop_memory(host: u64) -> u64 {
+    host.saturating_sub(8 << 10).clamp(4 << 10, 15 << 10)
+}
+
+/// Mebibyte del computer, o zero se non si conoscono.
+fn host_memory() -> u64 {
+    fs::read_to_string("/proc/meminfo").map_or(0, |content| total_memory(&content))
+}
+
+fn total_memory(meminfo: &str) -> u64 {
+    let total = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:")?.trim().strip_suffix(" kB"));
+    total
+        .and_then(|total| total.parse::<u64>().ok())
+        .map_or(0, |total| total >> 10)
+}
+
+fn qemu_args(
+    accelerator: Accelerator,
+    code: &Path,
+    vars: &Path,
+    log: &Path,
+    image: Option<(&Path, &Scenario)>,
+) -> Result<Vec<OsString>, Error> {
+    let is_old = image.is_some_and(|(_, scenario)| scenario.devices.is_old());
+    let has_ps2 = image.is_none_or(|(_, scenario)| {
+        matches!(scenario.devices, Devices::Ps2 | Devices::SuspendedPs2)
+    });
+    let mut args: Vec<OsString> = [
+        "-machine",
+        match (is_old, has_ps2) {
+            (true, _) => "pc",
+            (false, true) => "q35",
+            // Altrimenti tastiera e mouse PS/2 si aggiungono ai dispositivi che ogni scenario conta e usa.
+            (false, false) => "q35,i8042=off",
+        },
+        "-accel",
+        accelerator.options(),
+        // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
+        "-nodefaults",
+        // Il kernel lo usa per chiudere QEMU con un esito: indirizzo in kernel/nova-hal.
+        "-device",
+        "isa-debug-exit,iobase=0xf4,iosize=0x04",
+        "-display",
+        "none",
+    ]
+    .map(OsString::from)
+    .into();
+    // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
+    if !image.is_some_and(|(_, scenario)| scenario.devices.restarts()) {
+        args.push("-no-reboot".into());
+    }
+    // Senza queste parti QEMU usa il proprio firmware, che non è UEFI.
+    if !is_old {
+        args.push("-drive".into());
+        args.push(
+            format!(
+                "if=pflash,format=raw,unit=0,readonly=on,file={}",
+                option_value(code)?
+            )
+            .into(),
+        );
+        args.push("-drive".into());
+        args.push(format!("if=pflash,format=raw,unit=1,file={}", option_value(vars)?).into());
+    }
+    args.push("-chardev".into());
+    args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
+    args.push("-serial".into());
+    args.push("chardev:serial0".into());
+    let memory = memory(image.map(|(_, scenario)| scenario.devices));
+    args.extend(["-m".into(), memory.into()]);
     if let Some((image, scenario)) = image {
         if scenario.devices.has_secure_boot() {
             // Solo il firmware può cambiare le proprie variabili, e quindi le chiavi.

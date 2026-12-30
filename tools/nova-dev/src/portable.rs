@@ -14,6 +14,7 @@ use nova_install_plan::{Mode, Plan, Role, Sizes};
 use nova_package::PublicKey;
 use nova_partition::{Guid, Partition, SECTOR};
 
+use crate::architecture::Architecture;
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::cli::UsbOptions;
 use crate::desktop::{self, Script};
@@ -135,7 +136,9 @@ pub(crate) fn create(
     let plan = Plan::new(found, Mode::WholeDisk, &sizes, id)
         .map_err(|refusal| format!("piano rifiutato: {refusal:?}"))?;
     release.install(&mut disk, &plan)?;
-    if content == Content::Complete && volume::add_browser(work, &std_library::programs()?)? {
+    if content == Content::Complete
+        && volume::add_browser(work, &std_library::programs(Architecture::X86_64)?)?
+    {
         // È già nel volume del sistema.
         fs::remove_dir_all(data.join("programmi/compatibilita"))?;
         let mut partitions = plan.partitions();
@@ -176,7 +179,11 @@ fn copy(source: &File, target: &File, start: u64, size: u64) -> Result<(), Error
 /// Crea in `work`, che deve essere vuota, il volume di un sistema che accetta solo versioni firmate da `key`.
 /// Restituisce anche la cartella dei dati iniziali.
 pub(crate) fn system_volume(work: &Path, key: &PublicKey) -> Result<(PathBuf, PathBuf), Error> {
-    let [system, data] = volume::separate_real(work, &std_library::programs()?)?;
+    let [system, data] = volume::separate_real(
+        work,
+        &std_library::programs(Architecture::X86_64)?,
+        Architecture::X86_64,
+    )?;
     fs::write(system.join("aggiornamenti/chiave.txt"), key.to_string())?;
     let volume = work.join("sistema.img");
     // Il filesystem ha bisogno di spazio anche per sé.

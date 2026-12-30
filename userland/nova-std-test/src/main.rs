@@ -62,8 +62,11 @@ fn check_environment() -> Result {
     let limit = SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_225_600);
     assert!(SystemTime::now() > limit, "data errata");
 
-    // Il kernel salva i registri SSE, non quelli AVX, che quindi non devono risultare disponibili.
+    // Su x86-64 il kernel salva i registri SSE, non quelli AVX, che quindi non devono risultare disponibili.
+    #[cfg(target_arch = "x86_64")]
     assert!(cfg!(target_feature = "sse2") && !is_x86_feature_detected!("avx"));
+    #[cfg(target_arch = "aarch64")]
+    assert!(cfg!(target_feature = "neon"));
     let root = std::hint::black_box(2.0_f64).sqrt();
     assert_eq!(format!("{root:.6} {:.6}", root.sin()), "1.414214 0.987766");
 

@@ -1,6 +1,6 @@
 # Kernel su ARM64
 
-Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Esegue programmi isolati, driver e servizi, ma solo quando li avvia una prova: **manca il programma iniziale**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md) e [0349](../decisions/0349-driver-su-arm64.md).
+Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Il sistema completo arriva al desktop, con le applicazioni di NOVA OS. **Esiste solo in emulazione**: nessun computer ARM64 fisico è stato provato, e non si può ancora installare. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md), [0349](../decisions/0349-driver-su-arm64.md) e [0343](../decisions/0343-sistema-completo-su-arm64.md).
 
 ## Che cosa funziona
 
@@ -16,6 +16,7 @@ Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt`
 | Programmi | Processi isolati, thread, messaggi, memoria condivisa, limiti e gestore dei servizi | [Programmi](#programmi) |
 | Dispositivi PCI | Registri, memoria e interrupt affidati a un programma; i messaggi passano dal controller ITS | `arm64-dispositivi` |
 | Driver e servizi | Gli stessi di x86-64, compilati per ARM64 | [Driver](#driver) |
+| Sistema completo | Programma iniziale, servizi, desktop e applicazioni | [Sistema completo](#sistema-completo) |
 | Spegnimento | Attraverso il firmware (PSCI) | `arm64-spegnimento-diretto` |
 
 `cargo nova run --scenario arm64-avvio` ne esegue uno. I pacchetti necessari e le variabili di ambiente sono in [Build e test](../development/build-e-test.md#scenari-arm64).
@@ -51,6 +52,23 @@ I driver sono gli stessi di x86-64. Ognuno dichiara le architetture per cui è c
 
 SATA, schermo del firmware, Wi-Fi e appunti condivisi non sono ancora dichiarati per ARM64: il gestore dei dispositivi rifiuta i loro driver.
 
+## Sistema completo
+
+Il programma iniziale, i servizi, il desktop e le applicazioni di NOVA OS sono gli stessi di x86-64. Le applicazioni usano la [libreria standard](../development/libreria-standard.md), compilata per ARM64 con il target `aarch64-unknown-nova`: a differenza del kernel, può usare virgola mobile e registri vettoriali.
+
+| Scenario | Che cosa prova |
+|---|---|
+| `arm64-sistema` | Avvio dal disco, ripresa dopo l'interruzione di ogni componente, chiusura |
+| `arm64-std`, `arm64-shell` | Libreria standard e script di shell |
+| `arm64-identita`, `arm64-permessi`, `arm64-pacchetti` | Utenti, applicazioni isolate, pacchetti firmati |
+| `arm64-copie`, `arm64-riparazione-esterna` | Copie di sicurezza e riparazione di un disco USB |
+| `arm64-grafica`, `arm64-finestre`, `arm64-interazione` | Disegno, finestre, mouse, tastiera e tocco |
+| `arm64-accesso`, `arm64-desktop`, `arm64-launcher`, `arm64-controlli` | Accesso, desktop virtuali, launcher con riavvio, controlli rapidi |
+| `arm64-impostazioni`, `arm64-impostazioni-rete`, `arm64-rustyfiles`, `arm64-rustystore`, `arm64-shell-dal-vivo` | Applicazioni |
+| `arm64-nomi-cifrati` | Connessioni cifrate con TLS |
+
+Ogni immagine si confronta con quella che lo stesso programma disegna su Linux x86-64. Pochi punti differiscono di un'unità: i processori ARM64 uniscono una moltiplicazione e la somma che segue, e arrotondano una volta sola.
+
 ## Come è diviso il codice
 
 - `kernel/nova-hal/src/lib.rs` ha un solo elenco di nomi esportati: un'architettura che non li offre tutti non compila.
@@ -68,7 +86,12 @@ SATA, schermo del firmware, Wi-Fi e appunti condivisi non sono ancora dichiarati
 
 ## Limiti attuali
 
-- Mancano il programma iniziale e la sospensione.
+- Manca la sospensione: il desktop non la offre.
+- Mancano l'installazione, gli aggiornamenti e Secure Boot, che usano programmi UEFI solo per x86-64.
+- Il kit di sviluppo e RustyStore preparano applicazioni solo per x86-64: un pacchetto non dichiara ancora l'architettura.
+- La voce naturale richiede un processore x86-64; resta l'altra voce, non provata qui.
+- Il programma dei modelli linguistici esiste solo per x86-64: su ARM64 l'intelligenza artificiale locale risponde che non è disponibile.
+- Le connessioni cifrate preferiscono ChaCha20 ad AES: un programma non può sapere se il processore ha istruzioni per AES.
 - L'unità che limita la memoria raggiunta dai dispositivi (SMMU) non è usata: i driver devono essere fidati, e un dispositivo che non si può ripristinare, come una scheda audio HDA, non passa a un secondo driver.
 - Si usa un solo ITS. Senza ITS, o senza la tabella ACPI IORT, i dispositivi non inviano interrupt e il kernel lo scrive all'avvio.
 - I programmi per Linux non si eseguono: la loro chiamata, `svc #0`, termina il programma.

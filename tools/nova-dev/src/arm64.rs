@@ -9,14 +9,12 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Error;
-use crate::scenario::{Processor, Scenario};
-use crate::vm::option_value;
+use crate::desktop;
+use crate::scenario::{Devices, Processor, Scenario};
+use crate::vm::{memory, option_value};
 
 /// Inizio del nome degli scenari. Il kernel riceve il resto, uguale a quello della stessa prova su x86-64.
 pub(crate) const PREFIX: &str = "arm64-";
-
-/// Target senza virgola mobile, come quello di x86-64: il kernel non deve usare i registri vettoriali.
-pub(crate) const TARGET: &str = "aarch64-unknown-none-softfloat";
 
 /// Percorsi del pacchetto `qemu-efi-aarch64` di Ubuntu 24.04.
 pub(crate) const UBUNTU_FIRMWARE: [&str; 2] = [
@@ -73,7 +71,7 @@ pub(crate) fn qemu_args(
     };
     add("-cpu", model.into());
     add("-smp", scenario.processors.to_string());
-    add("-m", "256".into());
+    add("-m", memory(Some(scenario.devices)));
     add("-display", "none".into());
     // Il kernel la usa per chiudere QEMU con un esito, vedere kernel/nova-hal.
     add("-semihosting-config", "enable=on,target=native".into());
@@ -90,6 +88,10 @@ pub(crate) fn qemu_args(
         // Data verificata dallo scenario.
         add("-rtc", "base=2030-01-02T03:04:00".into());
     }
+    if let Devices::Desktop(_) = scenario.devices {
+        // La barra mostra l'ora.
+        add("-rtc", desktop::CLOCK.into());
+    }
     add(
         "-drive",
         format!(
@@ -98,14 +100,18 @@ pub(crate) fn qemu_args(
         ),
     );
     add("-device", "virtio-blk-pci,drive=esp".into());
-    args.extend(["-nodefaults", "-no-reboot"].map(OsString::from));
+    args.push("-nodefaults".into());
+    // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
+    if !scenario.devices.restarts() {
+        args.push("-no-reboot".into());
+    }
     Ok(args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{ALL, Devices, Program};
+    use crate::scenario::{ALL, Program};
 
     #[test]
     fn arm64_scenarios_have_the_prefix_and_supported_devices() {

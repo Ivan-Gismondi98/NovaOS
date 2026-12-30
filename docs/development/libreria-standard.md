@@ -13,7 +13,7 @@ programma ── std ─┬─ nova-program ──── nova-rt ── kernel e
 | `userland/nova-program` | Dati di avvio e accesso ai file, utili anche a chi avvia programmi |
 | `network/nova-net-client` | Accesso al [servizio di rete](../network/servizio-di-rete.md) |
 | `userland/nova-rt` | Chiamate al kernel |
-| `userland/x86_64-unknown-nova.json` | Descrizione del sistema per il compilatore |
+| `userland/x86_64-unknown-nova.json`, `userland/aarch64-unknown-nova.json` | Descrizione del sistema per il compilatore, una per architettura |
 
 La versione è quella di `rust-toolchain.toml`. `cargo nova run --scenario std` compila la libreria la prima volta e a ogni modifica, circa mezzo minuto, poi i programmi.
 

@@ -146,8 +146,8 @@ fn anna(session: &mut Session) -> Outcome {
     }
     session.key(ENTER)?;
     session.look("utente")?;
-    // Dopo le Impostazioni, la modifica del dock, il blocco dello schermo e la sospensione.
-    for _ in 0..4 {
+    // Dopo le Impostazioni, la modifica del dock, il blocco dello schermo e, se c'è, la sospensione.
+    for _ in 0..3 + usize::from(session::has_suspension()) {
         session.key(TAB)?;
     }
     session.key(ENTER)
@@ -3197,12 +3197,14 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.look("chiavetta-pronta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
-    // Sospendere equivarrebbe a togliere la chiavetta senza espellerla.
-    session.click(Part::Menu, "Sospendi")?;
-    session.look("sospensione-rifiutata")?;
-    session.click(Part::Menu, "Chiudi")?;
-    session.click(Part::Bar, session.name)?;
-    session.look("di-nuovo-utente")?;
+    if session::has_suspension() {
+        // Sospendere equivarrebbe a togliere la chiavetta senza espellerla.
+        session.click(Part::Menu, "Sospendi")?;
+        session.look("sospensione-rifiutata")?;
+        session.click(Part::Menu, "Chiudi")?;
+        session.click(Part::Bar, session.name)?;
+        session.look("di-nuovo-utente")?;
+    }
     session.click(Part::Menu, "Esci")
 }
 
