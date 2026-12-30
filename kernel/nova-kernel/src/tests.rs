@@ -243,6 +243,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "browser-siti"
         | "browser-video"
         | "browser-guasti"
+        | "browser-cronologia"
         | "browser-memoria"
         | "claude-code"
         | "wordcraft"

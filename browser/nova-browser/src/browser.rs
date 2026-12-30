@@ -22,12 +22,17 @@ use nova_ui::{
 };
 
 use crate::address::{
-    SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse, server, shown,
+    HISTORY as HISTORY_ADDRESS, SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse,
+    server, shown,
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
 use crate::cookies::Cookies;
 use crate::downloads::{self, Downloads, Keeper, Reception};
 use crate::find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS, Find};
+use crate::history::{
+    FORGET_PERIOD, FORGET_VISIT, FORGET_VISITS, HISTORY_LIST, HISTORY_SEARCH, History,
+    KEEP_HISTORY, PERIOD, PERIODS, VISIT, now,
+};
 use crate::keys;
 use crate::pages;
 use crate::programs::Programs;
@@ -38,8 +43,8 @@ use crate::settings::{
 };
 use crate::view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, DIALOG, FAVORITE, FORWARD,
-    LISTED, MENU, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR,
-    START_LIST, TAB, UNFAVORITE, ZOOM,
+    HISTORY, LISTED, MENU, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS,
+    STAR, START_LIST, TAB, UNFAVORITE, ZOOM,
 };
 
 /// Il motore, dopo l'avvio. Un errore dice che non si può più usare.
@@ -97,6 +102,7 @@ const ROOM: Size = Size {
 pub(crate) enum Shown {
     Start,
     Settings,
+    History,
     Page,
     Notice(Notice),
 }
@@ -184,6 +190,8 @@ pub(crate) struct Tab {
     visit: Option<(String, Instant)>,
     /// Pagina di cui è appena arrivato l'indirizzo. Il motore può dire dopo che non è riuscito a caricarla.
     arrived: Option<(String, Instant)>,
+    /// Pagina aggiunta per ultima alla cronologia, finché l'indirizzo non cambia.
+    remembered: Option<String>,
     /// L'utente ha interrotto la pagina in arrivo.
     is_stopped: bool,
     cursor: PageCursor,
@@ -215,6 +223,7 @@ impl Tab {
             opened: None,
             visit: None,
             arrived: None,
+            remembered: None,
             is_stopped: false,
             cursor: PageCursor::Arrow,
             questions: VecDeque::new(),
@@ -239,6 +248,7 @@ impl Tab {
         match &self.shown {
             Shown::Start => "Nuova scheda".into(),
             Shown::Settings => "Impostazioni".into(),
+            Shown::History => "Cronologia".into(),
             Shown::Notice(Notice::Missing(address) | Notice::Lost(address, _)) => shown(address),
             _ if self.waiting.is_none() && !self.page.title.is_empty() => self.page.title.clone(),
             _ if address.is_empty() => "Nuova pagina".into(),
@@ -297,6 +307,7 @@ pub struct Browser {
     pub(crate) choices: Choices,
     pub(crate) cookies: Cookies,
     programs: Programs,
+    pub(crate) history: History,
     /// Che cosa elimina il pulsante delle impostazioni.
     pub(crate) traces: Traces,
     /// Siti che hanno salvato qualcosa, l'ultima volta che il motore li ha elencati.
@@ -362,6 +373,7 @@ impl Browser {
             choices: Choices::default(),
             cookies: Cookies::default(),
             programs: Programs::default(),
+            history: History::default(),
             traces: Traces {
                 cookies: true,
                 data: true,
@@ -383,9 +395,11 @@ impl Browser {
         self
     }
 
-    /// Conserva i cookie dopo la chiusura, se l'utente non ha scelto altro, e i programmi del motore. Va dopo [`Self::with_choices`].
+    /// Conserva cookie e cronologia dopo la chiusura, se l'utente non ha scelto altro, e i programmi del motore. Va dopo [`Self::with_choices`].
     #[must_use]
     pub fn with_cookies(mut self, safe: Safe) -> Self {
+        self.history
+            .open(&safe, self.choices.keeps_history(), now());
         self.cookies = Cookies::open(safe, self.choices.keeps_cookies());
         self
     }
@@ -401,11 +415,11 @@ impl Browser {
         self.is_ready
     }
 
-    /// Attesa più lunga di una pagina, al posto di quella normale.
     /// Dopo la chiusura della finestra: i cookie arrivati per ultimi possono essere ancora nel motore.
     pub fn finish(&mut self) {
         /// Nessuno vede questa attesa, ma un motore bloccato non deve allungarla.
         const LIMIT: Duration = Duration::from_secs(2);
+        self.save_history();
         if !self.is_ready || !self.cookies.can_last() || !self.choices.keeps_cookies() {
             return;
         }
@@ -427,6 +441,7 @@ impl Browser {
         }
     }
 
+    /// Attesa più lunga di una pagina, al posto di quella normale.
     pub fn set_longest_load(&mut self, limit: Duration) {
         self.longest_load = limit;
     }
@@ -500,7 +515,7 @@ impl Browser {
                 !self.tab.page.address.is_empty() && (self.tab.is_drawn || self.tab.is_loading)
             }
             Shown::Page => self.tab.page.has_forward,
-            Shown::Notice(_) | Shown::Settings => false,
+            Shown::Notice(_) | Shown::Settings | Shown::History => false,
         }
     }
 
@@ -548,7 +563,7 @@ impl Browser {
         self.visible = number;
         self.send(Command::Show(number));
         self.focus(match self.tab.shown {
-            Shown::Start | Shown::Settings => ADDRESS,
+            Shown::Start | Shown::Settings | Shown::History => ADDRESS,
             _ => PAGE,
         });
         if let Shown::Notice(notice) = &self.tab.shown {
@@ -676,6 +691,7 @@ impl Browser {
         let text = match &self.tab.shown {
             Shown::Start => String::new(),
             Shown::Settings => SETTINGS_ADDRESS.into(),
+            Shown::History => HISTORY_ADDRESS.into(),
             Shown::Notice(Notice::Missing(address) | Notice::Lost(address, _)) => shown(address),
             _ => shown(
                 self.tab
@@ -730,6 +746,7 @@ impl Browser {
         match target {
             Target::Start => self.show(Shown::Start),
             Target::Settings => self.open_settings(),
+            Target::History => self.open_history(),
             Target::Page(address) => self.open_page(address),
         }
     }
@@ -764,7 +781,7 @@ impl Browser {
                 self.forget_questions();
                 self.load(Command::Back);
             }
-            Shown::Page | Shown::Settings => self.show(Shown::Start),
+            Shown::Page | Shown::Settings | Shown::History => self.show(Shown::Start),
         }
     }
 
@@ -1009,6 +1026,10 @@ impl Browser {
         if !is_visited && arrived.is_none_or(|(_, start)| start.elapsed() > UNCLAIMED) {
             return false;
         }
+        // Di una pagina non arrivata il motore può aver già mostrato il proprio avviso.
+        if self.tab.remembered.take_if(|one| *one == address).is_some() {
+            self.history.withdraw(&address);
+        }
         self.tab.is_loading = false;
         self.tab.waiting = None;
         self.tab.opened = None;
@@ -1172,10 +1193,12 @@ impl Browser {
                     }
                     self.tab.is_drawn = true;
                     self.tab.page.picture = Bitmap::new(size.width, size.height, pixels);
+                    self.remember();
                 }
             }
             Event::Title(title) => {
                 self.tab.page.title = plain(&title);
+                self.remember();
                 self.describe();
             }
             Event::Address {
@@ -1193,6 +1216,7 @@ impl Browser {
                 if address != self.tab.page.address {
                     // Il motore manda subito dopo quello della nuova pagina.
                     self.tab.page.title.clear();
+                    self.tab.remembered = None;
                     (self.tab.asked, self.tab.is_muted) = (0, false);
                     if let Some(find) = &mut self.tab.find {
                         find.found = None;
@@ -1225,6 +1249,7 @@ impl Browser {
                 self.tab.is_loading = false;
                 self.tab.is_stopped &= self.tab.visit.is_some();
                 self.tab.opened = None;
+                self.remember();
             }
             Event::Loaded => {}
             Event::Cursor(cursor) => self.tab.cursor = cursor,
@@ -1372,23 +1397,98 @@ impl Browser {
             .push_back(Message::new(&title, &plain(text)));
     }
 
-    fn open_settings(&mut self) {
-        let open = self.tabs().find(|tab| tab.shown == Shown::Settings);
-        if let Some(number) = open.map(|tab| tab.number) {
-            self.select(number);
-        } else {
-            if self.tab.shown != Shown::Start || !self.tab.page.address.is_empty() {
-                let count = self.order.len();
-                self.open_tab();
-                if self.order.len() == count {
-                    return;
-                }
-            }
-            self.settings_scroll = 0.0;
-            self.show(Shown::Settings);
+    /// Aggiunge alla cronologia la pagina arrivata in questa scheda, o ne aggiorna il titolo.
+    fn remember(&mut self) {
+        let Page { address, title, .. } = &self.tab.page;
+        if !self.choices.keeps_history() || self.tab.waiting.is_some() || address.is_empty() {
+            return;
         }
+        if self.tab.remembered.as_ref() == Some(address) {
+            self.history.name(address, title);
+        } else if self.history.add(address, title, now()) {
+            self.tab.remembered = Some(address.clone());
+        }
+    }
+
+    fn save_history(&mut self) {
+        let is_wanted = self.choices.keeps_history();
+        if let Err(error) = self.history.save(self.cookies.safe(), is_wanted) {
+            eprintln!("cronologia non salvata: {error}");
+            self.remark = Some("Non è stato possibile aggiornare la cronologia sul disco.");
+        }
+    }
+
+    fn open_history(&mut self) {
+        self.history.wanted = TextEdit::default();
+        self.history.scroll = 0.0;
+        if self.open_own(Shown::History) {
+            self.focus(HISTORY_SEARCH);
+        }
+    }
+
+    /// Un componente della cronologia. Falso se è di qualcun altro.
+    fn act_history(&mut self, id: WidgetId) -> bool {
+        let place =
+            |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
+        if id == KEEP_HISTORY {
+            let is_wanted = !self.choices.keeps_history();
+            let result = self.choices.set_keeps_history(is_wanted);
+            self.keep(result);
+            if !is_wanted {
+                self.history.clear();
+            }
+        } else if id == FORGET_PERIOD {
+            self.history.forget_period(now());
+        } else if let Some(index) = place(PERIOD, PERIODS.len()) {
+            self.history.period = index;
+            return true;
+        } else {
+            let found = self.history.found();
+            let index = [VISIT, FORGET_VISIT, FORGET_VISITS]
+                .into_iter()
+                .find_map(|list| Some((list, place(list, found.len())?)));
+            let Some((list, index)) = index else {
+                return false;
+            };
+            let visit = found[index].clone();
+            if list == VISIT {
+                self.open_page(visit.address);
+                return true;
+            }
+            if list == FORGET_VISIT {
+                self.history.forget_visit(&visit);
+            } else {
+                self.history.forget_site(&visit);
+            }
+        }
+        // Chi elimina non deve attendere: subito dopo può spegnere il computer.
+        self.save_history();
+        true
+    }
+
+    fn open_settings(&mut self) {
+        self.settings_scroll = 0.0;
+        self.open_own(Shown::Settings);
         self.outcome = "";
         self.send(Command::Sites);
+    }
+
+    /// Mostra una pagina del browser, nella scheda che ce l'ha già o in una libera. Falso se non c'è posto.
+    fn open_own(&mut self, shown: Shown) -> bool {
+        let open = self.tabs().find(|tab| tab.shown == shown);
+        if let Some(number) = open.map(|tab| tab.number) {
+            self.select(number);
+            return true;
+        }
+        if self.tab.shown != Shown::Start || !self.tab.page.address.is_empty() {
+            let count = self.order.len();
+            self.open_tab();
+            if self.order.len() == count {
+                return false;
+            }
+        }
+        self.show(shown);
+        true
     }
 
     fn forget(&mut self, site: Option<String>, traces: Traces) {
@@ -1529,6 +1629,7 @@ impl Browser {
             keys::RIGHT if is_alt => self.go_forward(),
             keys::T if is_control => self.open_tab(),
             keys::D if is_control => self.switch_favorite(),
+            keys::H if is_control => self.open_history(),
             // Il + può chiedere il tasto delle maiuscole.
             _ if keys::PLUS.contains(&code) && modifiers.control && !modifiers.alt => {
                 self.set_zoom(Some(next_zoom(self.zoom(), true)));
@@ -1798,6 +1899,10 @@ impl Application for Browser {
         true
     }
 
+    fn zoned(&mut self, utc_quarters: i8) {
+        self.history.utc_quarters = utc_quarters;
+    }
+
     fn screens_changed(&mut self, screens: &[ScreenInfo], _: TransparencyCost) {
         // La memoria delle immagini non cambia più, finché vive il motore.
         if self.motor.is_none() {
@@ -1830,6 +1935,9 @@ impl Application for Browser {
             }
             Action::Activate(CLEAR) => self.clear(),
             Action::Activate(SETTINGS) => self.open_settings(),
+            Action::Activate(HISTORY) => self.open_history(),
+            Action::Scroll(HISTORY_LIST, offset) => self.history.scroll = offset,
+            Action::Edit(HISTORY_SEARCH, command) => self.history.wanted.apply(command),
             Action::Activate(FORGET) => self.forget(None, self.traces),
             Action::Activate(STAR) => self.switch_favorite(),
             Action::Scroll(START_LIST, offset) => self.start_scroll = offset,
@@ -1874,7 +1982,12 @@ impl Application for Browser {
                 self.tab.is_muted = true;
             }
             Action::Activate(id) => {
-                if self.tab.shown == Shown::Settings && self.act_settings(id) {
+                let is_done = match self.tab.shown {
+                    Shown::Settings => self.act_settings(id),
+                    Shown::History => self.act_history(id),
+                    _ => false,
+                };
+                if is_done {
                     return;
                 }
                 let mut tabs = self.order.iter();
@@ -2039,6 +2152,7 @@ impl Application for Browser {
         match (&self.motor, self.largest) {
             (Some(_), _) if self.has_more => Some(Duration::ZERO),
             (Some(_), _) => Some(CHECK),
+            (None, _) if self.history.has_changed() => Some(CHECK),
             (None, Some(_)) if self.failure.is_none() => Some(Duration::ZERO),
             _ => None,
         }
@@ -2054,6 +2168,9 @@ impl Application for Browser {
     }
 
     fn work(&mut self) -> bool {
+        if self.history.is_due() {
+            self.save_history();
+        }
         if self.motor.is_none()
             && self.failure.is_none()
             && let Some(largest) = self.largest

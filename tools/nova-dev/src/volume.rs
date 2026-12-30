@@ -315,7 +315,10 @@ fn install_browser(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
-    let is_real = !matches!(script, Script::BrowserFaults | Script::BrowserMemory);
+    let is_real = !matches!(
+        script,
+        Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+    );
     let folder = content_path(directory)
         .join("programmi/applicazioni")
         .join(engine::NAME);
@@ -364,6 +367,25 @@ pub(crate) fn check_browser(directory: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// La cronologia di mario c'è ancora, e nulla sul disco dice quali pagine contiene. Anna non ne ha.
+pub(crate) fn check_history(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let folder = |user| format!("/utenti/{user}/applicazioni/standard/nova-browser");
+    let history = read_file(&volume, &format!("{}/cronologia", folder(1000)))?;
+    if history.is_empty() {
+        return Err("la cronologia di mario non è stata conservata".into());
+    }
+    let choices = read_file(&volume, &format!("{}/scelte.txt", folder(1000)))?;
+    for data in [&history, &choices] {
+        for page in ["ricette", "Dolci", "nova.invalid"] {
+            if data.windows(page.len()).any(|part| part == page.as_bytes()) {
+                return Err(format!("«{page}» si legge sul disco").into());
+            }
+        }
+    }
+    expect_file(&volume, &format!("{}/cronologia", folder(1001)), b"")
 }
 
 /// NOVA Browser deve aver conservato i programmi con cui il motore disegna, e cifrati: chiusi, non dicono nulla di sé.
@@ -1611,8 +1633,12 @@ fn prepare_desktop<'a>(
         | Script::BrowserSites
         | Script::BrowserVideo
         | Script::BrowserFaults
+        | Script::BrowserHistory
         | Script::BrowserMemory => {
-            let is_real = !matches!(script, Script::BrowserFaults | Script::BrowserMemory);
+            let is_real = !matches!(
+                script,
+                Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+            );
             install_browser(directory, programs, script)?;
             if script == Script::BrowserSites {
                 install_documents(&content, &[])?;

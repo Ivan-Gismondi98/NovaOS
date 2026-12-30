@@ -59,6 +59,7 @@ const Z: (u16, &str) = (0x1d, "z");
 
 const F5: (u16, &str) = (0x3e, "f5");
 const A: (u16, &str) = (0x04, "a");
+const H: (u16, &str) = (0x0b, "h");
 const L: (u16, &str) = (0x0f, "l");
 const T: (u16, &str) = (0x17, "t");
 const W: (u16, &str) = (0x1a, "w");
@@ -1201,6 +1202,10 @@ const BROKEN_PAGES: [Turn; 2] = [
     ("mario", "", mario_faults, End::LogOut),
     ("anna", DEEP_BLUE, anna_faults, End::ShutDown),
 ];
+const REMEMBERED: [Turn; 2] = [
+    ("mario", "", mario_history, End::LogOut),
+    ("anna", DEEP_BLUE, anna_history, End::ShutDown),
+];
 const SMALL_MEMORY: [Turn; 1] = [("mario", "", mario_memory, End::ShutDown)];
 
 /// Scrive nella barra dell'indirizzo.
@@ -1679,6 +1684,68 @@ fn anna_faults(session: &mut Session) -> Outcome {
     session.look("silenzio")?;
     session.click_in(Role::Button, "Torna indietro")?;
     session.look("inizio")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Le pagine visitate si ritrovano dopo la chiusura della finestra, finché non si eliminano.
+fn mario_history(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    refuse_network(session)?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    session.click_in(Role::Button, "Cronologia")?;
+    session.look("nessuna")?;
+    for page in ["ricette", "notizie"] {
+        visit(session, &format!("nova:prova/{page}"))?;
+        session.browse(&format!("nova:prova/{page}"))?;
+        session.look(page)?;
+    }
+    session.control(H)?;
+    session.look("cronologia")?;
+    session.write("ricette")?;
+    session.look("cercata")?;
+    session.let_browser_save()?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.browse("Pronto.")?;
+    session.look("riaperto")?;
+    session.control(H)?;
+    session.look("ritrovata")?;
+    // La più recente è la prima.
+    session.click_in(Role::Button, "Elimina «Giornale di prova» dalla cronologia")?;
+    session.look("senza-notizie")?;
+    session.click_in(Role::Button, "Elimina ogni visita a prova.nova.invalid")?;
+    session.look("senza-sito")?;
+    visit(session, "nova:prova/ricette")?;
+    session.browse("nova:prova/ricette")?;
+    session.look("di-nuovo")?;
+    session.close_window()?;
+    session.look("richiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Un altro utente non vede le pagine di mario.
+fn anna_history(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    refuse_network(session)?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    session.control(H)?;
+    session.look("nessuna")?;
+    session.click_in(Role::Switch, "Ricorda le pagine che visito")?;
+    session.look("spenta")?;
+    visit(session, "nova:prova/ricette")?;
+    session.browse("nova:prova/ricette")?;
+    session.look("ricette")?;
+    session.control(H)?;
+    session.look("sempre-spenta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -5055,6 +5122,7 @@ fn main() -> Outcome {
             (FILMS.to_vec(), &[BROWSER])
         }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
+        Some("browser-cronologia") => (REMEMBERED.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
