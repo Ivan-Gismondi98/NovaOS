@@ -489,6 +489,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0340](0340-installazioni-insieme.md) | Più applicazioni si installano insieme | Da rivedere |
 | [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |
 | [0343](0343-sistema-completo-su-arm64.md) | Sistema completo su ARM64 | Da rivedere |
+| [0344](0344-isolamento-dei-dispositivi-su-arm64.md) | Isolamento dei dispositivi su ARM64 | Da rivedere |
 | [0347](0347-programmi-su-arm64.md) | Programmi isolati e difese dall'esecuzione speculativa su ARM64 | Da rivedere |
 | [0348](0348-interrupt-dei-dispositivi-su-arm64.md) | Interrupt dei dispositivi su ARM64 | Da rivedere |
 | [0349](0349-driver-su-arm64.md) | Driver su ARM64 | Da rivedere |

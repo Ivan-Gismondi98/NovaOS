@@ -9,6 +9,8 @@ const LARGE_PAGE_SIZE: u64 = PAGE_SIZE * ENTRIES;
 pub enum Format {
     Intel,
     Amd,
+    /// Tabelle del primo stadio, uguali a quelle dei processori ARM64.
+    Arm,
 }
 
 impl Format {
@@ -23,6 +25,15 @@ impl Format {
     const AMD_COHERENT: u64 = 1 << 60;
     const AMD_READ: u64 = 1 << 61;
     const AMD_WRITE: u64 = 1 << 62;
+    const ARM_PRESENT: u64 = 1;
+    /// Tabella, oppure pagina all'ultimo livello. Senza, la voce descrive direttamente 2 MiB.
+    const ARM_TABLE_OR_PAGE: u64 = 1 << 1;
+    /// Registri di un dispositivo invece di memoria: vedere [`crate::smmu::ATTRIBUTES`].
+    const ARM_REGISTERS: u64 = 1 << 2;
+    const ARM_READ_ONLY: u64 = 1 << 7;
+    /// Accesso consentito ai dispositivi, che non hanno i privilegi del kernel; memoria condivisa con la cache dei
+    /// processori; voce già usata; nessuna istruzione eseguibile.
+    const ARM_PAGE: u64 = 1 << 6 | 0b11 << 8 | 1 << 10 | 1 << 53 | 1 << 54;
 
     /// Voce che indica una tabella del livello indicato.
     fn table(self, address: u64, level: u32) -> u64 {
@@ -33,15 +44,25 @@ impl Format {
                     let next = u64::from(level) << Self::AMD_NEXT;
                     Self::AMD_PRESENT | next | Self::AMD_READ | Self::AMD_WRITE
                 }
+                Self::Arm => Self::ARM_PRESENT | Self::ARM_TABLE_OR_PAGE,
             }
     }
 
     /// Voce che descrive una pagina: da 2 MiB al secondo livello, da 4 KiB al primo.
     fn page(self, address: u64, level: u32, write: bool) -> u64 {
+        if self == Self::Arm {
+            let is_page = if level == 1 {
+                Self::ARM_TABLE_OR_PAGE
+            } else {
+                0
+            };
+            let access = if write { 0 } else { Self::ARM_READ_ONLY };
+            return address | Self::ARM_PRESENT | is_page | Self::ARM_PAGE | access;
+        }
         let [read_bit, write_bit, others] = match self {
             Self::Intel if level > 1 => [Self::INTEL_READ, Self::INTEL_WRITE, Self::INTEL_LARGE],
             Self::Intel => [Self::INTEL_READ, Self::INTEL_WRITE, 0],
-            Self::Amd => {
+            _ => {
                 let others = Self::AMD_PRESENT | Self::AMD_COHERENT;
                 [Self::AMD_READ, Self::AMD_WRITE, others]
             }
@@ -53,6 +74,7 @@ impl Format {
         let mask = match self {
             Self::Intel => Self::INTEL_READ | Self::INTEL_WRITE,
             Self::Amd => Self::AMD_PRESENT,
+            Self::Arm => Self::ARM_PRESENT,
         };
         value & mask != 0
     }
@@ -63,6 +85,7 @@ impl Format {
             || match self {
                 Self::Intel => value & Self::INTEL_LARGE != 0,
                 Self::Amd => value >> Self::AMD_NEXT & 7 == 0,
+                Self::Arm => value & Self::ARM_TABLE_OR_PAGE == 0,
             }
     }
 }
@@ -165,6 +188,23 @@ impl Domain {
         Ok(())
     }
 
+    /// Consente di scrivere in una pagina di registri, dove i dispositivi inviano gli interrupt.
+    ///
+    /// # Panics
+    ///
+    /// Se il formato non è [`Format::Arm`]: le altre unità trattano gli interrupt a parte.
+    pub fn allow_registers(&self, page: u64, tables: &mut impl Tables) -> Result<(), Full> {
+        assert!(self.format == Format::Arm, "formato senza registri");
+        self.allow(page, PAGE_SIZE, true, tables)?;
+        let mut table = self.root;
+        for level in (2..=self.levels).rev() {
+            table = tables.read(entry(table, page, level)) & ADDRESS;
+        }
+        let entry = entry(table, page, 1);
+        tables.write(entry, tables.read(entry) | Format::ARM_REGISTERS);
+        Ok(())
+    }
+
     /// Vieta di nuovo pagine consentite con [`Self::allow`], tutte quelle aggiunte insieme. Le tabelle
     /// restano assegnate.
     pub fn deny(&self, start: u64, length: u64, tables: &mut impl Tables) {
@@ -247,7 +287,7 @@ mod tests {
         }
     }
 
-    const FORMATS: [Format; 2] = [Format::Intel, Format::Amd];
+    const FORMATS: [Format; 3] = [Format::Intel, Format::Amd, Format::Arm];
 
     /// Lettura e scrittura consentite da una voce, e livello della tabella che indica: zero se descrive una pagina.
     fn decode(format: Format, value: u64, level: u32) -> (bool, bool, u32) {
@@ -259,6 +299,14 @@ mod tests {
             }
             Format::Amd if bit(0) => (bit(61), bit(62), (value >> 9 & 7) as u32),
             Format::Amd => (false, false, 0),
+            Format::Arm => {
+                let is_page = if level == 1 { bit(1) } else { !bit(1) };
+                assert!(!bit(0) || level > 1 || is_page, "voce riservata");
+                // Le tabelle non limitano ciò che contengono.
+                let read = bit(0) && (!is_page || bit(6) && bit(10));
+                let next = if is_page { 0 } else { level - 1 };
+                (read, read && !(is_page && bit(7)), next)
+            }
         }
     }
 
@@ -370,6 +418,22 @@ mod tests {
             domain.destroy(&mut memory);
             assert!(memory.pages.is_empty());
         }
+    }
+
+    #[test]
+    fn interrupts_are_written_to_registers() {
+        let mut memory = Memory {
+            limit: 4,
+            ..Memory::default()
+        };
+        let domain = Domain::new(Format::Arm, 4, true, &mut memory).unwrap();
+        domain.allow_registers(0x809_0000, &mut memory).unwrap();
+        assert_eq!(reach(&domain, &memory, 0x809_0040), Some(0x809_0040));
+        assert_eq!(reach(&domain, &memory, 0x809_1000), None);
+        let mut words = memory.words.values();
+        assert!(words.any(|value| *value == 0x0060_0000_0809_0747));
+        domain.destroy(&mut memory);
+        assert!(memory.pages.is_empty());
     }
 
     #[test]
