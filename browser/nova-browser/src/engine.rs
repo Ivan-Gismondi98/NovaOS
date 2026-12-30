@@ -71,7 +71,8 @@ fn connect<S: System>(
 }
 
 /// Avvia un motore isolato, contenuto nel pacchetto del browser. Vedere [`crate::Start`]. `network` manca se l'utente non
-/// ha dato il permesso. I suoni escono da `speakers`. `memory` sono i byte che il motore può usare, al massimo.
+/// ha dato il permesso. I suoni escono da `speakers`. `memory` sono i byte che il motore può usare, al massimo,
+/// e `temporary` una cartella solo sua.
 ///
 /// # Errors
 ///
@@ -81,6 +82,7 @@ pub fn start(
     network: Option<&nova_net_client::Network>,
     speakers: Open,
     memory: u64,
+    temporary: std::path::PathBuf,
     size: Size,
     largest: Size,
 ) -> io::Result<Box<dyn Motor>> {
@@ -90,8 +92,7 @@ pub fn start(
     let place = nova_engine_client::Place {
         // In sola lettura.
         root: "/applicazione/motore".into(),
-        // Nella cartella privata, svuotata a ogni avvio.
-        temporary: "/dati/motore".into(),
+        temporary,
         memory,
         limit: nova_engine_client::LIMIT,
     };

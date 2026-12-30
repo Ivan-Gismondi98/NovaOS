@@ -149,6 +149,9 @@ fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloa
     }
 }
 
+/// Per [`Command::Rest`].
+const QUIET: &str = "for (const media of document.querySelectorAll('audio, video')) media.pause();";
+
 fn preferences() -> Preferences {
     let mut preferences = Preferences::default();
     // Meno thread: ogni pagina ne avvia altri, e il numero di quelli di un processo è limitato.
@@ -222,7 +225,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .build();
     let shared = Shared::new(output);
     // Le richieste che non sono di una scheda.
-    servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
+    servo.set_delegate(Rc::new(Page::new(FIRST_TAB, false, shared.clone())));
     let scripts = Rc::new(UserContentManager::new(&servo));
     let _ = script::nova::PREPARE.set(prepare_page);
     let _ = script::nova::PREPARE_WORKER.set(prepare_worker);
@@ -397,20 +400,26 @@ impl Tabs {
         }
     }
 
-    fn load(&mut self, address: &str) {
+    /// `is_linked`: il collegamento premuto era nella pagina di un altro sito.
+    fn load(&mut self, address: &str, is_linked: bool) {
         let tab = self.target;
         if let Some((view, page)) = self.open.get(&tab) {
             if let Some(address) = page.parse(address) {
+                nova::set_linked(view.id(), is_linked);
                 page.open(view, address);
             }
             return;
         }
         // Senza un indirizzo Servo aprirebbe una pagina vuota, che resterebbe nella cronologia.
-        let page = Rc::new(Page::new(tab, self.shared.clone()));
+        let page = Rc::new(Page::new(tab, false, self.shared.clone()));
         if let Some(address) = page.parse(address) {
             self.shared.count.set(self.shared.count.get() + 1);
             let builder = WebViewBuilder::new(&self.servo, self.canvas.context());
             self.add(builder.url(address), page);
+            // In tempo: la pagina non parte finché questo thread non la lascia passare. Vedere `Page::visit`.
+            if let Some((view, _)) = self.open.get(&tab) {
+                nova::set_linked(view.id(), is_linked);
+            }
         }
     }
 
@@ -503,7 +512,9 @@ impl Tabs {
             Command::Restore(cookies) => nova::restore_cookies(&cookies),
             Command::Show(tab) => self.show(tab),
             Command::Close(tab) => self.close(tab),
-            Command::Open(address) => self.load(&address),
+            Command::Open(address) => self.load(&address, false),
+            Command::Follow(address) => self.load(&address, true),
+            Command::Cookies(site, cookies) => cookies::replace(&site, &cookies),
             Command::Resize(size) => self.canvas.resize(shown, size),
             Command::Scale(percent) => self.canvas.rescale(shown, percent),
             Command::Answer(number, answer) => self.shared.answer(number, answer),
@@ -517,6 +528,7 @@ impl Tabs {
             Command::Part(request, data) => self.shared.resources().part(request, data),
             Command::Complete(request) => self.shared.resources().complete(request),
             Command::Refuse(request) => self.shared.resources().refuse(request),
+            Command::Go(request) => self.shared.resources().go(request),
             // Dopo i comandi già arrivati, che possono aver rimesso dei cookie.
             Command::Finish => {
                 cookies::tell_last(&self.shared.output);
@@ -540,6 +552,7 @@ fn act(command: Command, view: &WebView, page: &Rc<Page>) {
         Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
         Command::Back | Command::Forward => {}
         Command::Reload => view.reload(),
+        Command::Rest => view.evaluate_javascript(QUIET, |_| {}),
         Command::Zoom(percent) => view.set_page_zoom(f32::from(percent) / 100.0),
         Command::Paste(text) => input::paste(text, view, page),
         Command::Find(text, step) => find::find(&text, step, view, page),

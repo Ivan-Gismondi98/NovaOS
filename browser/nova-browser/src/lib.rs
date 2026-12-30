@@ -12,6 +12,7 @@ mod choices;
 mod cookies;
 mod downloads;
 mod engine;
+mod engines;
 mod find;
 mod history;
 mod keys;
@@ -29,6 +30,7 @@ pub use downloads::{Keeper, PLACE, SAVE, STOP};
 pub use engine::start;
 #[cfg(target_os = "linux")]
 pub use engine::start_local;
+pub use engines::engines_for;
 pub use find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS};
 pub use history::{
     FORGET_PERIOD, FORGET_VISIT, FORGET_VISITS, HISTORY_LIST, HISTORY_SEARCH, KEEP_HISTORY, PERIOD,
@@ -36,8 +38,8 @@ pub use history::{
 };
 pub use safe::{KEY, Random, Safe};
 pub use settings::{
-    ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
-    SMALLER, TRACE,
+    ASK_AGAIN, FORGET, FORGET_SITE, ISOLATE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH,
+    SETTINGS_LIST, SMALLER, TRACE,
 };
 pub use shield::{DISTRUST, KIND, MODE, OPEN_ANYWAY, PROTECT, PROTECT_AGAIN, SHIELD};
 #[cfg(target_os = "nova")]

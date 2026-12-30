@@ -98,6 +98,8 @@ struct Wanted {
 /// Le pagine di una scheda.
 pub(crate) struct Page {
     pub(crate) tab: u32,
+    /// L'ha aperta un'altra pagina.
+    is_opened: bool,
     shared: Rc<Shared>,
     /// C'è un'immagine nuova da disegnare.
     has_changed: Cell<bool>,
@@ -157,9 +159,10 @@ pub(crate) fn shorten(mut text: String, most: usize) -> String {
 }
 
 impl Page {
-    pub(crate) fn new(tab: u32, shared: Rc<Shared>) -> Self {
+    pub(crate) fn new(tab: u32, is_opened: bool, shared: Rc<Shared>) -> Self {
         Self {
             tab,
+            is_opened,
             shared,
             has_changed: Cell::new(false),
             request: Cell::new(None),
@@ -283,7 +286,24 @@ impl Page {
         None
     }
 
-    fn ask(&self, load: WebResourceLoad) {
+    /// Chiede al browser se questa pagina di un sito può partire da qui.
+    fn visit(&self, view: Option<&WebView>, load: WebResourceLoad) {
+        // Con una pagina che l'ha aperta può scambiare messaggi, che non passano da un motore all'altro.
+        let is_free = !self.is_opened || view.is_some_and(|view| script::nova::is_free(view.id()));
+        let can_move = is_free && load.request.method == http::Method::GET;
+        let address = shorten(load.request.url.to_string(), MAX_ADDRESS);
+        let request = self.shared.resources().hold(load);
+        if let Some(request) = request {
+            self.request.set(Some(request));
+            self.send(&Event::Visit {
+                request,
+                address,
+                can_move,
+            });
+        }
+    }
+
+    fn ask(&self, view: Option<&WebView>, load: WebResourceLoad) {
         if load.request.is_for_main_frame && self.is_wanted(load.request.url.as_url()) {
             self.wanted.take();
         }
@@ -292,8 +312,7 @@ impl Page {
         if !load.request.url.as_str().starts_with(OWN) {
             let is_site = matches!(load.request.url.scheme(), "http" | "https");
             if load.request.is_for_main_frame && is_site {
-                let address = shorten(load.request.url.to_string(), MAX_ADDRESS);
-                self.send(&Event::Visit(address));
+                self.visit(view, load);
             }
             return;
         }
@@ -310,7 +329,7 @@ impl Page {
 
 impl ServoDelegate for Page {
     fn load_web_resource(&self, load: WebResourceLoad) {
-        self.ask(load);
+        self.ask(None, load);
     }
 }
 
@@ -429,7 +448,7 @@ impl WebViewDelegate for Page {
         self.shared.count.set(self.shared.count.get() + 1);
         self.send(&Event::Opened(tab));
         self.shared.opened.borrow_mut().push(Opened {
-            page: Rc::new(Self::new(tab, self.shared.clone())),
+            page: Rc::new(Self::new(tab, true, self.shared.clone())),
             request,
         });
     }
@@ -485,7 +504,7 @@ impl WebViewDelegate for Page {
             *self.coming.borrow_mut() = load.request.url.host_str().map(str::to_owned);
         }
         if let Some(load) = self.block(&view, load) {
-            self.ask(load);
+            self.ask(Some(&view), load);
         }
     }
 }

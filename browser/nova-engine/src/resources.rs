@@ -63,6 +63,24 @@ impl Resources {
         Some((self.last, event))
     }
 
+    /// Trattiene la richiesta di una pagina finché il browser non la lascia partire. Restituisce il suo numero.
+    pub(crate) fn hold(&mut self, load: WebResourceLoad) -> Option<u32> {
+        if self.pending.len() >= MAX_PENDING {
+            refuse(load);
+            return None;
+        }
+        self.last = self.last.wrapping_add(1);
+        self.pending.insert(self.last, Pending::Asked(load));
+        Some(self.last)
+    }
+
+    /// La lascia partire: Servo la chiede da sé quando nessuno risponde al suo posto.
+    pub(crate) fn go(&mut self, request: u32) {
+        if let Some(Pending::Asked(load)) = self.pending.remove(&request) {
+            drop(load);
+        }
+    }
+
     pub(crate) fn respond(&mut self, request: u32, status: u16, headers: Vec<Header>) {
         let Some(Pending::Asked(load)) = self.pending.remove(&request) else {
             return;

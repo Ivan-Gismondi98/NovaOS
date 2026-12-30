@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::os::nova::take_service;
     use std::rc::Rc;
 
-    use nova_browser::{Browser, MINIMUM, SIZE, TITLE, speakers, start};
+    use nova_browser::{Browser, MINIMUM, SIZE, TITLE, engines_for, speakers, start};
     use nova_display_client::{Door, Size};
     use nova_rt::ipc::{Channel, Handle};
 
@@ -36,9 +36,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("memoria non indicata")?
         .parse()?;
-    let start =
-        move |size, largest| start(network.as_ref(), speakers.clone(), memory, size, largest);
-    let mut browser = Browser::new(Box::new(start)).with_choices("/dati/scelte.txt".into());
+    // Quelle di prima possono essere rimaste da una chiusura improvvisa.
+    let folder = std::path::Path::new("/dati/motore");
+    if folder.exists() {
+        std::fs::remove_dir_all(folder)?;
+    }
+    let mut count = 0;
+    let start = move |size, largest| {
+        count += 1;
+        start(
+            network.as_ref(),
+            speakers.clone(),
+            memory,
+            folder.join(count.to_string()),
+            size,
+            largest,
+        )
+    };
+    let mut browser = Browser::new(Box::new(start))
+        .with_choices("/dati/scelte.txt".into())
+        .with_engines(engines_for(memory));
     // Senza i segreti dell'utente i cookie non vanno sul disco.
     if let Some(safe) = service(nova_secrets_client::SERVICE).and_then(place::safe) {
         browser = browser.with_cookies(safe);

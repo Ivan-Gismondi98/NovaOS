@@ -270,26 +270,41 @@ struct Shown {
     view: WebViewId,
     /// Quella mostrata, e quella che si sta aprendo, le cui risorse partono prima che chi usa Servo lo sappia.
     pages: [Option<ServoUrl>; 2],
+    /// Quella che si sta aprendo viene da un collegamento di un altro sito, la cui pagina è in un altro motore.
+    is_linked: bool,
 }
 
 static SHOWN: Mutex<Vec<Shown>> = Mutex::new(Vec::new());
 
-fn set_page(view: WebViewId, place: usize, address: ServoUrl) {
+fn change_shown(view: WebViewId, change: impl FnOnce(&mut Shown)) {
     let mut shown = SHOWN.lock();
     let index = shown.iter().position(|shown| shown.view == view);
     let index = index.unwrap_or_else(|| {
         shown.push(Shown {
             view,
             pages: [None, None],
+            is_linked: false,
         });
         shown.len() - 1
     });
-    shown[index].pages[place] = Some(address);
+    change(&mut shown[index]);
+}
+
+/// Indica da dove viene la prossima pagina di una scheda. Vale finché non è mostrata.
+pub fn set_linked(view: WebViewId, is_linked: bool) {
+    change_shown(view, |shown| shown.is_linked = is_linked);
+}
+
+fn is_linked(view: Option<WebViewId>) -> bool {
+    SHOWN.lock().iter().any(|shown| Some(shown.view) == view && shown.is_linked)
 }
 
 /// Indica la pagina mostrata da una scheda.
 pub fn set_shown(view: WebViewId, address: ServoUrl) {
-    set_page(view, 0, address);
+    change_shown(view, |shown| {
+        shown.pages[0] = Some(address);
+        shown.is_linked = false;
+    });
 }
 
 /// La scheda non c'è più.
@@ -323,7 +338,7 @@ pub(crate) fn allowed(request: &Request) -> Allowed {
     let address = request.current_url();
     if request.destination == Destination::Document {
         if let Some(view) = request.target_webview_id {
-            set_page(view, 1, address.clone());
+            change_shown(view, |shown| shown.pages[1] = Some(address.clone()));
         }
         let is_safe = request.method.is_safe();
         return match &request.origin {
@@ -335,7 +350,7 @@ pub(crate) fn allowed(request: &Request) -> Allowed {
                 }
             },
             // Un indirizzo scelto da chi usa il browser, che non invia nulla, oppure una pagina senza un sito.
-            _ if is_safe => Allowed::All,
+            _ if is_safe && !is_linked(request.target_webview_id) => Allowed::All,
             _ => Allowed::FromElsewhere { is_safe },
         };
     }
@@ -494,6 +509,24 @@ pub fn restore_cookies(text: &str) {
     } else {
         jar.early.extend(cookies);
     }
+}
+
+/// Sostituisce quelli di un sito, che è il nome registrato: comprende i server che finiscono così.
+pub fn replace_cookies(site: &str, text: &str) {
+    let mut jar = JAR.lock();
+    if let Some(state) = jar.state.upgrade() {
+        let mut own = state.cookie_jar.write();
+        own.take_away(|cookie| is_within(cookie, site));
+        text.lines().filter_map(read_cookie).for_each(|cookie| own.restore(cookie));
+    } else {
+        jar.early.retain(|cookie| !is_within(cookie, site));
+        jar.early.extend(text.lines().filter_map(read_cookie));
+    }
+}
+
+fn is_within(cookie: &ServoCookie, site: &str) -> bool {
+    let domain = cookie.cookie.domain().unwrap_or_default().trim_start_matches('.');
+    domain.strip_suffix(site).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
 
 /// Se vale solo per il server che lo ha dato, nascita, ultimo uso, scadenza (0 se finisce con il browser) e il cookie

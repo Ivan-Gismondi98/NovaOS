@@ -133,7 +133,7 @@ impl Test {
     /// Una pagina di un sito vero.
     fn arrive_site(&mut self, address: &str, has_back: bool) {
         self.tell([
-            Event::Visit(address.into()),
+            visit(address.into()),
             Event::Address {
                 address: address.into(),
                 has_back,
@@ -170,7 +170,7 @@ impl Test {
     /// Comandi arrivati al motore dall'ultima volta, senza quelli che accompagnano ogni immagine.
     fn commands(&mut self) -> Vec<Command> {
         let mut commands = std::mem::take(&mut self.fake.0.borrow_mut().commands);
-        commands.retain(|command| *command != Command::Taken);
+        commands.retain(|command| !matches!(command, Command::Taken | Command::Go(_)));
         commands
     }
 
@@ -305,6 +305,15 @@ fn the_page_fills_a_screen_that_grows() {
     }
 }
 
+/// Una pagina vuole partire.
+fn visit(address: String) -> Event {
+    Event::Visit {
+        request: 900,
+        address,
+        can_move: true,
+    }
+}
+
 fn server(host: &str, port: u16) -> Server {
     Server {
         host: host.into(),
@@ -321,7 +330,7 @@ fn sites_open_and_say_how_they_are_reached() {
         [Command::Open("https://esempio.it".into())]
     );
     let address = "https://esempio.it/";
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     // Prima che il server lo dimostri non si dice nulla.
     assert!(!test.window.has("Cifrata") && !test.window.has("Non sicura"));
     test.report(Report::Verified(server("esempio.it", 443)));
@@ -363,7 +372,7 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
         (Reason::Unsafe(Refusal::Protocol), "non è riuscita"),
     ] {
         let mut test = Test::with_page();
-        test.tell([Event::Visit(address.into())]);
+        test.tell([visit(address.into())]);
         // Riguarda un altro sito, da cui arriva solo un'immagine.
         test.report(Report::Failed(server("altro.it", 443), Reason::Unknown));
         test.report(Report::Failed(server("banca.it", 443), reason));
@@ -386,7 +395,7 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
         assert_eq!(test.title(), "NOVA Browser");
         test.window.click(RETRY);
         assert_eq!(test.commands(), [Command::Open(address.into())]);
-        test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+        test.tell([visit(address.into()), Event::Failed(address.into())]);
         assert!(test.window.has("La risposta si è interrotta"));
         test.window.click(RETURN);
         assert_eq!(test.commands(), [Command::Back]);
@@ -405,7 +414,7 @@ fn a_failure_told_after_the_address_is_explained() {
         has_back: true,
         has_forward: false,
     };
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     test.report(Report::Failed(
         server("banca.it", 443),
         Reason::Unsafe(Refusal::Expired),
@@ -415,7 +424,7 @@ fn a_failure_told_after_the_address_is_explained() {
     // Di una pagina già lasciata non si parla più.
     test.window.click(RETRY);
     test.tell([
-        Event::Visit(address.into()),
+        visit(address.into()),
         arrival(address),
         arrival("https://altro.it/"),
         Event::Failed(address.into()),
@@ -427,7 +436,7 @@ fn a_failure_told_after_the_address_is_explained() {
 fn a_slow_site_does_not_keep_the_window() {
     let mut test = Test::with_page();
     let address = "https://lento.it/";
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     // Il pulsante che ricarica, durante l'arrivo interrompe.
     test.window.click(RELOAD);
     assert_eq!(test.fake.0.borrow().stops, 1);
@@ -437,7 +446,7 @@ fn a_slow_site_does_not_keep_the_window() {
     test.window
         .browser
         .set_longest_visit(std::time::Duration::ZERO);
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     assert!(test.window.has("Il sito non risponde"));
     assert_eq!(test.fake.0.borrow().stops, 2);
     // Il motore è lo stesso: non ha colpa.
@@ -451,11 +460,11 @@ fn a_failure_can_arrive_before_its_page() {
     let address = "https://perso.it/";
     test.tell([Event::Failed(address.into())]);
     assert!(!test.window.has("La risposta si è interrotta"));
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     assert!(test.window.has("La risposta si è interrotta"));
     // Vale una volta sola.
     test.window.click(RETRY);
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     assert!(!test.window.has("La risposta si è interrotta"));
 }
 
@@ -487,7 +496,9 @@ fn late_news_of_the_old_page_do_not_cancel_the_new_one() {
     assert_eq!(test.window.address(), "https://esempio.it");
     assert!(test.window.has("Interrompi"));
     // Il motore riparte se la pagina non comincia mai.
-    test.window.browser.set_longest_load(std::time::Duration::ZERO);
+    test.window
+        .browser
+        .set_longest_load(std::time::Duration::ZERO);
     test.window.settle();
     assert!(test.window.has("La pagina si è chiusa"));
 }
@@ -496,12 +507,12 @@ fn late_news_of_the_old_page_do_not_cancel_the_new_one() {
 fn a_page_can_be_stopped_before_it_starts() {
     let mut test = Test::with_page();
     let address = "https://lento.it/";
-    test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+    test.tell([visit(address.into()), Event::Failed(address.into())]);
     test.window.click(RETRY);
     test.window.click(RELOAD);
     assert_eq!(test.fake.0.borrow().stops, 1);
     // Il motore la chiede solo ora, e può aprire altre connessioni.
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     assert_eq!(test.fake.0.borrow().stops, 2);
     test.report(Report::Verified(server("lento.it", 443)));
     test.tell([Event::Loading]);
@@ -510,7 +521,7 @@ fn a_page_can_be_stopped_before_it_starts() {
     assert!(test.window.has("Hai interrotto la pagina"));
     // La volta dopo si apre.
     test.window.click(RETRY);
-    test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+    test.tell([visit(address.into()), Event::Failed(address.into())]);
     assert!(test.window.has("La risposta si è interrotta"));
     assert_eq!(test.fake.0.borrow().stops, 3);
 }
@@ -1089,7 +1100,7 @@ fn a_file_is_saved_where_the_user_wants() {
     test.arrive_site("https://esempio.test/", false);
     test.window.visit("esempio.test/conto");
     test.tell([
-        Event::Visit("https://esempio.test/conto".into()),
+        visit("https://esempio.test/conto".into()),
         offer(1, FIRST_TAB, Some(5000)),
     ]);
     // La pagina di prima resta, e il file non si legge ancora.
@@ -1254,6 +1265,7 @@ fn cookies_return_after_closing_if_the_user_wants() {
         test
     };
     let cookies = |lasting: &str, passing: &str| Event::Cookies {
+        known: 0,
         lasting: lasting.into(),
         passing: passing.into(),
     };
@@ -1658,17 +1670,14 @@ fn a_site_that_imitates_another_waits_for_the_user() {
     assert_eq!(test.commands(), []);
     test.window.click(RETURN);
     assert_eq!(test.title(), "Esempio - NOVA Browser");
-    // Da un collegamento: la pagina si ferma, e non arriva dietro all'avviso.
+    // Da un collegamento: la richiesta non parte, e la pagina resta.
     let address = "https://paypa1.com/accedi";
-    test.tell([Event::Visit(address.into())]);
+    test.tell([visit(address.into())]);
     assert!(test.window.has("non è «paypal.com»"));
-    assert_eq!(test.fake.0.borrow().stops, 1);
-    test.arrive_site(address, true);
-    test.tell([Event::Failed(address.into())]);
-    assert!(test.window.has("non è «paypal.com»"));
+    assert_eq!(test.commands(), [Command::Refuse(900)]);
     test.window.click(RETURN);
-    assert_eq!(test.commands(), [Command::Back]);
-    test.arrive_site("https://miabanca.it/", true);
+    assert_eq!(test.commands(), []);
+    assert_eq!(test.title(), "Esempio - NOVA Browser");
     // Fermarlo una volta non lo rende conosciuto.
     test.commands();
     test.window.visit(address);

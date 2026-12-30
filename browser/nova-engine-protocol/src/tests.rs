@@ -26,6 +26,10 @@ fn commands() -> Vec<Command> {
         Command::Part(7, vec![1; MAX_PART]),
         Command::Complete(7),
         Command::Refuse(8),
+        Command::Go(9),
+        Command::Follow("https://nova.test/".into()),
+        Command::Rest,
+        Command::Cookies("nova.test".into(), "è\n".repeat(MAX_COOKIES / 3)),
         Command::Reload,
         Command::Scale(150),
         Command::Zoom(300),
@@ -185,6 +189,7 @@ fn events() -> Vec<Event> {
         Event::Blocked("a".repeat(MAX_HOST)),
         Event::Password,
         Event::Cookies {
+            known: 7,
             lasting: "a".repeat(MAX_COOKIES),
             passing: "b".repeat(MAX_COOKIES),
         },
@@ -197,7 +202,11 @@ fn events() -> Vec<Event> {
             has_cookies: true,
             has_data: false,
         }]),
-        Event::Visit("https://nova.test/entra".into()),
+        Event::Visit {
+            request: 3,
+            address: "https://nova.test/entra".into(),
+            can_move: true,
+        },
         Event::Failed("https://nova.test/".into()),
         Event::Link(
             5,

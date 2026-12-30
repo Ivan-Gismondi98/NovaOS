@@ -1,7 +1,7 @@
 //! Manda al browser i cookie quando cambiano: il motore non ha un posto dove conservarli.
 
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Duration;
@@ -17,6 +17,13 @@ const STACK: usize = 128 << 10;
 
 /// Da quando il motore è partito qualche cookie è cambiato.
 static HAS_CHANGED: AtomicBool = AtomicBool::new(false);
+/// Quante volte il browser ne ha sostituiti.
+static KNOWN: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn replace(site: &str, cookies: &str) {
+    nova::replace_cookies(site, cookies);
+    KNOWN.fetch_add(1, Ordering::Release);
+}
 
 /// Prima di finire. Se nulla è cambiato il browser ha già quelli giusti, e qui potrebbero non esserci ancora.
 pub(crate) fn tell_last(output: &Output) {
@@ -26,8 +33,14 @@ pub(crate) fn tell_last(output: &Output) {
 }
 
 fn tell(output: &Output) {
+    // Letto prima: chi lo riceve sa che almeno questi ci sono.
+    let known = KNOWN.load(Ordering::Acquire);
     let (lasting, passing) = nova::cookies(MAX_COOKIES);
-    output.send(&Event::Cookies { lasting, passing });
+    output.send(&Event::Cookies {
+        known,
+        lasting,
+        passing,
+    });
 }
 
 pub(crate) fn watch(output: Output) -> io::Result<()> {
