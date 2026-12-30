@@ -251,7 +251,12 @@ pub(crate) fn boot(
             }
         }
         Devices::Portable { .. } => {
-            portable::prepare(&work_dir.0, image, portable::MIN_GIB)?;
+            portable::prepare(
+                &work_dir.0,
+                image,
+                portable::MIN_GIB,
+                portable::Content::System,
+            )?;
             portable::enlarge(&work_dir.0)?;
         }
         Devices::Applications => {
@@ -319,6 +324,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Updates) => Some(desktop::check_updates),
         Devices::Desktop(Script::Search) => Some(desktop::check_search),
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
+        Devices::Desktop(Script::Intelligence) => Some(desktop::check_intelligence),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Cards) => Some(desktop::check_cards),

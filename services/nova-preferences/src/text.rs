@@ -36,10 +36,13 @@ const DOCKS: [(&str, Option<DockPlacement>); 3] = [
     ("basso", Some(DockPlacement::Bottom)),
     ("lato", Some(DockPlacement::Side)),
 ];
-const ENERGIES: [(&str, Energy); 3] = [
+const ENERGIES: [(&str, Energy); 6] = [
     ("equilibrato", Energy::Balanced),
     ("prestazioni", Energy::Performance),
     ("efficienza", Energy::Efficiency),
+    ("giochi", Energy::Gaming),
+    ("creativita", Energy::Creative),
+    ("sviluppo", Energy::Development),
 ];
 const DELAYS: [(&str, Option<u8>); 6] = [
     ("mai", None),

@@ -35,6 +35,8 @@ Il gestore dei servizi avvia il servizio, che è l'unico a ricevere i driver deg
 
 Con il proprio canale un programma non può crearne altri, vedere altre finestre o raggiungere lo schermo.
 
+Insieme alla richiesta di un canale il gestore delle applicazioni consegna il processo dell'applicazione, senza diritti su di esso. Il servizio indica al kernel quello della finestra che riceve la tastiera, che il [profilo Giochi](../kernel/thread.md#profili-di-sistema) favorisce. A schermo bloccato non può farlo.
+
 Quando un programma termina o invia una richiesta errata il canale si chiude e le sue finestre scompaiono.
 
 ## Guasti

@@ -56,6 +56,8 @@ pub(crate) enum Script {
     Search,
     /// Applicazioni installate da un file, aggiornate e rimosse.
     Packages,
+    /// Intelligenza artificiale locale, con un modello minuscolo.
+    Intelligence,
     /// Schede collegate a computer acceso, da autorizzare.
     Cards,
     /// File veri, con una chiavetta.
@@ -180,6 +182,7 @@ impl Script {
             Self::Updates => "impostazioni-aggiornamenti",
             Self::Search => "impostazioni-ricerca",
             Self::Packages => "impostazioni-applicazioni",
+            Self::Intelligence => "intelligenza",
             Self::Cards => "impostazioni-schede",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
@@ -302,6 +305,10 @@ pub(crate) fn check_search(directory: &Path, log: &Path, end: Instant) -> Result
 
 pub(crate) fn check_packages(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Packages, directory, log, end)
+}
+
+pub(crate) fn check_intelligence(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Intelligence, directory, log, end)
 }
 
 pub(crate) fn check_cards(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

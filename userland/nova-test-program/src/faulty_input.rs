@@ -3,8 +3,6 @@
 #![no_std]
 #![no_main]
 
-use core::arch::naked_asm;
-
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_input::{Event, EventKind, reply};
 use nova_input_driver::InputDriver;
@@ -14,12 +12,7 @@ use nova_rt::ipc::Handle;
 /// F12, nelle tabelle USB HID.
 const FAULT: u16 = 0x45;
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     nova_driver::run::<Faulty>(manager)

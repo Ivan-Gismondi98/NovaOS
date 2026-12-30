@@ -30,7 +30,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 36% fatto, 64% da fare.**
+**Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
 Su 356 voci, 8 sono complete, 277 funzionano solo in QEMU e 71 sono da fare.
 
@@ -41,7 +41,7 @@ Su 356 voci, 8 sono complete, 277 funzionano solo in QEMU e 71 sono da fare.
 | 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
-| 5 | Thread, processi e scheduler | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
+| 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
@@ -53,9 +53,9 @@ Su 356 voci, 8 sono complete, 277 funzionano solo in QEMU e 71 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 35% | 0 | 15 | 6 | 8 | in corso |
-| 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
-| 18 | ARM64 | `█░░░░░░░░░` 14% | 0 | 2 | 5 | 4 | non iniziata |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
+| 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
+| 18 | ARM64 | `█░░░░░░░░░` 18% | 0 | 3 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -90,7 +90,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Se il sistema si blocca, scrive sullo schermo il motivo e gli ultimi messaggi: i computer comuni non hanno una porta da cui leggerli in altro modo.
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza. Con più CPU, ogni programma riceve la memoria più vicina al processore che lo esegue.
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
-- Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori.
+- Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori. Altri tre cambiano come le applicazioni si dividono i processori occupati, senza fermarne nessuna: Giochi dà più tempo a quella in uso, Creatività a quelle che eseguono più lavori insieme, Sviluppo evita che una compilazione rallenti il programma che l'ha avviata. Misurati in QEMU con programmi di prova.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
@@ -107,9 +107,9 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e thread funzionano. Lì mancano ancora programmi, driver e quindi tutto il resto del sistema.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Lì mancano ancora i driver e quindi tutto il resto del sistema.
 
-**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
+**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt, e nessuno di essi riguarda la scheda grafica o il disco. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
 
 **Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [ARM64](docs/kernel/arm64.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
 <!-- fine area: kernel -->
@@ -710,6 +710,11 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Con la stessa finestra si ripara un disco che non parte più. Prima si possono copiare i documenti su un disco USB, poi si corregge la tabella delle partizioni, si controllano i documenti, si torna alla versione precedente o si reinstalla il sistema conservando i dati. Ogni correzione si conferma, e nessuna elimina dei documenti.
 - Il supporto funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega. La stessa chiavetta parte anche nei computer non recenti, senza firmware UEFI e senza USB 3.0.
+- Dal menu della chiavetta si può anche [provare il computer](docs/boot/avvio-da-chiavetta.md#prove-del-computer): dodici controlli di memoria, processori e isolamento, senza toccare i dischi, con l'esito sullo schermo. La chiavetta contiene anche NOVA Browser, se chi la prepara lo ha compilato.
+
+![Le prove del computer riuscite, con la durata di ognuna](docs/boot/prove-del-computer.png)
+
+*Schermata reale in QEMU, ritagliata: il primo computer vero non è ancora stato provato.*
 
 **Limiti:** tutto funziona soltanto con dischi virtuali. Nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.** Con 256 MB di memoria il sistema si avvia, ma tralascia ricerca delle nuove versioni, ora dalla rete e VPN.
 
@@ -791,6 +796,23 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->
 
+<!-- area: intelligenza -->
+### Intelligenza artificiale, facoltativa
+
+- Resta spenta finché l'utente non la accende nelle Impostazioni. Da spenta non occupa memoria, e NOVA OS funziona allo stesso modo.
+- Un modello linguistico installato come un'applicazione risponde a una domanda **sul computer, senza rete**. Domande e risposte non si conservano.
+- Il programma che esegue il modello rinuncia a file, rete e avvio di altri programmi prima della prima risposta. Poi controlla che ogni tentativo fallisca, altrimenti non risponde.
+- Quando si spegne, la memoria torna libera. Lo fa anche da solo, dopo due minuti senza domande.
+
+![Impostazioni di NOVA OS: l'intelligenza artificiale accesa risponde a una domanda](docs/design/prototipo/nova-os-intelligenza.jpg)
+
+*Schermata reale in QEMU, senza rete. Risponde Qwen3 1.7B, un modello vero usato per lo sviluppo.*
+
+**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,5 a 3,1 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Non ricorda le domande precedenti e serve un processore con AVX2.
+
+**Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md)
+<!-- fine area: intelligenza -->
+
 ## Direzione visiva
 
 Un solo Design System e tre temi: NOVA Pure, chiaro; NOVA Cosmic, blu notte e viola; NOVA Deep Blue, blu profondo e ciano.
@@ -847,6 +869,7 @@ flowchart TD
 | [`applications/`](applications) | Pacchetti, archivi e gestore delle applicazioni |
 | [`compat/`](compat) | Programmi per Linux |
 | [`voice/`](voice/nova-voice) | Voci italiane del lettore dello schermo |
+| [`intelligence/`](intelligence) | Intelligenza artificiale locale: servizio e programma isolato dei modelli |
 | [`terminal/`](terminal) | Terminale: regole, collegamento ai programmi e schermo |
 | [`userland/`](userland) | Libreria di base, sessione e programmi di prova |
 | [`tools/`](tools) | `cargo nova`: controlli, build, immagini e prove |

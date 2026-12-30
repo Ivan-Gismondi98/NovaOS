@@ -85,7 +85,7 @@ Peso 2, conclusa.
 - QEMU, `isolamento`: istruzioni AVX nei programmi, con registri separati
 - QEMU, `messaggi`: un programma rinuncia per sempre a file, rete e altri servizi, e non riesce a riottenerli
 - QEMU, `profili`: profili di sistema Balanced, Performance ed Efficiency, scelti nelle Impostazioni
-- da fare: profili di sistema Gaming, Creative e Development
+- QEMU, `profili`: profili di sistema Gaming, Creative e Development, scelti nelle Impostazioni
 
 ## Fase 6: Comunicazione e servizi isolati
 
@@ -444,7 +444,7 @@ Peso 8, in corso.
 Peso 6, non iniziata.
 
 - da fare: NOVA Intelligence Core e Context Engine
-- da fare: AI locale
+- QEMU, `intelligenza`: AI locale
 - da fare: assistente
 - da fare: consigli su risorse e sicurezza
 - da fare: permessi e riservatezza dell'AI
@@ -459,9 +459,10 @@ Peso 4, non iniziata.
 
 - QEMU, `arm64-avvio`: avvio e HAL
 - QEMU, `arm64-processori`: memoria, interrupt e più processori
-- da fare: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
+- QEMU, `arm64-isolamento`: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
 - da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
 - da fare: driver
+- da fare: programmi per Linux su ARM64
 - da fare: sistema completo in emulazione
 - da fare: prove su dispositivi fisici
 

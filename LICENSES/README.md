@@ -140,6 +140,10 @@ Il secondo non è nel repository: `cargo nova` lo scarica e lo mette solo nelle 
 
 `voice/nova-natural-voice` usa Pocket TTS: librerie con licenze permissive e un modello di Kyutai con licenza **CC BY 4.0**, che chiede di citare l'autore. L'elenco completo è in [voce-naturale.md](voce-naturale.md).
 
+### Modelli linguistici
+
+`intelligence/nova-model-runner` usa Candle e tokenizers, con licenze permissive. NOVA OS non contiene modelli: quello di sviluppo, Apache-2.0, si scarica a parte. L'elenco completo è in [modelli-linguistici.md](modelli-linguistici.md).
+
 ### Programmi di terze parti
 
 [hexyl](hexyl.md) 0.17.0, MIT OR Apache-2.0, sul disco di prova dello scenario `std`.

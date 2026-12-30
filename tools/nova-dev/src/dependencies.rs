@@ -5,9 +5,10 @@ use std::process::Command;
 use crate::{Error, progress};
 
 /// Progetti del sistema con un proprio elenco di librerie.
-pub(crate) const PROJECTS: [&str; 6] = [
+pub(crate) const PROJECTS: [&str; 7] = [
     ".",
     "graphics",
+    "intelligence/nova-model-runner",
     "terminal/nova-brush",
     "third_party/hexyl",
     "voice/nova-natural-voice",

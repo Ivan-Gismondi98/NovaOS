@@ -2,8 +2,9 @@
 
 use nova_app_manifest::Kind;
 use nova_package::{
-    Error, FONT, FONT_LICENSE, File, Fingerprint, MAGIC, MAX_FONT, PREFIX, Package, PublicKey,
-    SIGNATURE, SecretKey, build, hand_over, head_length, is_successor,
+    Error, FONT, FONT_LICENSE, File, Fingerprint, MAGIC, MAX_FONT, MAX_VOCABULARY, MODEL,
+    MODEL_LICENSE, PREFIX, Package, PublicKey, SIGNATURE, SecretKey, VOCABULARY, build, hand_over,
+    head_length, is_successor,
 };
 
 const MANIFEST: &str = "identificativo = editor\nnome = Editor\nversione = 1.0.0\neditore = Anna\n";
@@ -131,6 +132,32 @@ fn a_new_key_needs_the_signature_of_the_previous_one() {
         (&line("editor", 1, 1), 1),
     ] {
         assert_eq!(build(lines, signer), Err(Error::Succession), "{lines}");
+    }
+}
+
+#[test]
+fn a_model_comes_with_its_words_and_its_license_only() {
+    let key = SecretKey::new(&[1; 32]);
+    let manifest = format!("{MANIFEST}tipo = modello\n");
+    let license = file(MODEL_LICENSE, b"libera");
+    let model = file(MODEL, b"pesi");
+    let words = file(VOCABULARY, b"{}");
+    let mut whole = [license.clone(), model.clone(), words.clone()];
+    let head = build(&manifest, &mut whole, &key).unwrap();
+    assert_eq!(Package::parse(&head).unwrap().manifest.kind, Kind::Model);
+    let mut large = whole.clone();
+    large[2].length = MAX_VOCABULARY + 1;
+    let mut empty = whole.clone();
+    empty[1].length = 0;
+    let program = file("programma", b"codice");
+    for files in [
+        &mut [model.clone(), words.clone()][..],
+        &mut [license.clone(), model.clone()],
+        &mut [license, model, program, words],
+        &mut large,
+        &mut empty,
+    ] {
+        assert_eq!(build(&manifest, files, &key), Err(Error::Files));
     }
 }
 
