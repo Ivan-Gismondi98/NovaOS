@@ -13,6 +13,7 @@ pub(crate) fn print() -> Result<(), Error> {
     files.push(("servizio-grafico", std_library::graphics_server()));
     files.push(("voce", std_library::voice()));
     files.push(("voce-naturale", std_library::natural_voice()?));
+    files.push(("modello-linguistico", std_library::model_runner()?));
     for (name, path) in files {
         println!("{}  {name}", limine::sha256(&path)?);
     }

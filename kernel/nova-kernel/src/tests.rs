@@ -218,6 +218,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "impostazioni-aggiornamenti"
         | "impostazioni-ricerca"
         | "impostazioni-applicazioni"
+        | "intelligenza"
         | "impostazioni-copie"
         | "impostazioni-suoni"
         | "scelta-file"

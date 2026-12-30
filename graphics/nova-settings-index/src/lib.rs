@@ -13,6 +13,7 @@ pub enum Page {
     Keyboard,
     Sounds,
     Applications,
+    Intelligence,
     Network,
     Wifi,
     Vpn,
@@ -25,7 +26,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Look,
         Self::Desktop,
         Self::Screens,
@@ -33,6 +34,7 @@ impl Page {
         Self::Keyboard,
         Self::Sounds,
         Self::Applications,
+        Self::Intelligence,
         Self::Network,
         Self::Wifi,
         Self::Vpn,
@@ -54,6 +56,7 @@ impl Page {
             Self::Keyboard => "Tastiera",
             Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
+            Self::Intelligence => "Intelligenza artificiale",
             Self::Network => "Rete",
             Self::Wifi => "Wi-Fi",
             Self::Vpn => "VPN",
@@ -76,6 +79,7 @@ impl Page {
             Self::Keyboard => "keyboard",
             Self::Sounds => "volume",
             Self::Applications => "shield",
+            Self::Intelligence => "intelligence",
             Self::Network => "network",
             Self::Wifi => "wifi",
             Self::Vpn => "vpn",
@@ -99,6 +103,7 @@ impl Page {
             Self::Keyboard => "tastiera",
             Self::Sounds => "suoni",
             Self::Applications => "applicazioni",
+            Self::Intelligence => "intelligenza",
             Self::Network => "rete",
             Self::Wifi => "wifi",
             Self::Vpn => "vpn",
@@ -118,7 +123,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 50] = [
+const SETTINGS: [(&str, &str, Page); 52] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -241,6 +246,16 @@ const SETTINGS: [(&str, &str, Page); 50] = [
         "Installazione e rimozione delle applicazioni",
         "programmi pacchetto file nova aggiungere togliere disinstallare",
         Page::Applications,
+    ),
+    (
+        "Intelligenza artificiale locale",
+        "ai assistente accendi spegni privacy domanda",
+        Page::Intelligence,
+    ),
+    (
+        "Modello dell'intelligenza artificiale",
+        "ai linguistico scegli installa rimuovi",
+        Page::Intelligence,
     ),
     (
         "Indirizzi e stato della rete",

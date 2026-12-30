@@ -27,7 +27,7 @@ Ogni applicazione chiede i permessi a chi la usa. Le notifiche e la scheda grafi
 
 ## Applicazioni preparate su questo computer
 
-`cargo nova desktop` offre in RustyStore i pacchetti già preparati con `cargo nova craft` e `cargo nova claude-code`. L'archivio si chiama «Questo computer», si aggiorna a ogni apertura e lo vede solo quella macchina virtuale: niente passa dalla rete. Il primo utente lo trova già aggiunto. I pacchetti si conservano anche in `~/.local/share/nova-os/pacchetti`, così li trova chi apre NOVA OS da un'altra copia del repository. Se non ce n'è nessuno, RustyStore dice che l'archivio non ha ancora applicazioni. I motivi sono nella [decisione 0315](../decisions/0315-archivio-di-questo-computer.md).
+`cargo nova desktop` offre in RustyStore i pacchetti già preparati con `cargo nova craft`, `cargo nova claude-code` e `cargo nova model`. L'archivio si chiama «Questo computer», si aggiorna a ogni apertura e lo vede solo quella macchina virtuale: niente passa dalla rete. Il primo utente lo trova già aggiunto. I pacchetti si conservano anche in `~/.local/share/nova-os/pacchetti`, così li trova chi apre NOVA OS da un'altra copia del repository. Se non ce n'è nessuno, RustyStore dice che l'archivio non ha ancora applicazioni. I motivi sono nella [decisione 0315](../decisions/0315-archivio-di-questo-computer.md).
 
 ![RustyStore in NOVA OS: WordCraft e Claude Code nell'archivio di questo computer, e la pagina di Claude Code prima di installarlo](../design/prototipo/nova-os-archivio-locale.jpg)
 

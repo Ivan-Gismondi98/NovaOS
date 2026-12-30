@@ -3299,6 +3299,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "intelligenza",
+        description: "una domanda a un modello linguistico isolato, senza rete, e la memoria che torna libera",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Intelligence),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Modello linguistico: file, rete e altri programmi negati",
+            "Modello linguistico terminato: memoria restituita",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "impostazioni-aggiornamenti",
         description: "una nuova versione installata da un file scelto nelle impostazioni, e provata dopo il riavvio",
         program: Program::Kernel,
@@ -5047,6 +5067,7 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     std_library::programs()?;
     linux::programs()?;
     natural_voice::build()?;
+    std_library::model_runner()?;
     volume::reference_program(&["build"])?;
     volume::reference_windows("schermate", &["build"])?;
     volume::reference_windows("interazione", &["build"])?;

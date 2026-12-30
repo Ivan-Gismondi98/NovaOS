@@ -27,10 +27,13 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use nova_app_manifest::{Kind, Manifest};
+use nova_app_manifest::Manifest;
 use sha2::{Digest, Sha256};
 
-pub use files::{FONT, FONT_LICENSE, File, MAX_FILES, MAX_FONT, is_valid_path};
+pub use files::{
+    FONT, FONT_LICENSE, File, MAX_FILES, MAX_FONT, MAX_VOCABULARY, MODEL, MODEL_LICENSE,
+    VOCABULARY, is_valid_path,
+};
 pub use succession::{Author, hand_over, is_successor};
 
 /// Inizio di ogni pacchetto. L'ultimo byte è la versione del formato.
@@ -161,7 +164,7 @@ impl Package {
             return Err(Error::Succession);
         }
         let files = files::decode(list).ok_or(Error::Files)?;
-        if manifest.kind == Kind::Fonts && !files::are_fonts(&files) {
+        if !files::fit(manifest.kind, &files) {
             return Err(Error::Files);
         }
         Ok(Self {
@@ -210,7 +213,7 @@ pub fn build(manifest: &str, files: &mut [File], key: &SecretKey) -> Result<Vec<
     }
     files.sort_by(|one, other| one.path.cmp(&other.path));
     let list = files::encode(files).ok_or(Error::Files)?;
-    if list.len() > MAX_LIST || (parsed.kind == Kind::Fonts && !files::are_fonts(files)) {
+    if list.len() > MAX_LIST || !files::fit(parsed.kind, files) {
         return Err(Error::Files);
     }
     let mut head = Vec::from(MAGIC);
