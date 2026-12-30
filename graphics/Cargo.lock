@@ -2008,6 +2008,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sealed-volume"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+ "sha2",
+]
+
+[[package]]
 name = "nova-secrets-client"
 version = "0.0.0"
 dependencies = [
@@ -2267,6 +2275,7 @@ version = "0.0.0"
 dependencies = [
  "nova-file-protocol",
  "nova-partition",
+ "nova-sealed-volume",
  "nova-supervision",
 ]
 
