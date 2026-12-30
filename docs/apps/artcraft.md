@@ -46,7 +46,7 @@ cargo nova run --scenario wordcraft
 
 Al posto di `wordcraft` si scrive il nome di un'altra applicazione, in minuscolo; per Craft Anything è `craft-anything`.
 
-Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/wordcraft.nova`, circa 480 MB: ogni pacchetto contiene la propria copia del componente grafico. Le applicazioni che suonano portano anche le descrizioni di ALSA, e VectorCraft e PDFCraft i propri caratteri e modelli. Servono i pacchetti di Ubuntu `mesa-vulkan-drivers`, `libvulkan1`, `libwayland-client0`, `libwayland-cursor0`, `libxkbcommon0` e `xkb-data`. Al posto di `--test`, `--key <file>` firma con una chiave vera.
+Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/wordcraft.nova`, circa 480 MB: ogni pacchetto contiene la propria copia del componente grafico. Le applicazioni che suonano portano anche le descrizioni di ALSA, e VectorCraft e PDFCraft i propri caratteri e modelli. Servono i pacchetti di Ubuntu `mesa-vulkan-drivers`, `libvulkan1`, `libwayland-client0`, `libwayland-cursor0`, `libxkbcommon0` e `xkb-data`. Se ne manca qualcuno, il comando si ferma prima di scaricare e li elenca. Al posto di `--test`, `--key <file>` firma con una chiave vera.
 
 | Contenuto | Origine |
 |---|---|

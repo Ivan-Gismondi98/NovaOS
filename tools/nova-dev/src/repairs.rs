@@ -3,6 +3,7 @@
 //! Il programma che li usa è `userland/nova-disk-repair-test`: i due file vanno cambiati insieme.
 
 use std::fs::{self, File};
+use std::iter;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::process::Command;
@@ -218,7 +219,9 @@ fn check_extended(directory: &Path) -> Result<(), Error> {
         &["-R", &format!("rdump / {}", extracted.display())],
         &volume,
     )?;
-    let after: Vec<_> = (0..70).flat_map(|index| [index; 1 << 20]).collect();
+    let after: Vec<_> = (0..70)
+        .flat_map(|index| iter::repeat_n(index, 1 << 20))
+        .collect();
     if fs::read(extracted.join("prima.txt"))? != b"scritto prima\n"
         || fs::read(extracted.join("dopo.raw"))? != after
     {
