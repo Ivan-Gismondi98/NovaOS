@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
+**Totale: `███░░░░░░░` 36% fatto, 64% da fare.**
 
-Su 347 voci, 8 sono complete, 267 funzionano solo in QEMU e 72 sono da fare.
+Su 350 voci, 8 sono complete, 272 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
