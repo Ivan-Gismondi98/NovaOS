@@ -1749,6 +1749,9 @@ dependencies = [
 [[package]]
 name = "nova-linux-test"
 version = "0.0.0"
+dependencies = [
+ "nova-abi",
+]
 
 [[package]]
 name = "nova-linux-wayland"

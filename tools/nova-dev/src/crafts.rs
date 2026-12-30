@@ -249,8 +249,8 @@ const RSCODE_PACKAGE: &str = "RSCode-1.151.0.6-linux-x64.tar.gz";
 /// I file di RSCode, che li cerca accanto a sé.
 const RSCODE_FILES: &str = "resources/app";
 const VSCODIUM_SOURCE: &str = "https://github.com/VSCodium/vscodium/releases/download";
-/// Ciò che non serve: chi avvia il programma su Linux, chi lo chiude in un recinto del suo kernel e chi invia a Internet
-/// le informazioni sugli errori.
+/// Ciò che non serve: chi avvia il programma su Linux, chi vi prepara il recinto con i permessi dell'amministratore e chi
+/// invia a Internet le informazioni sugli errori.
 const VSCODIUM_UNUSED: [&str; 3] = ["bin", "chrome-sandbox", "chrome_crashpad_handler"];
 /// Si caricano durante l'esecuzione.
 const VSCODIUM_LOADED: [&str; 6] = [
@@ -264,13 +264,12 @@ const VSCODIUM_LOADED: [&str; 6] = [
     "libutil.so.1",
 ];
 /// Il programma tiene su disco ciò che prepara per disegnare solo se può vederlo in memoria mentre lo cambia, e qui non
-/// si può. NOVA OS isola già l'applicazione, e non ha i recinti del kernel di Linux. Senza `--jitless` il programma chiederebbe
-/// memoria insieme modificabile ed eseguibile, che NOVA OS vieta.
+/// si può. Senza `--jitless` il programma chiederebbe memoria insieme modificabile ed eseguibile, che NOVA OS vieta. Il
+/// recinto dei processi che mostrano le pagine resta acceso: qui non va mai aggiunto `--no-sandbox`.
 const VSCODIUM_START: &str = "#!/bin/sh\n\
     export SHELL=/usr/bin/bash\n\
-    exec /applicazione/codium --no-sandbox --no-zygote --disable-gpu \
-    --disable-gpu-shader-disk-cache --ozone-platform=wayland \
-    --js-flags=--jitless --force-disable-user-env \
+    exec /applicazione/codium --disable-gpu --disable-gpu-shader-disk-cache \
+    --ozone-platform=wayland --js-flags=--jitless --force-disable-user-env \
     --user-data-dir=/dati/codium --extensions-dir=/dati/codium-estensioni \"$@\"\n";
 /// I processi con cui WebKit mostra le pagine, che RSCode usa per le anteprime.
 const PAGES: &str = "usr/lib/x86_64-linux-gnu/webkit2gtk-4.1";

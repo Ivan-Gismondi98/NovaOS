@@ -12,5 +12,8 @@ name = "nova-linux-test"
 test = false
 bench = false
 
+[dependencies]
+nova-abi = { path = "../../kernel/nova-abi" }
+
 [lints]
 workspace = true

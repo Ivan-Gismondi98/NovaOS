@@ -45,10 +45,10 @@ type Set = [u64; 16];
 static FIVE_SECONDS: [c_long; 2] = [5, 0];
 
 #[repr(C)]
-struct Information {
+pub(crate) struct Information {
     signal: c_int,
-    error: c_int,
-    code: c_int,
+    pub(crate) error: c_int,
+    pub(crate) code: c_int,
     unused: c_int,
     process: c_int,
     user: c_uint,
@@ -121,9 +121,9 @@ extern "C" fn finish(_signal: c_int, _information: *const Information, _context:
     unsafe { _exit(33) };
 }
 
-type Function = extern "C" fn(c_int, *const Information, *const c_void);
+pub(crate) type Function = extern "C" fn(c_int, *const Information, *const c_void);
 
-fn handle(signal: c_int, function: Function, options: c_int) -> io::Result<()> {
+pub(crate) fn handle(signal: c_int, function: Function, options: c_int) -> io::Result<()> {
     let action = Action {
         function: function as usize,
         mask: [0; 16],

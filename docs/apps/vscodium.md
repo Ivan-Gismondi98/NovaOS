@@ -35,8 +35,11 @@ Le opzioni con cui NOVA OS lo avvia sono in `tools/nova-dev/src/crafts.rs`.
 | Scelta | Motivo |
 |---|---|
 | JavaScript interpretato, senza tradurlo in istruzioni del processore (`--jitless`) | NOVA OS non permette memoria scrivibile ed eseguibile. L'editor è più lento, e WebAssembly non funziona |
-| Protezione interna di Chromium spenta (`--no-sandbox`) | Usa funzioni del kernel di Linux. I suoi processi restano comunque chiusi nell'applicazione, che vede solo ciò che le hai permesso |
 | Disegno con il processore (`--disable-gpu`) | I programmi Linux non usano ancora la scheda grafica |
+
+## Protezione
+
+I processi che mostrano l'editor e le anteprime usano la protezione interna di Chromium. Dopo l'avvio rinunciano a file, rete e finestre, e il kernel di NOVA OS non glieli restituisce: vedere [Processi senza permessi](../compat/programmi-linux.md#processi-senza-permessi). I processi per la grafica, i servizi e le estensioni non entrano in quel recinto. Restano chiusi nell'applicazione, che vede solo ciò che le hai permesso.
 
 ## Limiti attuali
 

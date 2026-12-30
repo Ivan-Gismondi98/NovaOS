@@ -389,7 +389,7 @@ impl Linux {
             return Err(Errno::NotSocket);
         };
         self.files.count(&open, 1);
-        let files = files.iter().map(|file| file.export(0, false));
+        let files = files.iter().map(|file| self.files.export(file));
         let files = files.collect::<Result<Vec<Carried>, _>>()?;
         let has_files = !files.is_empty();
         match link.send(data, files, self.processes.number) {
