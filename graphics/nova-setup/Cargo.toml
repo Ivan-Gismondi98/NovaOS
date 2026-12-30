@@ -9,10 +9,12 @@ publish.workspace = true
 
 [dependencies]
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-encrypted-volume = { path = "../../storage/nova-encrypted-volume" }
 nova-install-plan = { path = "../../boot/nova-install-plan" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-recovery = { path = "../../boot/nova-recovery" }
 nova-ui = { path = "../nova-ui" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-block-client = { path = "../../drivers/nova-block-client" }

@@ -41,7 +41,7 @@ pub const PROTECT: u32 = 13;
 
 /// Apre un volume cifrato di un disco interno, che da allora si usa come gli altri finché il gestore non si chiude o
 /// arriva [`LOCK`]. Se il disco sparisce e torna non serve ripetere la frase. Dati: identificatore, i KiB di memoria che il
-/// calcolo può occupare, su 4 byte, e la frase. Risposta: [`REFUSED`], oppure [`UNLOCKED`] quando il calcolo è finito.
+/// calcolo può occupare, su 4 byte, e la frase, oppure zero e la chiave dei dati. Risposta: [`REFUSED`], oppure [`UNLOCKED`] quando il calcolo è finito.
 pub const UNLOCK: u32 = 20;
 /// Dimentica la chiave di un volume cifrato, che non dev'essere in uso. Dati: identificatore. Risposta: nessuna, oppure
 /// [`REFUSED`].

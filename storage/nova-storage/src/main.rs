@@ -130,6 +130,9 @@ fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
     if kind == owner::UNLOCK {
         encryption::run(owner, Channel(disk), &data[..received.length]);
     }
+    if kind == owner::DERIVE {
+        encryption::derive(owner, Channel(disk), &data[..received.length]);
+    }
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let content = &data[..received.length];
     let keeper = board.and_then(|board| Keeper::new(board, clients, owner));

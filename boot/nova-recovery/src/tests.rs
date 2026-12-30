@@ -7,6 +7,8 @@ use nova_install_plan::{Mode, Plan, Role, Sizes};
 use nova_package::{PublicKey, SecretKey};
 use nova_partition::WINDOWS_DATA;
 
+use nova_encrypted_volume::Cost;
+
 use super::*;
 
 const SECTORS_PER_MIB: u64 = (1 << 20) / SECTOR as u64;
@@ -101,6 +103,10 @@ impl System {
 
 /// Disco con la prima versione installata.
 fn installed() -> Device {
+    installed_with(None)
+}
+
+fn installed_with(encryption: Option<nova_installer::Encryption<'_>>) -> Device {
     let mut device = Device(BTreeMap::new(), usize::MAX);
     let sizes = Sizes {
         boot: 2 * SECTORS_PER_MIB,
@@ -121,7 +127,10 @@ fn installed() -> Device {
         &mut device,
         &plan,
         &source,
-        &["utenti"],
+        nova_installer::Data {
+            folders: &["utenti"],
+            encryption,
+        },
         content,
         || 1,
         |_, _| (),
@@ -505,5 +514,45 @@ fn an_interrupted_copy_is_recognizable() {
         let is_target = matches!(result, Err(Error::Data(nova_ext4_check::Error::Target(_))));
         assert!(is_target, "{result:?}");
         assert!(left < 10_000);
+    }
+}
+
+/// Per chi ripara, dati cifrati e dati rovinati si somigliano: scambiarli cancellerebbe tutto.
+#[test]
+fn encrypted_documents_are_left_alone() {
+    let mut next = 0_u8;
+    let mut device = installed_with(Some(nova_installer::Encryption {
+        phrase: b"una frase abbastanza lunga",
+        recovery: b"recupero",
+        cost: Cost {
+            memory: 64,
+            passes: 1,
+        },
+        random: &mut |data| {
+            for byte in data {
+                next = next.wrapping_mul(5).wrapping_add(1);
+                *byte = next;
+            }
+            Ok(())
+        },
+    }));
+    let mut first = [0; SECTOR];
+    let data = inspect(&mut device).unwrap().parts.data;
+    device.read(data.first, &mut first).unwrap();
+    // Anche se la prima intestazione è rovinata.
+    for start in [first, [0; SECTOR]] {
+        device.write(data.first, &start).unwrap();
+        let before = device.0.clone();
+        let report = inspect(&mut device).unwrap();
+        assert!(report.is_encrypted && !report.has_data);
+        let refused = Err(Error::Encrypted);
+        assert_eq!(check_data(&mut device, &report).map(drop), refused);
+        assert_eq!(repair_data(&mut device, &report, || 1).map(drop), refused);
+        assert_eq!(data_losses(&mut device, &report, || 1).map(drop), refused);
+        assert!(device.0 == before);
+        // Il sistema invece si reinstalla.
+        let system = System::new(SECOND, 5);
+        let mut other = Device(device.0.clone(), usize::MAX);
+        assert_eq!(system.reinstall(&mut other, &report), Ok(SECOND));
     }
 }

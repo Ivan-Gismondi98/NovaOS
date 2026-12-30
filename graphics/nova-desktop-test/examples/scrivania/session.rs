@@ -723,6 +723,39 @@ impl Session {
         Ok(session)
     }
 
+    /// Il computer acceso, con i dati ancora cifrati con questa frase.
+    pub(crate) fn start_at_phrase(
+        name: &'static str,
+        phrase: &str,
+        output: PathBuf,
+    ) -> Outcome<Self> {
+        let mut desk = Desk::new()?;
+        let computer = Computer::new(0);
+        restyle_with(&mut desk, &Preferences::default(), computer.now, false)?;
+        desk.windows.lock();
+        let guard = Guard::start(&mut desk, Purpose::OpenData, Some(("", phrase)))?;
+        let mut session = Self::new(
+            desk,
+            name,
+            Preferences::default(),
+            Applications::default(),
+            computer,
+            output,
+        );
+        session.guard = Some(guard);
+        session.line("attendi Schermata di accesso pronta");
+        session.settle()?;
+        Ok(session)
+    }
+
+    /// La frase era giusta: i dati si aprono.
+    pub(crate) fn end_at_phrase(self) -> Outcome<String> {
+        if self.exit != Some(Exit::Entered) {
+            return Err("i dati sono ancora cifrati".into());
+        }
+        Ok(self.actions)
+    }
+
     /// Chi ha dato la password entra. `password` manca all'ospite, che non può bloccare lo schermo.
     pub(crate) fn enter(
         &mut self,

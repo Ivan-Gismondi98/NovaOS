@@ -21,6 +21,7 @@ pub(crate) const WHOLE: WidgetId = WidgetId::new("tutto-il-disco");
 pub(crate) const BESIDE: WidgetId = WidgetId::new("spazio-libero");
 pub(crate) const LIST: WidgetId = WidgetId::new("elenco");
 pub(crate) const AGREE: WidgetId = WidgetId::new("accetto-la-perdita");
+pub(crate) const ENCRYPT: WidgetId = WidgetId::new("cifra");
 pub(crate) const INSTALL: WidgetId = WidgetId::new("installa");
 pub(crate) const RETRY: WidgetId = WidgetId::new("riprova");
 pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
@@ -78,6 +79,9 @@ impl Setup {
             Screen::Places => (12, "Scelta del disco USB", self.places(theme)),
             Screen::Saving => (13, "Copia dei documenti in corso", self.saving()),
             Screen::Saved => (14, "Esito della copia", self.saved()),
+            Screen::Phrase => (15, "Frase del disco", self.phrase_view()),
+            Screen::Recovery => (16, "Chiave di recupero", self.recovery_view()),
+            Screen::Copy => (17, "Controllo della chiave di recupero", self.copy_view()),
         };
         let root = Node::column(rows)
             .gap(base::SPACE_3)
@@ -107,10 +111,7 @@ impl Setup {
                 .gap(base::SPACE_2),
             ),
         ];
-        rows.extend(self.keyboard.map(|keyboard| {
-            let label = format!("Tastiera: {}", keyboard.label());
-            centered(button(KEYBOARD, &label, ButtonStyle::Plain))
-        }));
+        rows.extend(self.keyboard_button());
         rows.push(buttons(
             None,
             [
@@ -119,6 +120,14 @@ impl Setup {
             ],
         ));
         rows
+    }
+
+    /// Una frase non si vede mentre si scrive: da qui si capisce su quali tasti sono i caratteri.
+    pub(crate) fn keyboard_button(&self) -> Option<Node> {
+        self.keyboard.map(|keyboard| {
+            let label = format!("Tastiera: {}", keyboard.label());
+            centered(button(KEYBOARD, &label, ButtonStyle::Plain))
+        })
     }
 
     fn disks(&self, theme: &ResolvedTheme) -> Vec<Node> {
@@ -232,7 +241,11 @@ impl Setup {
             let label = "Ho capito: ciò che è elencato andrà perso";
             rows.push(Node::switch(AGREE, label, self.has_agreed));
         }
-        let label = if is_destructive {
+        let label = "Cifra documenti e applicazioni (sperimentale)";
+        rows.push(Node::switch(ENCRYPT, label, self.choice.is_wanted));
+        let label = if self.choice.is_wanted {
+            "Continua"
+        } else if is_destructive {
             "Cancella e installa"
         } else {
             "Installa"

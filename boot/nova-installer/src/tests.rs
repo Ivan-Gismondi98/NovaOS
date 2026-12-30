@@ -153,6 +153,15 @@ impl System {
     }
 
     fn install(&self, device: &mut Device, plan: &Plan) -> Result<Version, Error> {
+        self.install_with(device, plan, None)
+    }
+
+    fn install_with(
+        &self,
+        device: &mut Device,
+        plan: &Plan,
+        encryption: Option<Encryption<'_>>,
+    ) -> Result<Version, Error> {
         let source = Source {
             efi: &self.efi,
             head: &self.head,
@@ -172,7 +181,10 @@ impl System {
             device,
             plan,
             &source,
-            &FOLDERS,
+            Data {
+                folders: &FOLDERS,
+                encryption,
+            },
             content,
             || 1_000,
             |done, total| {
@@ -201,7 +213,12 @@ impl System {
         assert_eq!(system.volume, find(plan, Role::System(Slot::A)).id);
 
         let partition = find(plan, Role::Data);
-        let area = &mut Area::new(device, partition);
+        check_folders(&mut Area::new(device, partition));
+    }
+}
+
+fn check_folders(area: impl Disk) {
+    {
         let mut volume = Ext4FileSystem::mount(area, || 2_000).unwrap();
         assert!(!volume.is_read_only());
         for path in FOLDERS {
@@ -368,4 +385,73 @@ fn interruptions_never_mix_installations() {
     system.install(&mut start, &plan).unwrap();
     let plan = start.plan(Mode::WholeDisk);
     interrupt(&system, &start, &plan, |_| ());
+}
+
+const PHRASE: &[u8] = b"una frase abbastanza lunga";
+const RECOVERY: &[u8] = b"0123-4567";
+const COST: Cost = Cost {
+    memory: 64,
+    passes: 1,
+};
+
+fn install_encrypted(device: &mut Device, plan: &Plan) -> Result<Version, Error> {
+    let mut next = 0_u8;
+    let encryption = Encryption {
+        phrase: PHRASE,
+        recovery: RECOVERY,
+        cost: COST,
+        random: &mut |data| {
+            for byte in data {
+                next = next.wrapping_mul(5).wrapping_add(1);
+                *byte = next;
+            }
+            Ok(())
+        },
+    };
+    System::new().install_with(device, plan, Some(encryption))
+}
+
+#[test]
+fn encrypted_data_opens_with_both_secrets() {
+    let mut device = Device::blank();
+    let plan = device.plan(Mode::WholeDisk);
+    assert_eq!(install_encrypted(&mut device, &plan), Ok(VERSION));
+    let data = find(&plan, Role::Data);
+    for secret in [PHRASE, RECOVERY] {
+        let area = &mut Area::new(&mut device, data);
+        let mut area = area;
+        assert!(Ext4FileSystem::mount(&mut *area, || 1).is_err());
+        let header = Header::read(&mut area).unwrap();
+        let key = header.unlock(&mut area, secret, COST.memory).unwrap();
+        check_folders(EncryptedDisk::new(area, &header, &key).unwrap());
+    }
+}
+
+/// Anche con i dati cifrati il disco si avvia solo se l'installazione era completa.
+#[test]
+fn an_interrupted_encryption_does_not_start() {
+    let mut start = Device::blank();
+    let plan = start.plan(Mode::WholeDisk);
+    let mut complete = start.clone();
+    install_encrypted(&mut complete, &plan).unwrap();
+    let mut count = 0;
+    // Ogni prova ricava le chiavi: bastano alcune interruzioni, sparse su tutto il lavoro.
+    for left in (0..).step_by(7) {
+        let mut device = start.clone();
+        device.left = left;
+        let is_done = install_encrypted(&mut device, &plan).is_ok();
+        device.left = usize::MAX;
+        if is_done {
+            break;
+        }
+        count += 1;
+        if device.state(&plan).is_some() {
+            // Manca solo la seconda copia dello stato.
+            let data = find(&plan, Role::Data);
+            let mut area = &mut Area::new(&mut device, data);
+            let header = Header::read(&mut area).unwrap();
+            assert!(header.unlock(&mut area, PHRASE, COST.memory).is_ok());
+        }
+    }
+    assert!(count > 10, "{count}");
 }

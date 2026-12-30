@@ -215,6 +215,8 @@ pub(crate) enum Medium {
     Window,
     /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
     Voice,
+    /// Come [`Self::Window`], con i documenti cifrati. Dopo il riavvio si scrive la frase e si crea un utente.
+    Encrypted,
     /// Una chiavetta, accanto a un'altra che non è un supporto.
     Usb,
 }
@@ -363,7 +365,8 @@ impl Devices {
     pub(crate) fn has_assistant(self) -> bool {
         matches!(
             self,
-            Self::Blank(Medium::Window | Medium::Voice) | Self::Damaged(Medium::Window)
+            Self::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
+                | Self::Damaged(Medium::Window)
         )
     }
 }
@@ -2488,6 +2491,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS installato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "installazione-cifrata",
+        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank(Medium::Encrypted),
+        processor: Processor::Modern,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Dischi esaminati: 2",
+            "Installazione confermata",
+            "NOVA OS installato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
+            "Dati cifrati: in attesa della frase",
+            "Frase non accettata",
+            "Dati cifrati aperti",
+            "Schermata di accesso pronta",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

@@ -8,11 +8,13 @@ use nova_install_plan::{Mode, Plan, Refusal, Step};
 use nova_ui::core::{Action, Layer, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, KeyboardLayout};
+use zeroize::Zeroizing;
 
 use crate::repair::{Documents, Existing, Fix, Trouble};
 use crate::save::{Place, Save, Saved};
+use crate::secrets::{Choice, Secrets};
 use crate::view::{
-    AGREE, BACK, BESIDE, CONTINUE, DISK, INSTALL, KEYBOARD, LIST, REPAIR, RESTART, RETRY,
+    AGREE, BACK, BESIDE, CONTINUE, DISK, ENCRYPT, INSTALL, KEYBOARD, LIST, REPAIR, RESTART, RETRY,
     SHUT_DOWN, WHOLE,
 };
 
@@ -97,8 +99,11 @@ pub trait Computer {
 
     fn take_news(&mut self) -> Option<News>;
 
-    /// Esegue un piano di [`Drive`]. **Solo dopo la conferma dell'utente.**
-    fn install(&mut self, number: usize, plan: &Plan);
+    /// Crea una chiave di recupero. `None` se il computer non fornisce numeri casuali.
+    fn recovery_key(&mut self) -> Option<Zeroizing<String>>;
+
+    /// Esegue un piano di [`Drive`]. **Solo dopo la conferma dell'utente.** Con `secrets` i dati vengono cifrati.
+    fn install(&mut self, number: usize, plan: &Plan, secrets: Option<Secrets>);
 
     /// Legge tutto ciò che descrive i documenti, senza modificare il disco.
     fn check_documents(&mut self, number: usize);
@@ -138,6 +143,12 @@ pub(crate) enum Screen {
     Places,
     Saving,
     Saved,
+    /// Scelta della frase dei dati cifrati.
+    Phrase,
+    /// La chiave di recupero, da copiare.
+    Recovery,
+    /// Riscrittura della chiave.
+    Copy,
 }
 
 pub struct Setup {
@@ -156,6 +167,7 @@ pub struct Setup {
     /// Esito dell'ultima operazione.
     pub(crate) message: Option<&'static str>,
     pub(crate) save: Save,
+    pub(crate) choice: Choice,
     focus: (u32, WidgetId),
     /// Assente finché il servizio grafico non la dice.
     pub(crate) keyboard: Option<KeyboardLayout>,
@@ -177,6 +189,7 @@ impl Setup {
             documents: None,
             message: None,
             save: Save::default(),
+            choice: Choice::default(),
             focus: (1, CONTINUE),
             keyboard: None,
             has_asked_keyboard: false,
@@ -201,7 +214,11 @@ impl Setup {
         self.scroll = 0.0;
         // Una conferma vale solo per il riepilogo in cui è stata data.
         self.has_agreed = false;
-        self.focus = (self.focus.0.wrapping_add(1), focus);
+        self.focus_on(focus);
+    }
+
+    pub(crate) fn focus_on(&mut self, id: WidgetId) {
+        self.focus = (self.focus.0.wrapping_add(1), id);
     }
 
     fn choose(&mut self, index: usize) {
@@ -245,11 +262,20 @@ impl Setup {
         if self.is_destructive() && !self.has_agreed {
             return;
         }
+        if self.choice.is_wanted {
+            self.begin_encryption();
+        } else {
+            self.start(None);
+        }
+    }
+
+    /// L'utente ha confermato tutto.
+    pub(crate) fn start(&mut self, secrets: Option<Secrets>) {
         let Some((drive, plan)) = self.drive().zip(self.plan()) else {
             return;
         };
         let (number, plan) = (drive.number, plan.clone());
-        self.computer.install(number, &plan);
+        self.computer.install(number, &plan, secrets);
         self.show(Screen::Working { share: 0.0 }, CONTINUE);
     }
 
@@ -300,7 +326,7 @@ impl Setup {
                 self.show(Screen::Disks, CONTINUE);
             }
             (Screen::Welcome, REPAIR) => self.begin_repair(),
-            (Screen::Welcome, KEYBOARD) => self.has_asked_keyboard = true,
+            (Screen::Welcome | Screen::Phrase, KEYBOARD) => self.has_asked_keyboard = true,
             (Screen::Disks, CONTINUE) if self.plan().is_some() => {
                 self.show(Screen::Summary, BACK);
             }
@@ -312,6 +338,8 @@ impl Setup {
                     self.choose(index);
                 }
             }
+            (Screen::Summary, ENCRYPT) => self.choice.is_wanted ^= true,
+            (Screen::Phrase | Screen::Recovery | Screen::Copy, id) => self.activate_choice(id),
             (Screen::Summary, AGREE) => self.has_agreed ^= true,
             (Screen::Summary, INSTALL) => self.install(),
             (Screen::Summary, BACK) => self.show(Screen::Disks, CONTINUE),
@@ -331,6 +359,8 @@ impl Application for Setup {
         match action {
             Action::Activate(id) => self.activate(id),
             Action::Scroll(LIST, offset) => self.scroll = offset,
+            Action::Edit(id, command) => self.edit(id, command),
+            Action::Submit(id) => self.submit(id),
             _ => {}
         }
     }

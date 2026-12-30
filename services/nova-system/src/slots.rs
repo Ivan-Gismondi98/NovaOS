@@ -202,6 +202,14 @@ impl Disk {
         Ok(self.disk.share(0, self.disk.description().sectors)?)
     }
 
+    /// Canale verso una partizione, in sola lettura.
+    pub(crate) fn share_to_read(&self, id: Guid) -> Result<Channel, Problem> {
+        let mut partitions = self.table.partitions.iter().flatten();
+        let found = partitions.find(|partition| partition.id == id);
+        let found = found.ok_or(Problem::DiskLost)?;
+        Ok(self.disk.share_read_only(found.first, found.sectors)?)
+    }
+
     fn share(&self, accept: &dyn Fn(&Partition) -> bool) -> Result<Option<Channel>, Problem> {
         let mut partitions = self.table.partitions.iter().flatten();
         let Some(found) = partitions.find(|partition| accept(partition)) else {

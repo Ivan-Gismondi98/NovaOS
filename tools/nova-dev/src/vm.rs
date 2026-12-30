@@ -344,6 +344,9 @@ pub(crate) fn boot(
                 Devices::Blank(Medium::Voice) => {
                     desktop::prepare(&work_dir.0, Script::SpokenSetup)?;
                 }
+                Devices::Blank(Medium::Encrypted) => {
+                    desktop::prepare(&work_dir.0, Script::EncryptedSetup)?;
+                }
                 Devices::Damaged(Medium::Window) => {
                     desktop::prepare(&work_dir.0, Script::Repair)?;
                 }
@@ -485,6 +488,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Suspension(_)) => Some(desktop::check_suspension),
         Devices::Blank(Medium::Window) => Some(desktop::check_setup),
         Devices::Blank(Medium::Voice) => Some(desktop::check_spoken_setup),
+        Devices::Blank(Medium::Encrypted) => Some(desktop::check_encrypted_setup),
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
         Devices::Preferences => Some(preferences::check),
         Devices::Kit => Some(sdk::check),
@@ -519,6 +523,8 @@ pub(crate) fn boot(
         // Il programma supera i 300 MB, e qui si legge e si traduce lentamente.
         Devices::Desktop(Script::ClaudeCode) => 600,
         Devices::Blank(Medium::Voice) => 120,
+        // Ogni frase si prova con un calcolo reso lento apposta, e qui lo è ancora di più.
+        Devices::Blank(Medium::Encrypted) => 240,
         _ => 0,
     };
     // Lo stesso lavoro dura di più nell'emulazione di ARM64.
@@ -689,8 +695,12 @@ pub(crate) fn boot(
         }
         Devices::Portable { .. } => portable::check(&work_dir.0)?,
         Devices::Blank(medium) => {
-            installation::check(&work_dir.0, false)?;
-            if matches!(medium, Medium::Window | Medium::Voice) {
+            if medium == Medium::Encrypted {
+                installation::check_encrypted(&work_dir.0)?;
+            } else {
+                installation::check(&work_dir.0, false)?;
+            }
+            if scenario.devices.has_assistant() {
                 installation::check_untouched(&work_dir.0)?;
             }
             if medium == Medium::Voice {
@@ -1084,7 +1094,10 @@ fn qemu_args(
             // Data verificata dallo scenario.
             args.extend(["-rtc", "base=2030-01-02T03:04:00"].map(OsString::from));
         }
-        if let Devices::Desktop(_) = scenario.devices {
+        if matches!(
+            scenario.devices,
+            Devices::Desktop(_) | Devices::Blank(Medium::Encrypted)
+        ) {
             // La barra mostra l'ora.
             args.extend(["-rtc", desktop::CLOCK].map(OsString::from));
         }
@@ -1471,7 +1484,8 @@ fn device_args(
                 disk::COUNT
             } else if matches!(
                 devices,
-                Devices::Damaged(_) | Devices::Blank(Medium::Window | Medium::Voice)
+                Devices::Damaged(_)
+                    | Devices::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
             ) {
                 3
             } else if devices.has_medium() {
@@ -1649,7 +1663,7 @@ fn device_args(
             Devices::Interaction
             | Devices::Components
             | Devices::Desktop(_)
-            | Devices::Blank(Medium::Window | Medium::Voice)
+            | Devices::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
             | Devices::Damaged(Medium::Window) => &["keyboard", "mouse", "multitouch"],
             _ => &["keyboard", "mouse"],
         };

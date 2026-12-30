@@ -14,6 +14,7 @@ use core::cell::RefCell;
 
 use nova_boot_slots::{COPIES, SECTORS as STATE_SECTORS, Sector, Slot, State, Version};
 pub use nova_disk_format::Area;
+use nova_encrypted_volume::{Cost, EncryptedDisk, Error as VolumeError, Header};
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{Plan, Role};
 use nova_package::PublicKey;
@@ -50,6 +51,24 @@ impl Source<'_> {
     }
 }
 
+/// Come preparare la partizione dei dati.
+pub struct Data<'a> {
+    /// Cartelle da creare, ognuna dopo quella che la contiene.
+    pub folders: &'a [&'a str],
+    /// Assente se i dati restano in chiaro.
+    pub encryption: Option<Encryption<'a>>,
+}
+
+/// Con che cosa si apriranno i dati cifrati.
+pub struct Encryption<'a> {
+    pub phrase: &'a [u8],
+    /// Chiave di recupero, che apre gli stessi dati.
+    pub recovery: &'a [u8],
+    pub cost: Cost,
+    /// Fornisce byte imprevedibili.
+    pub random: &'a mut dyn FnMut(&mut [u8]) -> Result<(), DiskError>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// L'immagine non è quella attesa. Il disco non è cambiato.
@@ -67,6 +86,8 @@ pub enum Error {
     Disk,
     /// La partizione dei dati non si può preparare.
     Data(nova_vfs::Error),
+    /// I dati non si possono cifrare.
+    Encryption(VolumeError),
 }
 
 impl From<DiskError> for Error {
@@ -78,6 +99,15 @@ impl From<DiskError> for Error {
 impl From<nova_vfs::Error> for Error {
     fn from(error: nova_vfs::Error) -> Self {
         Self::Data(error)
+    }
+}
+
+impl From<VolumeError> for Error {
+    fn from(error: VolumeError) -> Self {
+        match error {
+            VolumeError::Device => Self::Disk,
+            error => Self::Encryption(error),
+        }
     }
 }
 
@@ -95,13 +125,12 @@ impl From<nova_system_image::Error<DiskError>> for Error {
 /// Installa il sistema. **Da chiamare solo dopo la conferma del piano da parte dell'utente.**
 ///
 /// `content` fornisce ciò che segue l'intestazione dell'immagine: riempie la memoria ricevuta, oppure
-/// restituisce falso. `progress` riceve i byte installati e quelli totali. `folders` sono le cartelle da
-/// creare tra i dati, ognuna dopo quella che la contiene.
+/// restituisce falso. `progress` riceve i byte installati e quelli totali.
 pub fn install<D: Disk>(
     disk: &mut D,
     plan: &Plan,
     source: &Source<'_>,
-    folders: &[&str],
+    data: Data<'_>,
     content: impl FnMut(&mut [u8]) -> bool,
     now: Now,
     progress: impl FnMut(u64, u64),
@@ -112,7 +141,7 @@ pub fn install<D: Disk>(
             .map(|(_, partition)| partition)
             .ok_or(Error::Size)
     };
-    let [efi, state, boot, system, data] = [
+    let [efi, state, boot, system, documents] = [
         partition(Role::Efi)?,
         partition(Role::State)?,
         partition(Role::Boot(Slot::A))?,
@@ -138,7 +167,7 @@ pub fn install<D: Disk>(
 
     write_checked(&mut Area::new(disk, efi), source.efi)?;
     let version = write_system(disk, [boot, system], source, content, progress)?;
-    prepare_data(&mut Area::new(disk, data), folders, now)?;
+    prepare_data(&mut Area::new(disk, documents), data, now)?;
 
     let mut state_area = &mut Area::new(disk, state);
     let mut state = plan.state(version);
@@ -199,7 +228,27 @@ pub fn write_system<D: Disk>(
     Ok(version)
 }
 
-fn prepare_data<D: Disk>(area: &mut Area<'_, D>, folders: &[&str], now: Now) -> Result<(), Error> {
+fn prepare_data<D: Disk>(
+    mut area: &mut Area<'_, D>,
+    data: Data<'_>,
+    now: Now,
+) -> Result<(), Error> {
+    let Some(encryption) = data.encryption else {
+        return create_folders(area, data.folders, now);
+    };
+    let secrets = [encryption.phrase, encryption.recovery];
+    nova_encrypted_volume::format(&mut area, &secrets, encryption.cost, encryption.random)?;
+    // Si rilegge tutto, e si prova anche la chiave di recupero: domani sarebbe tardi per scoprire che non apre nulla.
+    let header = Header::read(&mut area)?;
+    let mut key = None;
+    for secret in secrets {
+        key = Some(header.unlock(&mut area, secret, encryption.cost.memory)?);
+    }
+    let key = key.ok_or(Error::Content)?;
+    create_folders(EncryptedDisk::new(area, &header, &key)?, data.folders, now)
+}
+
+fn create_folders<D: Disk>(area: D, folders: &[&str], now: Now) -> Result<(), Error> {
     let area = nova_filesystem::format(area, now)?;
     let mut volume = Ext4FileSystem::mount(area, now)?;
     for path in folders {
