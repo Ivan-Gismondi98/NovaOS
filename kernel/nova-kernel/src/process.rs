@@ -93,7 +93,8 @@ fn tell_crossed(_: usize) {
     }
 }
 
-const MAX_OPEN_HANDLES: usize = 256;
+/// Il servizio dei file ne tiene due per ognuno dei suoi 191 client: il canale e la memoria condivisa.
+const MAX_OPEN_HANDLES: usize = 512;
 
 pub(crate) fn init() {
     nova_hal::set_user_handlers(calls::handle, on_return, on_invalid);

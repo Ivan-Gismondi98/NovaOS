@@ -6,11 +6,12 @@
 #![no_std]
 
 use core::arch::asm;
-use core::fmt;
 #[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
+use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
+use core::{fmt, mem};
 
 pub mod device;
 pub mod heap;
@@ -232,5 +233,19 @@ fn on_panic(info: &PanicInfo<'_>) -> ! {
     if let Some(location) = info.location() {
         let _ = log_format(format_args!("[PANIC] {location}: {}", info.message()));
     }
+    let action = LAST_ACTION.swap(ptr::null_mut(), Ordering::AcqRel);
+    if !action.is_null() {
+        // SAFETY: l'indirizzo viene da `before_panic_exit`, che accetta solo funzioni di questo tipo.
+        let action = unsafe { mem::transmute::<*mut (), fn()>(action) };
+        action();
+    }
     exit(PANIC_EXIT_CODE)
+}
+
+static LAST_ACTION: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+
+/// Dopo un panic esegue `action` prima di terminare il programma. Non deve usare lo heap né attendere altri thread: non si
+/// sa in che punto fosse il programma. Un secondo panic non la esegue di nuovo.
+pub fn before_panic_exit(action: fn()) {
+    LAST_ACTION.store(action as *mut (), Ordering::Release);
 }

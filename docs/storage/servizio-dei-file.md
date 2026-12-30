@@ -54,7 +54,7 @@ Il gestore dei volumi lo riavvia, e le applicazioni ritrovano i file aperti senz
 - la richiesta che era in corso riceve un errore;
 - un file creato o sostituito dopo l'ultimo salvataggio è perduto: le richieste che lo riguardano ricevono un errore, e si può solo chiudere.
 
-Le modifiche recenti non ancora permanenti si perdono, come dopo uno spegnimento improvviso. Non vale per i dischi esterni. I motivi sono nella decisione [0332](../decisions/0332-file-che-sopravvivono-al-servizio.md).
+Le modifiche recenti non ancora permanenti si perdono, come dopo uno spegnimento improvviso. Non vale per i dischi esterni, né se è il kernel a fermare il servizio. I motivi sono nella decisione [0332](../decisions/0332-file-che-sopravvivono-al-servizio.md).
 
 Il 29 dicembre 2026 un utente vero aveva perso l'accesso ai file aperti: per eliminarne uno grande la libreria ne elencava in memoria ogni blocco, e lo spazio finiva. Anche quella causa è corretta: vedere [`rsext4-0008`](../../third_party/README.md).
 

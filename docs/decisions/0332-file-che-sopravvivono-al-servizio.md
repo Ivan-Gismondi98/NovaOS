@@ -15,7 +15,8 @@ Ogni volume ha un servizio dei file separato. Se si interrompe il gestore dei vo
 |---|---|---|
 | Chi rimedia | **Il servizio e chi lo avvia** | Le applicazioni non cambiano, comprese quelle per Linux |
 | | Ogni applicazione, attraverso `nova-program` | Va ripetuto in ogni libreria, e chi non lo fa perde i file |
-| Come restano aperti i canali | **Una coda con una copia di ogni canale, conservata dal gestore dei volumi** | Il kernel ha già le code, e il canale resta anche se il servizio finisce di colpo |
+| Come restano aperti i canali | **Il servizio li mette in una coda prima di terminare** | La coda la conserva il gestore dei volumi. Il kernel ha già tutto ciò che serve |
+| | Una copia di ogni canale, sempre pronta | Varrebbe anche per un servizio fermato dal kernel, ma un canale ha un solo possessore per scelta ([0010](0010-handle-e-messaggi.md), [0021](0021-flussi-programmi-e-data.md)) |
 | | Il gestore dei volumi in mezzo a ogni richiesta | Rallenta ogni lettura |
 | Come si ritrova lo stato | **Una memoria condivisa in cui il servizio annota file aperti, posizioni e blocchi** | Si aggiorna senza chiamate al kernel |
 | | Un file sul disco | Lento, e proprio il disco può essere la causa del guasto |
@@ -25,21 +26,24 @@ Ogni volume ha un servizio dei file separato. Se si interrompe il gestore dei vo
 ## Decisione
 
 - Il gestore dei volumi crea per ogni servizio una memoria e una coda, e le conserva.
-- Il servizio mette nella coda il canale di ogni client con la sua memoria condivisa, e annota nella memoria i file aperti.
+- Il servizio annota nella memoria i file aperti di ogni client.
+- Prima di terminare per un errore del disco o per un panic, compresa la memoria esaurita, mette nella coda il canale di ogni client e la sua memoria condivisa.
 - Se il servizio si interrompe, il gestore lo riavvia da solo dopo la breve attesa già prevista, con la stessa memoria e la stessa coda. Il nuovo servizio riprende i client dov'erano. Chi scrive intanto attende.
 - La richiesta che era in corso riceve un errore del dispositivo. Le altre proseguono.
 - Ciò che non era ancora permanente è perduto, come dopo uno spegnimento improvviso. Un file creato o sostituito in quel momento non si può più usare: ogni richiesta riceve un errore, invece di raggiungere un file diverso.
 - Dopo cinque interruzioni ravvicinate il gestore rinuncia, e i canali si chiudono come prima.
 
-Il nuovo servizio controlla ciò che legge dalla memoria: posti, lunghezze e numeri errati si scartano. Nessuna chiamata nuova al kernel e nessuna dipendenza nuova.
+Il nuovo servizio controlla ciò che legge dalla memoria: posti, lunghezze e numeri errati si scartano. Nessuna chiamata nuova al kernel e nessuna dipendenza nuova. Un programma può tenere aperti 512 handle invece di 256, perché il servizio ne usa due per ognuno dei suoi 191 client.
 
 ## Conseguenze
 
+- **Se è il kernel a fermare il servizio i canali si chiudono come prima**: per esempio per un accesso alla memoria non valido o per lo stack esaurito. Nel codice Rust sicuro sono casi rari.
 - Ogni volume in uso occupa circa 200 KiB in più.
 - **I dischi esterni restano come prima**: possono sparire in ogni momento, e chi li usa se lo aspetta.
 - Se il disco scompare i canali si chiudono: ritrovare gli stessi file su un disco ricollegato non è sicuro.
 - Se a interrompersi è il gestore dei volumi, i file si perdono come prima.
-- Il gestore dei volumi possiede una copia dei canali dei client, ma non li legge. Poteva già aprirne altri.
+- Durante l'attesa la coda con i canali è del gestore dei volumi, che non li legge. Poteva già aprirne altri.
+- `nova-rt` permette a un programma di eseguire una funzione dopo un panic, prima di terminare. Per ora lo usa solo questo servizio.
 - `nova-storage` accetta un argomento che lo interrompe dopo un certo numero di richieste. Serve alle prove: lo può dare soltanto chi avvia il servizio, che potrebbe comunque fermarlo.
 
 ## Verifica

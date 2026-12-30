@@ -17,6 +17,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
+use core::mem;
 use core::time::Duration;
 
 use disk::{Direct, Partition};
@@ -249,7 +250,12 @@ fn serve<F: FileSystem>(
         };
         if ready == Err(CallError::TimedOut) || timeout == NOW {
             *is_changed = server.is_changed();
-            server.sync()?;
+            if let Err(error) = server.sync() {
+                // I client passano al prossimo servizio: qui non vanno chiusi.
+                keeper::hand_over();
+                mem::forget(connections);
+                return Err(error);
+            }
             changed = None;
             if let Some(keeper) = &keeper {
                 keeper.save_all(&server, &connections);
@@ -307,6 +313,8 @@ fn serve<F: FileSystem>(
             }
             if server.has_failed() {
                 *is_changed = true;
+                keeper::hand_over();
+                mem::forget(connections);
                 return Err(FileError::Device);
             }
         }
@@ -379,7 +387,7 @@ fn answer<F: FileSystem>(
             connection.memory = memory.and_then(|memory| {
                 let mapped = attach(&memory)?;
                 if let Some(keeper) = keeper {
-                    keeper.set_memory(place, memory.0);
+                    keeper.set_memory(place, Some(memory.0));
                 }
                 Some(mapped)
             });
