@@ -455,9 +455,10 @@ Peso 4, non iniziata.
 
 - QEMU, `arm64-avvio`: avvio e HAL
 - QEMU, `arm64-processori`: memoria, interrupt e più processori
-- da fare: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
+- QEMU, `arm64-isolamento`: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
 - da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
 - da fare: driver
+- da fare: programmi per Linux su ARM64
 - da fare: sistema completo in emulazione
 - da fare: prove su dispositivi fisici
 
