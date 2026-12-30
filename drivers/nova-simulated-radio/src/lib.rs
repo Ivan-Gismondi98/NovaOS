@@ -1,7 +1,7 @@
 //! Radio Wi-Fi simulata, solo per le prove: una scheda di rete con il cavo, dall'altra parte del quale un programma
 //! consegna i messaggi a un router vero. Vedere docs/network/wifi.md.
 //!
-//! Il sistema vero non la contiene. Ai client risponde come una scheda Wi-Fi: sente solo il canale scelto.
+//! Il sistema vero non la contiene. Ai client risponde come una scheda Wi-Fi: sente solo il canale e l'indirizzo scelti.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -15,7 +15,9 @@ use nova_ethernet_driver::AnyCard;
 use nova_ethernet_port::Port;
 use nova_intel_ethernet::{Model, VENDOR};
 use nova_radio::simulated::{Joiner, split};
-use nova_radio::{DESCRIBE, Description, Envelope, OPEN, PROTOCOL, TUNE, reply};
+use nova_radio::{
+    DESCRIBE, Description, Envelope, OPEN, PROTOCOL, SET_ADDRESS, TUNE, is_card, reply,
+};
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
 
@@ -48,7 +50,9 @@ struct Client {
 
 pub struct SimulatedRadio {
     card: AnyCard,
+    /// Assegnato dal costruttore, e quello a cui risponde.
     address: [u8; 6],
+    own: [u8; 6],
     channel: u8,
     client: Option<Client>,
     joiner: Joiner,
@@ -61,6 +65,7 @@ impl Driver for SimulatedRadio {
         let mut card = AnyCard::start(control)?;
         Ok(Self {
             address: card.get().address(),
+            own: card.get().address(),
             card,
             channel: CHANNELS[0],
             client: None,
@@ -91,6 +96,15 @@ impl Driver for SimulatedRadio {
                 self.send()?;
                 self.channel = channel;
                 Reply::new(reply::TUNED)
+            }
+            (SET_ADDRESS, data)
+                if self.is_used_by(request.client)
+                    && let Ok(address) = data.try_into()
+                    && is_card(address) =>
+            {
+                self.send()?;
+                self.own = address;
+                Reply::new(reply::MOVED)
             }
             _ => Reply::new(reply::REFUSED),
         })
@@ -140,6 +154,7 @@ impl SimulatedRadio {
         }
         // La vecchia porta libera la sua memoria prima che ne serva altra.
         self.client = None;
+        self.own = self.address;
         match Port::create() {
             Ok((port, handles)) => {
                 self.client = Some(Client { number, port });
@@ -163,6 +178,9 @@ impl SimulatedRadio {
             let packet = packet.get(..length).unwrap_or_default();
             if let Some((envelope, frame)) = self.joiner.add(packet)
                 && envelope.channel == self.channel
+                // Come ogni scheda, sente solo i messaggi per il proprio indirizzo o per tutti.
+                && let Some(receiver) = frame.get(4..10)
+                && (receiver[0] & 1 != 0 || receiver == self.own)
                 && let Some(client) = &mut self.client
             {
                 let mut data = [0; Envelope::MAX_LENGTH];

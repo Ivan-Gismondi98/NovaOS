@@ -184,6 +184,18 @@ impl Wifi {
             .unwrap_or(Err(Error::Unavailable))
     }
 
+    /// Per il servizio di rete: indirizzo della scheda, da chiedere a ogni nuovo collegamento.
+    pub fn address(&self) -> Result<[u8; 6], Error> {
+        self.send(&Request::GetAddress, None, TIMEOUT)
+            .and_then(|()| {
+                self.receive_with(TIMEOUT, |reply, _| match reply {
+                    Reply::Card(address) => Ok(address),
+                    other => Err(error(other)),
+                })
+            })
+            .unwrap_or(Err(Error::Unavailable))
+    }
+
     fn receive_with<T>(
         &self,
         timeout: Option<Duration>,

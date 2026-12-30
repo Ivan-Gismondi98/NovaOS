@@ -173,6 +173,12 @@ impl Station {
         }
     }
 
+    /// Indirizzo della scheda.
+    #[must_use]
+    pub fn own(&self) -> Address {
+        self.own
+    }
+
     #[must_use]
     pub fn state(&self) -> State {
         self.state

@@ -20,9 +20,25 @@ const NO_CARD: Address = Address([2, 0, 0, 0, 0, 1]);
 /// Scheda pronta.
 struct Used {
     /// Verso il driver, o verso il servizio Wi-Fi: si chiude quando si ferma.
-    channel: Channel,
+    source: Source,
+    /// Ultimo stato visto del collegamento.
+    link: Cable,
     port: Port,
     address: Address,
+}
+
+enum Source {
+    Driver(Channel),
+    Wifi(Wifi),
+}
+
+impl Source {
+    fn channel(&self) -> &Channel {
+        match self {
+            Self::Driver(channel) => channel,
+            Self::Wifi(wifi) => &wifi.0,
+        }
+    }
 }
 
 impl Used {
@@ -34,7 +50,8 @@ impl Used {
         }
         Ok(Self {
             port: open_port(&interface)?,
-            channel: interface.into_channel(),
+            link: Cable::default(),
+            source: Source::Driver(interface.into_channel()),
             address,
         })
     }
@@ -44,9 +61,24 @@ impl Used {
         let address = Address(address);
         Some(Self {
             port: Port::join(handles).filter(|_| address.is_unicast())?,
-            channel: wifi.0,
+            link: Cable::default(),
+            source: Source::Wifi(wifi),
             address,
         })
+    }
+
+    /// Il servizio Wi-Fi si presenta a ogni rete con un altro indirizzo: a ogni nuovo collegamento lo si chiede. `None` se
+    /// non risponde.
+    fn follow(&mut self) -> Option<()> {
+        let link = self.port.link();
+        if let Source::Wifi(wifi) = &self.source
+            && link != self.link
+            && link.is_connected
+        {
+            self.address = Address(wifi.address().ok()?);
+        }
+        self.link = link;
+        self.address.is_unicast().then_some(())
     }
 
     fn is_connected(&self) -> bool {
@@ -182,7 +214,7 @@ impl Card {
     /// Oggetti da attendere: i canali verso i driver e i loro avvisi.
     pub(crate) fn objects(&self) -> impl Iterator<Item = &Handle> {
         let used = self.used.iter().flatten();
-        used.flat_map(|used| [&used.channel.0, used.port.event()])
+        used.flat_map(|used| [&used.source.channel().0, used.port.event()])
     }
 
     /// Lascia le schede il cui driver si è fermato: non invia messaggi di sua iniziativa, ma il canale si chiude. Da
@@ -191,7 +223,8 @@ impl Card {
         for index in 0..self.used.len() {
             let is_current = index == self.current;
             self.try_use(index, |used| {
-                let received = used.channel.receive(&mut [], Some(Duration::ZERO));
+                used.follow()?;
+                let received = used.source.channel().receive(&mut [], Some(Duration::ZERO));
                 if !is_current {
                     let mut packet = [0; MAX_PACKET];
                     for _ in 0..SLOTS {
