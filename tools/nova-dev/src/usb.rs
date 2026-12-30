@@ -36,6 +36,11 @@ pub(crate) fn old_controller() -> String {
     format!("usb-ehci,id={CONTROLLER}")
 }
 
+/// Controller USB 1.1, che riconosce solo i dispositivi lenti.
+pub(crate) fn oldest_controller() -> String {
+    format!("pci-ohci,id={CONTROLLER},num-ports=4")
+}
+
 /// Dispositivo presente all'avvio.
 pub(crate) fn attached((name, kind): (&str, &str)) -> String {
     format!("{kind},id={name},bus={CONTROLLER}.0")

@@ -126,7 +126,8 @@ Peso 4, conclusa.
 - QEMU, `ps2`: tastiera e touchpad interni dei portatili, con il controller PS/2
 - da fare: gesti con più dita sui touchpad dei portatili
 - QEMU, `chiavetta-usb2`: porte USB dei computer senza controller 3.0 (EHCI)
-- da fare: tastiere collegate ai controller USB 1.1 dei computer precedenti al 2009 circa (UHCI e OHCI)
+- QEMU, `usb1`: tastiere, mouse e chiavette collegati ai controller USB 1.1 di tipo OHCI
+- da fare: tastiere collegate ai controller USB 1.1 di tipo UHCI, nei computer Intel precedenti al 2009 circa
 - da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 

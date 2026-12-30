@@ -72,7 +72,9 @@ pub(crate) fn boot(
     let mut protected = None;
     let mut router = None;
     match scenario.devices {
-        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::create(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks | Devices::Usb1Disks => {
+            disk::create(&work_dir.0)?
+        }
         Devices::ExternalDisks => external::create(&work_dir.0)?,
         Devices::Volumes(Interface::Nvme) => {
             volume::create(&work_dir.0, &[])?;
@@ -286,9 +288,9 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Ps2 => Some(input::check_ps2),
         Devices::SuspendedPs2 => Some(suspension::check_ps2),
-        Devices::Usb => Some(usb::check),
+        Devices::Usb | Devices::Usb1 => Some(usb::check),
         Devices::UsbSound => Some(usb::check_sound),
-        Devices::UsbDisks => Some(usb::check_disks),
+        Devices::UsbDisks | Devices::Usb1Disks => Some(usb::check_disks),
         Devices::Usb2Disks => Some(usb::check_disks_directly),
         Devices::Portable { .. } => Some(portable::use_it),
         Devices::Installed(Interface::Usb | Interface::Usb2) => Some(usb::replug_system),
@@ -423,7 +425,9 @@ pub(crate) fn boot(
         .into());
     }
     match scenario.devices {
-        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::check(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks | Devices::Usb1Disks => {
+            disk::check(&work_dir.0)?
+        }
         Devices::ExternalDisks => external::check_changed(&work_dir.0)?,
         Devices::UsbInteraction => {
             external::check(&work_dir.0)?;
@@ -1012,6 +1016,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Usb
             | Devices::UsbDisks
             | Devices::Usb2Disks
+            | Devices::Usb1
+            | Devices::Usb1Disks
             | Devices::ExternalDisks
             | Devices::Volume
             | Devices::Volumes(_)
@@ -1137,8 +1143,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Usb | Devices::UsbDisks | Devices::Usb2Disks => {
-            if devices != Devices::Usb {
+        Devices::Usb
+        | Devices::Usb1
+        | Devices::UsbDisks
+        | Devices::Usb2Disks
+        | Devices::Usb1Disks => {
+            if !matches!(devices, Devices::Usb | Devices::Usb1) {
                 for index in 0..disk::COUNT {
                     let path = option_value(&disk::path(directory, index))?;
                     let source = disk::source(index, &path, true);
@@ -1149,8 +1159,13 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 Devices::Usb => add_usb(&mut add, port(0), 0, &usb::DEVICES),
                 Devices::UsbDisks => add_usb(&mut add, port(0), 0, &usb::DISK_DEVICES),
                 _ => {
-                    add("-device", usb::old_controller());
-                    for device in usb::DISK_DEVICES {
+                    let (controller, devices) = match devices {
+                        Devices::Usb1 => (usb::oldest_controller(), usb::DEVICES),
+                        Devices::Usb1Disks => (usb::oldest_controller(), usb::DISK_DEVICES),
+                        _ => (usb::old_controller(), usb::DISK_DEVICES),
+                    };
+                    add("-device", controller);
+                    for device in devices {
                         add("-device", usb::attached(device));
                     }
                 }

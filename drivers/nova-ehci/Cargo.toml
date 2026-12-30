@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 nova-registers = { path = "../nova-registers" }
 nova-usb = { path = "../nova-usb" }
+nova-usb-engine = { path = "../nova-usb-engine" }
 nova-xhci = { path = "../nova-xhci" }
 
 [lints]
