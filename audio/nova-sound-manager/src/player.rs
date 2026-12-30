@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_audio_client::{Access, Audio, Error as AudioError, Playback, Refusal, WHOLE};
+use nova_audio_client::{Access, Audio, Error as AudioError, Playback, Refusal, Role, WHOLE};
 use nova_program::files;
 use nova_rt::ipc::Handle;
 use nova_service::Manager;
@@ -70,6 +70,8 @@ impl Output {
         };
         let (audio, number) = control.share(access)?;
         control.set_volume(number, volume)?;
+        // Mentre parla il lettore dello schermo questi suoni si abbassano.
+        control.set_role(Role::Yielding)?;
         Ok(Self {
             control,
             audio,

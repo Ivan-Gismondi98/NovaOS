@@ -1,20 +1,24 @@
 //! Reti conservate tra i segreti dell'utente, e scelta di quella a cui tornare da soli.
 //!
 //! Ogni segreto ha per nome quello della rete, in esadecimale perché può non essere testo, e contiene un byte di
-//! caratteristiche seguito dalla password. Le reti aperte non si conservano: chiunque può imitarne una.
+//! caratteristiche, l'indirizzo con cui il computer si presenta a quella rete e la password. Le reti aperte non si conservano: chiunque può imitarne una.
 
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::time::Duration;
 
 use nova_secrets_client::{Error, Refusal, Request, Secrets};
-use nova_wifi::{Choice, Credentials, Network, Passphrase, Security, Ssid};
+use nova_wifi::{Address, Choice, Credentials, Network, Passphrase, Security, Ssid};
 use nova_wifi_protocol::MAX_PASSPHRASE;
 use zeroize::Zeroizing;
+
+use crate::service::new_address;
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 const IS_HIDDEN: u8 = 1;
 const NEEDS_WPA3: u8 = 2;
+/// Manca nelle reti conservate prima che ognuna avesse il proprio indirizzo.
+const HAS_ADDRESS: u8 = 4;
 /// Tra una ricerca automatica e l'altra, e prima di sostituire una scelta dell'utente non riuscita.
 const PAUSE: Duration = Duration::from_secs(30);
 
@@ -56,6 +60,16 @@ fn decode(name: &str) -> Option<Ssid> {
     Ssid::new(&bytes.collect::<Option<Vec<u8>>>()?)
 }
 
+/// Caratteristiche, indirizzo e password di un segreto.
+fn split(value: &[u8]) -> Option<(u8, Option<Address>, &[u8])> {
+    let (&flags, rest) = value.split_first()?;
+    if flags & HAS_ADDRESS == 0 {
+        return Some((flags, None, rest));
+    }
+    let (address, passphrase) = rest.split_first_chunk()?;
+    Some((flags, Some(Address(*address)), passphrase))
+}
+
 impl Memory {
     pub(crate) fn new(secrets: Secrets, now: Duration) -> Self {
         Self {
@@ -82,23 +96,36 @@ impl Memory {
 
     pub(crate) fn load(&self, ssid: &Ssid) -> Option<Choice> {
         let value = self.secrets.get(&encode(ssid), TIMEOUT).ok()?;
-        let (flags, passphrase) = value.split_first()?;
-        let passphrase = Passphrase::new(str::from_utf8(passphrase).ok()?, ssid)?;
-        Some(Choice {
+        let (flags, address, text) = split(&value)?;
+        let text = str::from_utf8(text).ok()?;
+        let passphrase = Passphrase::new(text, ssid)?;
+        let choice = Choice {
             ssid: ssid.clone(),
+            address: address.or_else(new_address)?,
             credentials: Credentials::Passphrase(passphrase),
             is_hidden: flags & IS_HIDDEN != 0,
             needs_wpa3: flags & NEEDS_WPA3 != 0,
-        })
+        };
+        if address.is_none() {
+            self.save(&choice, text);
+        }
+        Some(choice)
+    }
+
+    /// Indirizzo con cui il computer si è già presentato alla rete.
+    pub(crate) fn address(&self, ssid: &Ssid) -> Option<Address> {
+        let value = self.secrets.get(&encode(ssid), TIMEOUT).ok()?;
+        split(&value)?.1
     }
 
     /// Conserva la rete, che ha appena accettato la password. Se non c'è più posto dimentica la più vecchia.
-    pub(crate) fn save(&self, choice: &Choice, fresh: &Fresh) {
-        let mut value = Zeroizing::new(Vec::with_capacity(1 + MAX_PASSPHRASE));
+    pub(crate) fn save(&self, choice: &Choice, passphrase: &str) {
+        let mut value = Zeroizing::new(Vec::with_capacity(7 + MAX_PASSPHRASE));
         let hidden = if choice.is_hidden { IS_HIDDEN } else { 0 };
         let wpa3 = if choice.needs_wpa3 { NEEDS_WPA3 } else { 0 };
-        value.push(hidden | wpa3);
-        value.extend_from_slice(fresh.passphrase.as_bytes());
+        value.push(hidden | wpa3 | HAS_ADDRESS);
+        value.extend_from_slice(&choice.address.0);
+        value.extend_from_slice(passphrase.as_bytes());
         let name = encode(&choice.ssid);
         let put = || {
             let request = Request::Put {

@@ -31,6 +31,14 @@ pub struct Address(pub [u8; 6]);
 impl Address {
     pub const EVERYONE: Self = Self([0xff; 6]);
 
+    /// Indirizzo di una sola scheda, scelto da un computer e non dal costruttore. `random` sono byte casuali.
+    #[must_use]
+    pub fn local(random: [u8; 6]) -> Self {
+        let [first, rest @ ..] = random;
+        let [a, b, c, d, e] = rest;
+        Self([first & 0xfc | 2, a, b, c, d, e])
+    }
+
     /// Vero se indica più destinatari.
     #[must_use]
     pub fn is_group(self) -> bool {

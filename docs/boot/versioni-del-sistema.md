@@ -56,7 +56,21 @@ Con Secure Boot ogni passaggio controlla il successivo. Per ora vale **solo in Q
 2. Limine controlla l'impronta della propria configurazione, che è scritta nel programma firmato.
 3. La configurazione contiene l'impronta del kernel e di ogni modulo. Se una manca o non corrisponde, Limine si ferma.
 
-La catena finisce qui: **il volume del sistema, con servizi e programmi, non viene controllato.** Neanche lo stato è firmato: chi scrive sul disco può scegliere quale delle due versioni firmate parte.
+4. La configurazione contiene anche l'impronta del volume del sistema: vedere [qui sotto](#volume-controllato).
+
+Lo stato non è firmato: chi scrive sul disco può scegliere quale delle due versioni firmate parte.
+
+### Volume controllato
+
+Il servizio dei file controlla ogni blocco del volume del sistema prima di usarlo, su qualunque disco con due versioni: decisione [0331](../decisions/0331-volume-del-sistema-controllato.md).
+
+```text
+configurazione di avvio ── impronta dell'elenco ── elenco alla fine del volume ── blocchi da 64 KiB
+```
+
+- Ciò che non corrisponde non si può leggere, e il registro scrive `Volume del sistema alterato` con il numero del blocco.
+- Una versione in prova con il volume alterato non viene confermata: il computer torna a quella precedente.
+- Senza Secure Boot protegge dai guasti del disco, non da chi può riscrivere anche la configurazione.
 
 ## Ricerca e scaricamento
 
@@ -141,7 +155,7 @@ Alla fine Linux controlla stato, volumi e registro.
 - Uscendo o spegnendo il computer durante uno scaricamento si ricomincia da capo.
 - Mancano la chiave definitiva e la licenza: finora esistono solo versioni di prova.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.
-- Fuori dalle prove `avvio-protetto` e `rustysecurity-protetto` nulla viene controllato all'avvio: chi può scrivere sul disco può sostituire il sistema. Per Secure Boot mancano la chiave definitiva, la firma delle versioni pubblicate e il controllo del volume del sistema.
+- Fuori dalle prove `avvio-protetto` e `rustysecurity-protetto` Secure Boot è spento: chi può scrivere sul disco può sostituire il sistema, impronte comprese. Mancano la chiave definitiva e la firma delle versioni pubblicate.
 - Gli aggiornamenti non sostituiscono il programma di scelta.
 - Un errore che compare dopo la conferma non fa tornare indietro.
 - Sono previsti solo dischi con settori da 512 byte.

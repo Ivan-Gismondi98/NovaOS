@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_partition::{LINUX_DATA, NTFS_DATA, Partition, WINDOWS_DATA};
+use nova_sealed_volume::Seal;
 use nova_supervision::Failures;
 
 use crate::{Id, MAX_VOLUMES, Refusal, State, Volume};
@@ -32,6 +33,8 @@ pub struct Entry<S> {
     pub phase: Phase<S>,
     /// Si può solo leggere.
     pub is_protected: bool,
+    /// Impronte con cui il servizio dei file lo controlla.
+    pub seal: Option<Seal>,
     /// Il disco c'è e la sua tabella contiene ancora la partizione.
     present: bool,
     /// Vedere [`Volume::connection`].
@@ -219,6 +222,7 @@ impl<S> Catalog<S> {
                         partition,
                         phase: initial(&partition, is_duplicate),
                         is_protected: false,
+                        seal: None,
                         present: true,
                         connection,
                         failures: Failures::default(),

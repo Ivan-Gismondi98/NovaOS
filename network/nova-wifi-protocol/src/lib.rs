@@ -10,7 +10,7 @@
 /// Nome del servizio.
 pub const SERVICE: &str = "wifi";
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5746_0002;
+pub const PROTOCOL: u32 = 0x5746_0003;
 /// Spazio per ogni richiesta e ogni risposta.
 pub const MAX_LENGTH: usize = 128;
 /// Byte del nome di una rete, che può non essere testo.
@@ -29,6 +29,7 @@ const SHARE: u32 = 8;
 const CONNECT_SAVED: u32 = 9;
 const GET_SAVED: u32 = 10;
 const FORGET: u32 = 11;
+const GET_ADDRESS: u32 = 12;
 
 const CARD: u32 = 1;
 const SHARED: u32 = 2;
@@ -42,6 +43,8 @@ const SAVED: u32 = 7;
 pub enum Request<'a> {
     /// Solo il servizio di rete: chiede la scheda, con una porta che sostituisce la precedente.
     OpenCard,
+    /// Solo il servizio di rete: indirizzo da usare ora, che cambia da una rete all'altra.
+    GetAddress,
     /// Solo chi avvia il sistema: apre la sessione dell'utente indicato e ne chiede un canale. Con la richiesta arriva
     /// anche il canale dei segreti dell'utente. Da qui il servizio si collega da solo alle reti conservate.
     OpenSession(&'a str),
@@ -122,6 +125,7 @@ impl<'a> Request<'a> {
     pub const fn kind(&self) -> u32 {
         match self {
             Self::OpenCard => OPEN_CARD,
+            Self::GetAddress => GET_ADDRESS,
             Self::OpenSession(_) => OPEN_SESSION,
             Self::Search => SEARCH,
             Self::GetNetwork(_) => GET_NETWORK,
@@ -138,7 +142,12 @@ impl<'a> Request<'a> {
     /// Scrive la richiesta e ne restituisce la lunghezza, o `None` se un testo è troppo lungo.
     pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> Option<usize> {
         match self {
-            Self::OpenCard | Self::Share | Self::Search | Self::Disconnect | Self::State => Some(0),
+            Self::OpenCard
+            | Self::GetAddress
+            | Self::Share
+            | Self::Search
+            | Self::Disconnect
+            | Self::State => Some(0),
             Self::OpenSession(user) => write(buffer, &[user.as_bytes()]),
             Self::GetNetwork(index) | Self::GetSaved(index) => {
                 write(buffer, &[&index.to_le_bytes()])
@@ -165,6 +174,7 @@ impl<'a> Request<'a> {
     pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
         match (kind, data) {
             (OPEN_CARD, []) => Some(Self::OpenCard),
+            (GET_ADDRESS, []) => Some(Self::GetAddress),
             (OPEN_SESSION, user) => Some(Self::OpenSession(str::from_utf8(user).ok()?)),
             (SEARCH, []) => Some(Self::Search),
             (GET_NETWORK, data) => {
@@ -397,6 +407,7 @@ mod tests {
         let longest = "x".repeat(MAX_PASSPHRASE);
         for request in [
             Request::OpenCard,
+            Request::GetAddress,
             Request::OpenSession("ada"),
             Request::Search,
             Request::GetNetwork(7),

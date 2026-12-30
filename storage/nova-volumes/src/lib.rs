@@ -35,7 +35,8 @@ pub const OPEN: u32 = 4;
 pub const CLOSE: u32 = 5;
 
 /// Da ora questo volume si può solo leggere: il driver del disco rifiuta ogni scrittura. Dati:
-/// identificatore. Risposta: nessuna, oppure [`REFUSED`], anche se il volume è già in uso.
+/// identificatore, a cui può seguire `nova_sealed_volume::Seal::encode`: allora il servizio dei file controlla tutto ciò
+/// che legge. Risposta: nessuna, oppure [`REFUSED`], anche se il volume è già in uso.
 pub const PROTECT: u32 = 13;
 
 /// Aggiunge un driver che consegna dischi collegati a computer acceso, con il protocollo `nova_block::removable`.

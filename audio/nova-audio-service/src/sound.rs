@@ -1,10 +1,10 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_audio_core::{Fade, Gain, Master, Mix, Placement, Programs};
+use nova_audio_core::{Fade, Gain, Lowering, Master, Mix, Placement, Programs};
 use nova_audio_protocol::{
-    Access, MAX_ANSWER, MAX_LENGTH, Refusal, Request as Question, Status, Tone, Volume, WHOLE,
-    reply,
+    Access, MAX_ANSWER, MAX_LENGTH, Refusal, Request as Question, Role, Status, Tone, Volume,
+    WHOLE, reply,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
@@ -79,6 +79,7 @@ pub struct Sound {
     /// Volume generale alla fine dell'ultimo periodo.
     gain: Gain,
     master: Master,
+    lowering: Lowering,
     /// Da quando l'uscita è aperta senza nulla da suonare.
     idle_since: Option<Duration>,
     /// Vedere [`Status::interruptions`].
@@ -102,6 +103,7 @@ impl Sound {
             input: None,
             gain: Gain::FULL,
             master: Master::default(),
+            lowering: Lowering::default(),
             idle_since: None,
             interruptions: 0,
             discarded: None,
@@ -157,16 +159,26 @@ impl Sound {
         let mut mix = Mix::default();
         let mut is_silent = true;
         let programs = &self.programs;
+        let now = nova_rt::now();
+        let lowered = self.lowering.next(now);
+        let lowering = &mut self.lowering;
         self.streams.retain_mut(|stream| {
             let Port::Playback(port, last, placement) = &mut stream.port else {
                 return true;
             };
-            let gain = programs.gain(stream.program);
+            let role = programs.role(stream.program);
+            let mut gain = programs.gain(stream.program);
+            if role == Role::Yielding {
+                gain = gain.and(lowered);
+            }
             match port.receive() {
                 Ok(Some(period)) => {
                     let period = placement.apply(&period, programs.position(stream.program));
                     mix.add(&period, Fade::new(*last, gain));
                     is_silent = false;
+                    if role == Role::Voice {
+                        lowering.hear(now);
+                    }
                 }
                 Ok(None) => {}
                 // Chi non rispetta il protocollo perde la porta.
@@ -370,6 +382,7 @@ impl Sound {
                 self.wake_up();
                 Ok(Reply::new(reply::DONE))
             }),
+            Some(Question::SetRole(role)) => self.set_role(client, role),
             None => Err(Refusal::Request),
         };
         Ok(outcome.unwrap_or_else(|refusal| {
@@ -464,6 +477,15 @@ impl Sound {
         self.streams
             .retain(|stream| stream.is_allowed(programs.access(stream.program)));
         self.wake_up();
+        Ok(Reply::new(reply::DONE))
+    }
+
+    /// Un'applicazione può abbassarsi, ma non fingersi la voce per abbassare gli altri.
+    fn set_role(&mut self, client: u32, role: Role) -> Result<Reply<u32>, Refusal> {
+        if role == Role::Voice {
+            self.check_whole(client)?;
+        }
+        self.programs.set_role(client, role);
         Ok(Reply::new(reply::DONE))
     }
 

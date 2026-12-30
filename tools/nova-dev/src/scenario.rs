@@ -1360,6 +1360,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Driver sostituito durante il suono",
             "Suoni uniti",
             "Volumi provati",
+            "Suoni abbassati per la voce",
             "Permessi e limiti dell'audio provati",
             "Servizio audio sostituito",
             "Registrazione provata",
@@ -1387,6 +1388,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Driver sostituito durante il suono",
             "Suoni uniti",
             "Volumi provati",
+            "Suoni abbassati per la voce",
             "Permessi e limiti dell'audio provati",
             "Servizio audio sostituito",
             "Registrazione provata",
@@ -1716,6 +1718,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Volume protetto provato",
+            "Servizio dei file ripreso",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -1736,6 +1739,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Volume protetto provato",
+            "Servizio dei file ripreso",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -2464,7 +2468,6 @@ pub(crate) const ALL: &[Scenario] = &[
             "Accessi non autorizzati rifiutati",
             "Thread provati",
             "Processi provati",
-            "Terminale provato",
             "Libreria standard provata",
             // Uscita di hexyl, un programma di terze parti.
             "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
@@ -2510,6 +2513,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Computer descritto: 2 processori",
             "Memoria provata",
             "File provati",
+            "Terminale provato",
             // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",
@@ -4358,7 +4362,7 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
-            "Lettore dello schermo pronto",
+            // Su un computer veloce arriva prima di «Lettore dello schermo pronto».
             "Voce naturale pronta",
             "Sistema chiuso",
             "Spegnimento del computer",
@@ -4376,7 +4380,7 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
-            "Lettore dello schermo pronto",
+            // Su un computer veloce arriva prima di «Lettore dello schermo pronto».
             "Voce naturale pronta",
             "Sistema chiuso",
             "Spegnimento del computer",

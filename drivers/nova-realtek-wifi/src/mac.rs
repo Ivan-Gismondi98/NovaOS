@@ -141,9 +141,14 @@ pub(crate) enum Role {
 /// Dichiara l'indirizzo della scheda, a cui risponde da sola, e comincia a ricevere.
 pub(crate) fn listen(bus: &mut impl Bus, address: [u8; 6]) {
     bus.write32(FILTER_REGISTER, FILTER);
-    write_address(bus, 0x610, address);
+    set_address(bus, address);
     set_role(bus, Role::None);
     bus.write8(0x550, 1 << 3);
+}
+
+/// Indirizzo a cui la scheda risponde.
+pub(crate) fn set_address(bus: &mut impl Bus, address: [u8; 6]) {
+    write_address(bus, 0x610, address);
 }
 
 /// Punto di accesso con cui la scheda parla.
