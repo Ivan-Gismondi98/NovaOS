@@ -23,7 +23,9 @@ pub(super) use nova_linux_signals::KILL;
 
 pub(super) const PIPE: u64 = 13;
 const ALARM: u64 = 14;
-const CHILD: u64 = 17;
+pub(super) const CHILD: u64 = 17;
+/// Una chiamata che un filtro del programma non permette.
+pub(super) const SYSTEM: u64 = 31;
 const RESUME: u64 = 18;
 const STOP: u64 = 19;
 /// Sospendono il programma. I primi due sono Ctrl+Z e la lettura di chi non è in primo piano.
@@ -62,18 +64,37 @@ const FRAME: usize = INFORMATION + 16;
 
 /// Che cosa si sa di un segnale in attesa.
 #[derive(Clone, Copy, Default)]
-struct Information {
+pub(super) struct Information {
     code: i32,
     process: u64,
     /// Solo per la fine di un processo.
     status: u32,
+    /// Solo per una chiamata non permessa: dato del filtro, istruzione e numero.
+    filtered: Option<(u16, u64, u64)>,
 }
 
 impl Information {
+    pub(super) fn filtered(data: u16, instruction: u64, call: u64) -> Self {
+        const BY_FILTER: i32 = 1;
+        Self {
+            code: BY_FILTER,
+            filtered: Some((data, instruction, call)),
+            ..Self::default()
+        }
+    }
+
     fn to_words(self, signal: u64) -> [u64; 16] {
+        /// x86-64, nel formato di Linux.
+        const MACHINE: u64 = 0xc000_003e;
         let mut words = [0; 16];
         words[0] = signal;
         words[1] = self.code.cast_unsigned().into();
+        if let Some((data, instruction, call)) = self.filtered {
+            words[0] |= u64::from(data) << 32;
+            words[2] = instruction;
+            words[3] = call & 0xffff_ffff | MACHINE << 32;
+            return words;
+        }
         // Tutti i processi hanno lo stesso utente.
         words[2] = self.process | USER << 32;
         words[3] = self.status.into();
@@ -402,11 +423,28 @@ impl Linux {
     /// Un segnale dovuto alla chiamata in corso.
     pub(super) fn raise(&mut self, signal: u64) {
         let information = Information {
-            code: 0,
             process: self.processes.number,
-            status: 0,
+            ..Information::default()
         };
         self.post(signal, Some(Rc::clone(&self.thread.signals)), information);
+    }
+
+    /// Un segnale che il programma non può rimandare: senza una funzione che lo riceva finisce.
+    pub(super) fn force(
+        &mut self,
+        registers: &mut Registers,
+        signal: u64,
+        information: Information,
+    ) {
+        let action = self.signals.actions[signal as usize - 1];
+        let is_blocked = self.thread.signals.blocked.get() & bit(signal) != 0;
+        self.signals.information[signal as usize - 1] = information;
+        if is_blocked
+            || [DEFAULT, IGNORE].contains(&action[0])
+            || self.enter(registers, signal, action).is_err()
+        {
+            self.ending = Some(Status::Signal(signal as u8));
+        }
     }
 
     /// `kill`: zero indica questo processo e quelli che ha avviato, come un numero negativo che indichi il suo
@@ -433,6 +471,10 @@ impl Linux {
         // Ogni altro gruppo ha un solo processo.
         let target = target.unsigned_abs();
         if target != own {
+            // Il primo processo non vede chi lo ha avviato.
+            if self.guard.is_first && target == self.processes.parent {
+                return Err(Errno::Search);
+            }
             return self.processes.send(target, signal).map(|()| 0);
         }
         if signal != 0 {
@@ -443,9 +485,8 @@ impl Linux {
 
     fn send_to_self(&mut self, signal: u64) {
         let information = Information {
-            code: 0,
             process: self.processes.number,
-            status: 0,
+            ..Information::default()
         };
         self.post(signal, None, information);
     }
@@ -467,7 +508,7 @@ impl Linux {
             let information = Information {
                 code: FROM_THREAD,
                 process: self.processes.number,
-                status: 0,
+                ..Information::default()
             };
             self.post(signal, Some(thread), information);
         }
@@ -487,9 +528,8 @@ impl Linux {
             for signal in 1..=SIGNALS as u64 {
                 if signals & bit(signal) != 0 {
                     let information = Information {
-                        code: 0,
                         process,
-                        status: 0,
+                        ..Information::default()
                     };
                     self.post(signal, None, information);
                 }
@@ -506,6 +546,7 @@ impl Linux {
                 code,
                 process,
                 status: status.into(),
+                ..Information::default()
             };
             self.post(CHILD, None, information);
         }
@@ -656,6 +697,7 @@ impl Linux {
             | number::SENDTO
             | number::RECVFROM
             | number::WAIT4
+            | number::WAITID
             | number::FLOCK
             | number::FCNTL => true,
             number::FUTEX => !has_deadline,

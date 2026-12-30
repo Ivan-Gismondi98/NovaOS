@@ -38,8 +38,8 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Attributi dei file | `listxattr`, `getxattr`, `setxattr`, `removexattr` e le varianti con `l` e `f` | L'elenco è sempre vuoto, il resto dà `EOPNOTSUPP`, come su un disco che non li conosce |
 | Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file di una cartella si ottiene una copia: le modifiche condivise danno `ENODEV`. La memoria di `memfd_create`, e quella condivisa senza file, è la stessa in tutti i processi che la ricevono. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio. Vedere [Ora](#ora) |
-| Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
-| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge. `clone3` e `pidfd_open` danno `ENOSYS`: le librerie C usano le chiamate precedenti |
+| Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `unshare`, `chroot`, `capget`, `capset`, `seccomp`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `setrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. Un limite si può abbassare e rileggere, ma valgono quelli che NOVA OS dà all'applicazione. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
+| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `waitid`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge. `clone3` e `pidfd_open` danno `ENOSYS`: le librerie C usano le chiamate precedenti |
 | Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, anche con una modifica, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
 | Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
 
@@ -82,6 +82,19 @@ I processi di una stessa applicazione possono dividersi il lavoro, come fanno RS
 - Nessuno può raggiungere un processo di un'altra applicazione: servono file aperti ricevuti da chi li ha già.
 - Il traduttore da avviare in ogni nuovo processo passa da un processo all'altro. Il kernel ne tiene una copia per applicazione: una per processo finirebbe lo [spazio per i programmi](../kernel/messaggi.md).
 - Programma, librerie e altri file grandi del pacchetto stanno in memoria una volta sola, anche se li usano più processi: vedere la decisione [0327](../decisions/0327-codice-in-comune-tra-i-processi.md).
+
+## Processi senza permessi
+
+Un browser legge le pagine in processi che, dopo l'avvio, rinunciano a tutto. NOVA OS traduce i passi di Linux nel [recinto del kernel](../kernel/processi.md#rinuncia-ai-permessi). Le scelte sono nella decisione [0337](../decisions/0337-recinto-dei-programmi-linux.md).
+
+| Passo su Linux | Effetto in NOVA OS |
+|---|---|
+| `clone` o `unshare` con utenti, processi e rete propri | Numeri propri, niente terminale né segnali verso l'esterno, niente canale verso la rete |
+| `chroot` verso `/proc/self/fdinfo/` | Il processo perde i canali verso cartelle, finestre, audio e terminale. Ogni altra destinazione dà `EPERM` |
+| `capset` | I privilegi si tolgono e non tornano |
+| `seccomp`, o `prctl` con `PR_SET_SECCOMP` | Il filtro si applica a ogni chiamata. Un processo già senza cartelle e senza rete entra anche nel recinto del kernel, e non ne esce più |
+
+Un processo che ha un filtro ma vede ancora le cartelle resta fuori dal recinto: la sua protezione è solo il filtro, che un programma compromesso può scavalcare. Un file inviato a un processo senza cartelle arriva con il suo contenuto, in sola lettura.
 
 ## Copia di un processo
 
