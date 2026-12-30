@@ -135,7 +135,7 @@ pub(crate) fn create(
     let id = || random_id(&mut source).unwrap_or(Guid::new(0));
     let plan = Plan::new(found, Mode::WholeDisk, &sizes, id)
         .map_err(|refusal| format!("piano rifiutato: {refusal:?}"))?;
-    release.install(&mut disk, &plan)?;
+    release.install(&mut disk, &plan, false)?;
     if content == Content::Complete
         && volume::add_browser(work, &std_library::programs(Architecture::X86_64)?)?
     {

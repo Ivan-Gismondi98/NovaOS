@@ -141,7 +141,7 @@ Peso 3, conclusa.
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - QEMU, `installazione-cifrata`: documenti cifrati, aperti con una frase a ogni accensione
-- da fare: cambio della frase e riparazione dei documenti cifrati
+- QEMU, `installazione-cifrata` e `riparazione-cifrata`: cambio della frase e riparazione dei documenti cifrati
 - da fare: revisione esperta della cifratura del disco
 - QEMU, `recupero`: controllo completo di un filesystem ext4 danneggiato e riparazione che non elimina nulla
 - QEMU, `recupero`: elenco dei file che un disco danneggiato farebbe perdere

@@ -15,7 +15,7 @@ use crate::{Error, disk, volume};
 const PHRASE: &[u8] = "una frase di pr\u{f2}va".as_bytes();
 const RECOVERY: &[u8] = b"RECUPERO-DI-PROVA";
 /// Poco, perché QEMU è lento.
-const COST: Cost = Cost {
+pub(crate) const COST: Cost = Cost {
     memory: 1024,
     passes: 1,
 };
@@ -118,6 +118,14 @@ pub(crate) fn is_opened_by(path: &Path, secret: &str) -> Result<bool, Error> {
     }
 }
 
+/// Il contenuto di una partizione cifrata.
+pub(crate) fn decrypt<D: Disk>(mut disk: D, secret: &str) -> Result<EncryptedDisk<D>, Error> {
+    let name = |error| format!("dati cifrati: {error:?}");
+    let header = Header::read(&mut disk).map_err(name)?;
+    let key = header.unlock(&mut disk, secret.as_bytes(), MAX_MEMORY);
+    Ok(EncryptedDisk::new(disk, &header, &key.map_err(name)?).map_err(name)?)
+}
+
 /// Decifra una partizione in un file, che resta con lo stesso nome. Prima controlla che non vi si legga nessuno di questi
 /// testi, e dopo che ci siano tutti.
 pub(crate) fn reveal(path: &Path, secret: &str, texts: &[&str]) -> Result<(), Error> {
@@ -129,11 +137,8 @@ pub(crate) fn reveal(path: &Path, secret: &str, texts: &[&str]) -> Result<(), Er
             *found = *found || data.windows(text.len()).any(|window| window == text);
         }
     };
-    let mut disk = RawFile(File::open(path)?);
-    let name = |error| format!("dati cifrati: {error:?}");
-    let header = Header::read(&mut disk).map_err(name)?;
-    let key = header.unlock(&mut disk, secret.as_bytes(), MAX_MEMORY);
-    let mut encrypted = EncryptedDisk::new(disk, &header, &key.map_err(name)?).map_err(name)?;
+    let disk = RawFile(File::open(path)?);
+    let mut encrypted = decrypt(disk, secret)?;
 
     let source = File::open(path)?;
     let plain_path = path.with_extension("decifrato");

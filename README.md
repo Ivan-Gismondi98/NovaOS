@@ -703,6 +703,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 - Si può installare anche senza vedere lo schermo: Ctrl+Sistema+Invio accende una voce italiana, che legge tutto ciò che verrà cancellato prima della conferma. Bastano i tasti.
 - Se vuoi, cifra documenti e applicazioni: a ogni accensione serve una frase, e una chiave di recupero si conserva su carta. È [sperimentale](docs/storage/volumi-cifrati.md) e all'inizio è spento.
+- La frase si cambia all'accensione. Se l'hai dimenticata basta la chiave di recupero. Anche il supporto di riparazione apre i documenti cifrati, per copiarli o correggerli.
 
 ![Installazione con i documenti cifrati: la chiave di recupero da copiare e la frase chiesta all'accensione](docs/design/prototipo/nova-os-cifratura.jpg)
 
@@ -746,7 +747,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Schermate reali in QEMU, affiancate. A sinistra Secure Boot è attivo, con chiavi di prova. Le operazioni dei giorni precedenti sono di prova.*
 
-- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca. Del disco spiega come capire se è cifrato: non lo riconosce ancora da sola. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
+- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca. Riconosce un disco cifrato. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
 
 - Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sette errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.

@@ -9,6 +9,7 @@ use nova_ui::theme::base;
 use zeroize::Zeroizing;
 
 use crate::setup::{Screen, Setup};
+use crate::unlock::SECRET;
 use crate::view::{BACK, CONTINUE, INSTALL, body, button, buttons, centered};
 
 pub(crate) const PHRASE: WidgetId = WidgetId::new("frase");
@@ -19,6 +20,13 @@ pub(crate) const COPY: WidgetId = WidgetId::new("chiave-copiata");
 const MAX_LENGTH: usize = 124;
 /// Gruppi della chiave su una riga.
 const GROUPS: usize = 4;
+
+/// Modifica un campo, finché non è pieno.
+pub(crate) fn insert(edit: &mut TextEdit, command: EditCommand) {
+    if !matches!(command, EditCommand::Insert(_)) || edit.text().len() < MAX_LENGTH {
+        edit.apply(command);
+    }
+}
 
 /// Con che cosa si apriranno i dati.
 pub struct Secrets {
@@ -124,13 +132,13 @@ impl Setup {
     }
 
     pub(crate) fn edit(&mut self, id: WidgetId, command: EditCommand) {
+        if id == SECRET {
+            return self.edit_secret(command);
+        }
         let Some(edit) = self.choice.field(id) else {
             return;
         };
-        if matches!(command, EditCommand::Insert(_)) && edit.text().len() >= MAX_LENGTH {
-            return;
-        }
-        edit.apply(command);
+        insert(edit, command);
         self.choice.problem = None;
     }
 
@@ -140,6 +148,7 @@ impl Setup {
             PHRASE if self.choice.again.text().is_empty() => self.focus_on(AGAIN),
             PHRASE | AGAIN => self.activate_choice(CONTINUE),
             COPY => self.activate_choice(INSTALL),
+            SECRET => self.activate_unlock(CONTINUE),
             _ => {}
         }
     }

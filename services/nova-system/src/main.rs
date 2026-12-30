@@ -321,6 +321,7 @@ fn run(
         resources.seal,
         key.as_ref(),
     )?;
+    let has_encrypted_data = key.is_some();
     drop(key);
     let is_locked = volumes.is_locked;
     let limit = pages.saturating_sub(SESSION_PAGES);
@@ -345,6 +346,7 @@ fn run(
     let mut system = System {
         pages: pages.saturating_sub(services.pages),
         resources,
+        has_encrypted_data,
         external: External::new(can_grow),
         base,
         services,
@@ -479,6 +481,8 @@ struct System<'a> {
     base: Base,
     /// Pagine per il programma di un utente.
     pages: u64,
+    /// All'accensione è servita la frase.
+    has_encrypted_data: bool,
     /// Segreti consegnati al servizio della VPN, se la sessione lo ha raggiunto.
     vpn_secrets: Option<u32>,
     /// Lo stesso per il servizio Wi-Fi.
@@ -797,6 +801,7 @@ impl System<'_> {
                     None
                 }))
             }
+            Wish::EncryptedData => DoorAnswer::EncryptedData(self.has_encrypted_data),
             Wish::SecureBoot => DoorAnswer::SecureBoot(self.resources.secure_boot),
             Wish::Suspend { is_question } => {
                 let suspension = self.judge_suspension(lock, is_question);

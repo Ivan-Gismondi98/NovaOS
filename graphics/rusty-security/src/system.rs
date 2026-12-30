@@ -115,10 +115,17 @@ impl Computer for System {
                 _ => None,
             }
         });
+        let is_encrypted = self.applications.as_mut().and_then(|applications| {
+            match applications.ask(&Request::GetEncryption, TIMEOUT) {
+                Ok(Reply::Encryption(is_encrypted)) => is_encrypted,
+                _ => None,
+            }
+        });
         Facts {
             firewall,
             versions,
             secure_boot,
+            is_encrypted,
         }
     }
 

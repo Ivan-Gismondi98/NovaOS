@@ -68,6 +68,8 @@ impl Setup {
             Screen::Failed(failure) => (5, "Installazione non riuscita", failed(failure)),
             Screen::Broken => (6, "Scelta del disco da riparare", self.broken(theme)),
             Screen::Health => (7, "Riparazione di NOVA OS", self.health()),
+            Screen::Unlock => (18, "Frase dei documenti", self.unlock_view()),
+            Screen::Unlocking => (19, "Controllo della frase", crate::unlock::unlocking()),
             Screen::Checking => (8, "Controllo dei documenti", crate::repair::checking()),
             Screen::Checked => (9, "Esito del controllo", self.checked(theme)),
             Screen::Confirm(fix) => (10, "Conferma della riparazione", self.confirm(fix)),

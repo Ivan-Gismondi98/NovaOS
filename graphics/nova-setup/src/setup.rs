@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 use crate::repair::{Documents, Existing, Fix, Trouble};
 use crate::save::{Place, Save, Saved};
 use crate::secrets::{Choice, Secrets};
+use crate::unlock::Unlock;
 use crate::view::{
     AGREE, BACK, BESIDE, CONTINUE, DISK, ENCRYPT, INSTALL, KEYBOARD, LIST, REPAIR, RESTART, RETRY,
     SHUT_DOWN, WHOLE,
@@ -78,6 +79,8 @@ pub enum News {
     Checked(Result<Documents, Trouble>),
     /// Esito di [`Computer::fix`], con il disco com'è adesso.
     Fixed(Result<Fix, Trouble>, Box<Drive>),
+    /// Esito di [`Computer::unlock_documents`], con il disco com'è adesso.
+    Unlocked(Result<(), Trouble>, Box<Drive>),
     /// Esito di [`Computer::find_places`].
     Places(Vec<Place>),
     /// Byte copiati da [`Computer::save_documents`] dopo l'ultimo avviso.
@@ -104,6 +107,9 @@ pub trait Computer {
 
     /// Esegue un piano di [`Drive`]. **Solo dopo la conferma dell'utente.** Con `secrets` i dati vengono cifrati.
     fn install(&mut self, number: usize, plan: &Plan, secrets: Option<Secrets>);
+
+    /// Prova ad aprire i documenti cifrati, senza modificare il disco. `secret` è la frase o la chiave di recupero.
+    fn unlock_documents(&mut self, number: usize, secret: Zeroizing<String>);
 
     /// Legge tutto ciò che descrive i documenti, senza modificare il disco.
     fn check_documents(&mut self, number: usize);
@@ -135,6 +141,9 @@ pub(crate) enum Screen {
     /// Scelta del disco da riparare.
     Broken,
     Health,
+    /// Richiesta della frase dei documenti cifrati.
+    Unlock,
+    Unlocking,
     Checking,
     Checked,
     Confirm(Fix),
@@ -168,6 +177,7 @@ pub struct Setup {
     pub(crate) message: Option<&'static str>,
     pub(crate) save: Save,
     pub(crate) choice: Choice,
+    pub(crate) unlock: Unlock,
     focus: (u32, WidgetId),
     /// Assente finché il servizio grafico non la dice.
     pub(crate) keyboard: Option<KeyboardLayout>,
@@ -190,6 +200,7 @@ impl Setup {
             message: None,
             save: Save::default(),
             choice: Choice::default(),
+            unlock: Unlock::default(),
             focus: (1, CONTINUE),
             keyboard: None,
             has_asked_keyboard: false,
@@ -303,6 +314,7 @@ impl Setup {
             News::Failed(failure) => self.show(Screen::Failed(failure), RESTART),
             News::Checked(result) => self.end_check(result),
             News::Fixed(result, drive) => self.end_fix(result, *drive),
+            News::Unlocked(result, drive) => self.end_unlock(result, *drive),
             News::Places(places) => self.end_search(places),
             News::Copied(bytes) => self.save.add(bytes),
             News::Saved(result) => self.end_save(result),
@@ -326,7 +338,9 @@ impl Setup {
                 self.show(Screen::Disks, CONTINUE);
             }
             (Screen::Welcome, REPAIR) => self.begin_repair(),
-            (Screen::Welcome | Screen::Phrase, KEYBOARD) => self.has_asked_keyboard = true,
+            (Screen::Welcome | Screen::Phrase | Screen::Unlock, KEYBOARD) => {
+                self.has_asked_keyboard = true
+            }
             (Screen::Disks, CONTINUE) if self.plan().is_some() => {
                 self.show(Screen::Summary, BACK);
             }
@@ -380,7 +394,11 @@ impl Application for Setup {
     fn pause(&self) -> Option<Duration> {
         let is_waiting = matches!(
             self.screen,
-            Screen::Working { .. } | Screen::Checking | Screen::Fixing(..) | Screen::Saving
+            Screen::Working { .. }
+                | Screen::Checking
+                | Screen::Unlocking
+                | Screen::Fixing(..)
+                | Screen::Saving
         ) || self.drives.is_none()
             || self.screen == Screen::Places && self.save.is_searching();
         let is_over = matches!(self.screen, Screen::Failed(_) | Screen::Installed(_));

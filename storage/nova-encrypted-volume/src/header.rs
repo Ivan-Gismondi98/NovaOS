@@ -12,6 +12,7 @@ use crate::keys::{
     Cost, Derivation, HASH, KEY, SALT, SPLIT, VolumeKey, is_same, lock, split_area, stretch, unlock,
 };
 use crate::metadata::{Fingerprint, Metadata, Segment, Slot, identifier};
+use crate::recovery::read_recovery_key;
 
 const FIRST: [u8; 6] = *b"LUKS\xba\xbe";
 const SECOND: [u8; 6] = *b"SKUL\xba\xbe";
@@ -164,6 +165,23 @@ impl Header {
         max_memory: u32,
     ) -> Result<VolumeKey, Error> {
         self.open_slot(disk, secret, max_memory).map(|(_, key)| key)
+    }
+
+    /// Come [`Self::unlock`], con ciò che ha scritto una persona: una chiave di recupero può essere anche in minuscolo o
+    /// senza trattini.
+    pub fn unlock_typed<D: Disk>(
+        &self,
+        disk: &mut D,
+        secret: &[u8],
+        max_memory: u32,
+    ) -> Result<VolumeKey, Error> {
+        let recovery = str::from_utf8(secret).ok().and_then(read_recovery_key);
+        match (self.unlock(disk, secret, max_memory), recovery) {
+            (Err(Error::WrongSecret), Some(recovery)) if recovery.as_bytes() != secret => {
+                self.unlock(disk, recovery.as_bytes(), max_memory)
+            }
+            (result, _) => result,
+        }
     }
 
     /// Come [`Self::unlock`], con il numero della chiave che si apre.

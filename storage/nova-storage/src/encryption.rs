@@ -89,15 +89,7 @@ fn open(disk: Channel, content: &[u8]) -> Result<(RemoteDisk, Header, VolumeKey)
         }
         key
     } else {
-        let typed = header.unlock(&mut disk, secret, memory);
-        // Una chiave di recupero si può scrivere anche in minuscolo o senza trattini.
-        let recovery = str::from_utf8(secret).ok().and_then(read_recovery_key);
-        match (typed, recovery) {
-            (Err(VolumeError::WrongSecret), Some(recovery)) if recovery.as_bytes() != secret => {
-                header.unlock(&mut disk, recovery.as_bytes(), memory)?
-            }
-            (result, _) => result?,
-        }
+        header.unlock_typed(&mut disk, secret, memory)?
     };
     Ok((disk, header, key))
 }

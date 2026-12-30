@@ -11,13 +11,16 @@
 extern crate alloc;
 
 mod copy;
+mod data;
 
 use alloc::boxed::Box;
 use alloc::vec;
 use core::cell::RefCell;
 
 pub use copy::{Destination, HOMES, Saved, destinations, save_documents};
+pub use data::unlock;
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status, Version};
+use nova_encrypted_volume::VolumeKey;
 pub use nova_ext4_check::{
     CONTENT, Confirmed, Damage, Effect, Error as DataError, Fate, Item, Loss, Losses, NAMELESS,
     Operation, Outcome, Overlay, Path, Problem, REPORT, Report as DataReport, Rescued,
@@ -50,8 +53,10 @@ pub struct Report {
     pub state: Option<State>,
     /// I dati si possono leggere.
     pub has_data: bool,
-    /// I dati sono cifrati: finché non si aprono non si possono né controllare né riparare.
+    /// I dati sono cifrati. Finché [`unlock`] non li apre non si possono né controllare né riparare.
     pub is_encrypted: bool,
+    /// Presente dopo [`unlock`].
+    key: Option<VolumeKey>,
 }
 
 impl Report {
@@ -62,13 +67,10 @@ impl Report {
         self.table.from_backup
     }
 
-    /// Partizione dei dati, se il suo contenuto si legge: su una cifrata una riparazione cancellerebbe tutto.
-    fn data(&self) -> Result<Partition, Error> {
-        if self.is_encrypted {
-            Err(Error::Encrypted)
-        } else {
-            Ok(self.parts.data)
-        }
+    /// I dati sono cifrati, e nessuno li ha ancora aperti.
+    #[must_use]
+    pub fn is_locked(&self) -> bool {
+        self.is_encrypted && self.key.is_none()
     }
 
     /// Versione a cui si può tornare senza reinstallare.
@@ -88,8 +90,12 @@ pub enum Error {
     Changed,
     /// La riparazione non serve o non è possibile in questa situazione. Il disco non è cambiato.
     NotAllowed,
-    /// I documenti sono cifrati, e da qui non si aprono. Il disco non è cambiato.
+    /// I documenti sono cifrati, e nessuno li ha aperti. Il disco non è cambiato.
     Encrypted,
+    /// La frase non apre i documenti.
+    WrongSecret,
+    /// Provare la frase richiede più memoria di quella libera.
+    Memory,
     Disk,
     /// La nuova copia del sistema non si può installare.
     Install(nova_installer::Error),
@@ -167,6 +173,7 @@ pub fn inspect<D: Disk>(disk: &mut D) -> Result<Report, Error> {
         state,
         has_data,
         is_encrypted,
+        key: None,
     })
 }
 
@@ -238,14 +245,16 @@ pub fn verify<D: Disk>(
 
 /// Controlla per intero il filesystem dei dati, senza modificarlo. Con dischi grandi può richiedere alcuni minuti.
 pub fn check_data<D: Disk>(disk: &mut D, report: &Report) -> Result<DataReport, Error> {
-    let mut area = Area::read_only(disk, report.data()?);
-    Ok(nova_ext4_check::examine(&mut &mut area)?)
+    let mut area = Area::read_only(disk, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
+    Ok(nova_ext4_check::examine(&mut data)?)
 }
 
 /// Elenca i file che la riparazione dei dati non può correggere, e quanto se ne legge ancora. Non modifica il disco.
 pub fn data_losses<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Losses, Error> {
-    let mut area = Area::read_only(disk, report.data()?);
-    Ok(nova_ext4_check::losses(&mut &mut area, now)?)
+    let mut area = Area::read_only(disk, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
+    Ok(nova_ext4_check::losses(&mut data, now)?)
 }
 
 /// Copia in una cartella vuota di un altro disco i dati che si leggono ancora, anche se il filesystem non si può
@@ -257,8 +266,9 @@ pub fn rescue_data<D: Disk>(
     now: Now,
     show: &mut dyn FnMut(u64),
 ) -> Result<Rescued, Error> {
-    let mut area = Area::read_only(disk, report.data()?);
-    Ok(nova_ext4_check::rescue(&mut &mut area, target, now, show)?)
+    let mut area = Area::read_only(disk, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
+    Ok(nova_ext4_check::rescue(&mut data, target, now, show)?)
 }
 
 /// Dice che cosa resterebbe di un file dopo l'eliminazione delle parti irrecuperabili. Non modifica il disco.
@@ -268,8 +278,9 @@ pub fn preview_data<D: Disk>(
     loss: &Loss,
     now: Now,
 ) -> Result<Effect, Error> {
-    let mut area = Area::read_only(disk, report.data()?);
-    Ok(nova_ext4_check::preview(&mut &mut area, loss, now)?)
+    let mut area = Area::read_only(disk, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
+    Ok(nova_ext4_check::preview(&mut data, loss, now)?)
 }
 
 /// Elimina le parti irrecuperabili di un solo file o cartella, che l'utente ha visto e accettato di perdere. **Dopo
@@ -281,15 +292,17 @@ pub fn eliminate_data<D: Disk>(
     now: Now,
 ) -> Result<Operation, Error> {
     check(disk, report)?;
-    let mut area = Area::new(disk, report.data()?);
-    Ok(nova_ext4_check::eliminate(&mut &mut area, loss, now)?)
+    let mut area = Area::new(disk, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
+    Ok(nova_ext4_check::eliminate(&mut data, loss, now)?)
 }
 
 /// Corregge il filesystem dei dati, se si può fare senza perdere nulla. Altrimenti non scrive.
 pub fn repair_data<D: Disk>(disk: &mut D, report: &Report, now: Now) -> Result<Outcome, Error> {
     check(disk, report)?;
-    let mut area = Area::new(disk, report.data()?);
-    Ok(nova_ext4_check::repair(&mut &mut area, now)?)
+    let mut area = Area::new(disk, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
+    Ok(nova_ext4_check::repair(&mut data, now)?)
 }
 
 /// Ricostruisce la tabella delle partizioni dalla sua seconda copia.
@@ -364,7 +377,13 @@ pub fn reinstall<D: Disk>(
 
 /// Controlla che il disco sia ancora quello esaminato e che la tabella sia integra. Restituisce lo stato.
 fn check<D: Disk>(disk: &mut D, report: &Report) -> Result<Option<State>, Error> {
-    if inspect(disk)? != *report {
+    let mut now = inspect(disk)?;
+    if report.key.is_some() {
+        // Che la chiave valga ancora si controlla prima di usare i dati.
+        now.key.clone_from(&report.key);
+        now.has_data = report.has_data;
+    }
+    if now != *report {
         return Err(Error::Changed);
     }
     if report.is_table_damaged() {
