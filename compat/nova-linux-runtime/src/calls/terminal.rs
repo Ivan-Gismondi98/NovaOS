@@ -2,12 +2,16 @@
 
 use alloc::rc::Rc;
 use alloc::vec;
+use core::ptr;
 
 use nova_linux_abi::Errno;
 use nova_linux_signals::{FIRST, bit};
+use nova_rt::ipc::Channel;
+use nova_rt::pipe;
 use nova_terminal_client::{Error, Read, Settings, Size, Terminal};
 
 use super::Linux;
+use crate::consoles::Master;
 use crate::files::{Files, INPUT, Open};
 use crate::threads::is_past;
 
@@ -16,6 +20,10 @@ const WRITES_IN_BACKGROUND: u64 = 22;
 
 /// Richieste di `ioctl`.
 mod request {
+    /// Solo per chi ha creato il terminale: numero, blocco dell'altro lato, e apertura di quello.
+    pub(super) const NUMBER: u64 = 0x8004_5430;
+    pub(super) const LOCK: u64 = 0x4004_5431;
+    pub(super) const OTHER_SIDE: u64 = 0x5441;
     pub(super) const GET: u64 = 0x5401;
     pub(super) const SET: u64 = 0x5402;
     pub(super) const SET_AFTER_OUTPUT: u64 = 0x5403;
@@ -23,7 +31,6 @@ mod request {
     pub(super) const WAIT_FOR_OUTPUT: u64 = 0x5409;
     pub(super) const FLOW: u64 = 0x540a;
     pub(super) const DISCARD: u64 = 0x540b;
-    pub(super) const TAKE: u64 = 0x540e;
     pub(super) const GET_FOREGROUND: u64 = 0x540f;
     pub(super) const SET_FOREGROUND: u64 = 0x5410;
     pub(super) const GET_SIZE: u64 = 0x5413;
@@ -91,9 +98,11 @@ impl Linux {
         self.is_ignored(signal) || self.thread.signals.blocked.get() & bit(signal) != 0
     }
 
-    /// Falso se il processo non è in primo piano: ha ricevuto un segnale che lo sospende, poi riproverà.
+    /// Falso se il processo non è in primo piano nel proprio terminale: ha ricevuto un segnale che lo sospende, poi riproverà.
     fn can_change(&mut self, terminal: &Terminal) -> Result<bool, Errno> {
-        if self.refuses(WRITES_IN_BACKGROUND) {
+        let own = self.processes.terminal();
+        let is_own = own.is_some_and(|own| ptr::eq(own, terminal));
+        if !is_own || self.refuses(WRITES_IN_BACKGROUND) {
             return Ok(true);
         }
         let group = self.group(0)?;
@@ -105,6 +114,54 @@ impl Linux {
             .map_err(convert)?;
         self.pause = Some(Files::pause(vec![], None));
         Ok(false)
+    }
+
+    /// Richieste per il lato di chi ha creato il terminale. Le altre riguardano entrambi.
+    pub(super) fn control_console(
+        &mut self,
+        master: &Master,
+        command: u64,
+        value: u64,
+    ) -> Result<u64, Errno> {
+        match command {
+            request::NUMBER => {
+                let target = self.memory.write(value, 4)?;
+                target.copy_from_slice(&(master.number as u32).to_le_bytes());
+                Ok(0)
+            }
+            request::LOCK => {
+                let is_locked = self.memory.read(value, 4)?.iter().any(|byte| *byte != 0);
+                master.is_locked.set(is_locked);
+                Ok(0)
+            }
+            request::OTHER_SIDE => self.files.open_other_side(master.number, value),
+            _ => self.control_terminal(&master.terminal, command, value),
+        }
+    }
+
+    /// Crea un terminale per altri programmi.
+    pub(super) fn open_console(&mut self, options: u64) -> Result<u64, Errno> {
+        let failed = |_| Errno::NoMemory;
+        let [near, far] = Channel::pair().map_err(failed)?;
+        let (typed, keys) = pipe::create().map_err(failed)?;
+        let (shown, output) = pipe::create().map_err(failed)?;
+        self.processes
+            .start_console(&mut self.files, (typed, output), far)?;
+        let terminal = Terminal::connect(near).map_err(convert)?;
+        self.files.add_console(terminal, (keys, shown), options)
+    }
+
+    /// Il terminale diventa quello di questo processo. Vale per una copia di chi lo ha creato: vedere `Processes::start`.
+    pub(super) fn take_terminal(&mut self, open: &Rc<Open>) -> Result<u64, Errno> {
+        if self.original.is_some() {
+            return Err(Errno::Permission);
+        }
+        if let Some((terminal, number)) = self.files.adopt(open)? {
+            self.processes.adopt(terminal, number);
+            self.thread.number = number;
+            self.thread.signals.number.set(number);
+        }
+        Ok(0)
     }
 
     pub(super) fn control_terminal(
@@ -150,7 +207,7 @@ impl Linux {
                 return Ok(0);
             }
             // L'uscita viene mostrata nell'ordine in cui è scritta, e il terminale è sempre quello.
-            request::WAIT_FOR_OUTPUT | request::FLOW | request::TAKE | request::LEAVE => {
+            request::WAIT_FOR_OUTPUT | request::FLOW | request::LEAVE => {
                 return Ok(0);
             }
             request::GET_SIZE => {

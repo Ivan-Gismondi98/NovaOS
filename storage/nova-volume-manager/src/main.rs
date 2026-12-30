@@ -33,7 +33,7 @@ use nova_partition::{Partition, SECTOR, Size, Table};
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
-use nova_rt::process::{Launch, Outcome, Process, Program};
+use nova_rt::process::{Launch, Limits, MANY_THREADS, Outcome, Process, Program};
 use nova_volumes::external::Losses;
 use nova_volumes::{
     ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSE_CARD, CLOSED, Catalog,
@@ -121,6 +121,12 @@ impl Service {
             pages: PAGES,
             stack_pages: STACK_PAGES,
             arguments: *arguments,
+            // Non per i thread, ma per i canali di tutti i suoi client.
+            many_threads: true,
+            limits: Limits {
+                threads: MANY_THREADS,
+                ..Limits::NONE
+            },
             ..Launch::ORDINARY
         };
         let process = program.start_with(&launch, Some(far.0))?;

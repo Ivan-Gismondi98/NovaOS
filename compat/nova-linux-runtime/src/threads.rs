@@ -6,7 +6,7 @@
 use alloc::rc::Rc;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::cell::{Cell, OnceCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
@@ -49,6 +49,8 @@ pub(crate) struct ThreadSignals {
     pub(crate) pending: Cell<u64>,
     /// Quelli che sta attendendo senza una funzione.
     pub(crate) wanted: Cell<u64>,
+    /// File che la chiamata in corso sta attendendo. Servono solo a riconoscerli.
+    pub(crate) watched: RefCell<Vec<*const Open>>,
     /// Interrompe le attese di questo thread.
     alarm: OnceCell<Rc<ipc::Event>>,
 }
@@ -158,6 +160,8 @@ pub(crate) struct Pause {
     pub(crate) alarms: [Option<Rc<ipc::Event>>; 2],
     /// Come [`Self::alarms`], per i processi avviati.
     pub(crate) children: Vec<Handle>,
+    /// Vedere [`ThreadSignals::watched`].
+    pub(crate) files: Vec<*const Open>,
 }
 
 /// Cambia ogni volta che finisce la parte di un nuovo processo.
@@ -170,6 +174,7 @@ impl Pause {
             deadline,
             alarms: [None, None],
             children: Vec::new(),
+            files: Vec::new(),
         }
     }
 
@@ -254,6 +259,8 @@ const FREE: u32 = 0;
 const TAKEN: u32 = 1;
 /// Preso, e qualcuno potrebbe attenderlo.
 const WANTED: u32 = 2;
+/// Controlli prima di riposare.
+const SPINS: u32 = 50;
 
 impl Lock {
     pub(crate) const fn new() -> Self {
@@ -265,6 +272,18 @@ impl Lock {
             .0
             .compare_exchange(FREE, TAKEN, Ordering::Acquire, Ordering::Relaxed);
         if quick.is_err() {
+            // Una chiamata dura quasi sempre meno di un'attesa.
+            for _ in 0..SPINS {
+                if self.0.load(Ordering::Relaxed) == FREE
+                    && self
+                        .0
+                        .compare_exchange(FREE, TAKEN, Ordering::Acquire, Ordering::Relaxed)
+                        .is_ok()
+                {
+                    return;
+                }
+                core::hint::spin_loop();
+            }
             while self.0.swap(WANTED, Ordering::Acquire) != FREE {
                 let _ = thread::wait(&self.0, WANTED, None);
             }
@@ -374,11 +393,19 @@ impl Futexes {
         }
     }
 
-    /// Come [`Self::notify`], per chi può attendere un file: chi attende un indirizzo prosegue.
-    pub(crate) fn notify_files(&self, threads: &[Rc<ThreadSignals>]) {
+    /// Come [`Self::notify`], per chi attende uno di questi file, o tutti: chi attende un indirizzo prosegue.
+    pub(crate) fn notify_files(
+        &self,
+        threads: &[Rc<ThreadSignals>],
+        files: Option<&[*const Open]>,
+    ) {
         for thread in threads {
             let is_here = |waiter: &Waiter| Rc::ptr_eq(&waiter.thread, thread);
-            if !self.0.iter().any(is_here) {
+            let waits = files.is_none_or(|files| {
+                let watched = thread.watched.borrow();
+                watched.iter().any(|file| files.contains(file))
+            });
+            if waits && !self.0.iter().any(is_here) {
                 thread.ring();
             }
         }

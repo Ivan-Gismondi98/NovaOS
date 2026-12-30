@@ -3,6 +3,7 @@
 
 #![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 
+mod console;
 mod drawing;
 mod files;
 mod locks;
@@ -76,11 +77,17 @@ fn main() -> ExitCode {
             check_memory();
             files::check().unwrap();
             processes::check().unwrap();
+            console::check().unwrap();
             shared::check().unwrap();
             news::check().unwrap();
             locks::check().unwrap();
             check_errors();
             println!("Programma Linux provato");
+            ExitCode::SUCCESS
+        }
+        // Solo per provarlo da sé.
+        Some("terminale") => {
+            console::check().unwrap();
             ExitCode::SUCCESS
         }
         Some("comune") => match arguments.get(2) {
@@ -193,8 +200,34 @@ fn check_library() {
     println!("Libreria standard di Linux utilizzabile");
 }
 
+/// Il tempo di processore avanza mentre si lavora.
+fn check_processor_time() {
+    #[repr(C)]
+    struct Time {
+        seconds: i64,
+        nanoseconds: i64,
+    }
+    unsafe extern "C" {
+        fn clock_gettime(clock: c_int, time: *mut Time) -> c_int;
+    }
+    for clock in [2, 3] {
+        let read = || {
+            let mut time = Time {
+                seconds: 0,
+                nanoseconds: 0,
+            };
+            // SAFETY: scrive solo in `time`.
+            assert_eq!(unsafe { clock_gettime(clock, &raw mut time) }, 0);
+            (time.seconds, time.nanoseconds)
+        };
+        let start = read();
+        while read() <= start {}
+    }
+}
+
 fn check_time() {
     let start = Instant::now();
+    check_processor_time();
     thread::sleep(Duration::from_millis(30));
     let passed = start.elapsed();
     assert!((30..5000).contains(&passed.as_millis()), "{passed:?}");

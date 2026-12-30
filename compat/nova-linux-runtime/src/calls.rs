@@ -24,7 +24,9 @@ use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
 use nova_rt::{log_format, placed, thread};
 
-use crate::files::{self, ALL_BYTES, Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
+use crate::files::{
+    self, ALL_BYTES, Files, INPUT, MAX_FILES, NEW_CONSOLE, OUTPUT, Saved, Source, flags,
+};
 use crate::load::{self, Entry, Refusal, STACK};
 use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
@@ -464,7 +466,7 @@ extern "C" fn begin_thread(beginning: usize) -> ! {
     unsafe { run_thread(beginning.state, &beginning.registers) }
 }
 
-fn seconds_and_nanoseconds(time: Duration) -> [u64; 2] {
+pub(crate) fn seconds_and_nanoseconds(time: Duration) -> [u64; 2] {
     [time.as_secs(), u64::from(time.subsec_nanos())]
 }
 
@@ -476,12 +478,18 @@ fn duration([seconds, nanoseconds]: [u64; 2]) -> Result<Duration, Errno> {
 }
 
 /// Ora dell'orologio indicato.
-fn clock(id: u64) -> Result<Duration, Errno> {
+pub(crate) fn clock(id: u64) -> Result<Duration, Errno> {
     match id {
         // Data, anche nella versione meno precisa.
         0 | 5 => nova_rt::date().ok_or(Errno::Invalid),
         // Tempo dall'avvio, nelle varianti di Linux.
         1 | 4 | 6 | 7 => Ok(nova_rt::now()),
+        // Tempo di processore di questo processo. Quello di un solo thread non si conosce: vale lo stesso, che non è
+        // mai di meno e non torna mai indietro.
+        2 | 3 => {
+            let usage = nova_rt::process::own_usage().map_err(|_| Errno::Io)?;
+            Ok(Duration::from_nanos(usage.processor))
+        }
         _ => Err(Errno::Invalid),
     }
 }
@@ -619,10 +627,23 @@ impl Linux {
             }
         }
         // Una chiamata che attende ancora non ha cambiato nulla: avvisare gli altri potrebbe non finire mai.
-        let has_used = self.files.used.take() && pause.is_none();
-        if (self.files.changed.take() || has_used) && self.threads > 1 {
-            self.futexes.notify_files(&self.signals.threads);
+        let mut moved = self.files.moved.take();
+        let used = self.files.used.take();
+        if pause.is_none() {
+            moved.extend(used);
         }
+        let changes = if self.files.changed.take() {
+            None
+        } else {
+            Some(&moved[..])
+        };
+        if self.threads > 1 && changes.is_none_or(|files| !files.is_empty()) {
+            self.futexes.notify_files(&self.signals.threads, changes);
+        }
+        let watched = pause
+            .as_mut()
+            .map(|pause| core::mem::take(&mut pause.files));
+        *self.thread.signals.watched.borrow_mut() = watched.unwrap_or_default();
         self.arm();
         match pause {
             Some(pause) => Next::Wait(self.listen(pause)),
@@ -718,6 +739,9 @@ impl Linux {
             .actions
             .as_flattened_mut()
             .copy_from_slice(actions);
+        if let Err(error) = linux.memory.connect_clock() {
+            panic!("ora non leggibile: {error:?}");
+        }
         let number = linux.processes.number;
         if tell != 0
             && let Ok(target) = linux.memory.write(tell, 4)
@@ -1404,6 +1428,13 @@ impl Linux {
             // Riguarda i blocchi lasciati da un thread interrotto, che qui non esistono.
             number::SET_ROBUST_LIST => Ok(0),
             number::PRCTL => Self::control_process(first),
+            // Un processo ha solo la priorità normale. Linux conta all'indietro da 20.
+            number::GETPRIORITY => Ok(20),
+            number::SCHED_GETSCHEDULER => Ok(0),
+            number::SCHED_GETPARAM => {
+                self.memory.write(second, 4)?.fill(0);
+                Ok(0)
+            }
             number::SCHED_GETAFFINITY => {
                 if second < 8 {
                     return Err(Errno::Invalid);
@@ -1713,6 +1744,9 @@ impl Linux {
     fn open(&mut self, base: u64, address: u64, options: u64) -> Result<u64, Errno> {
         let path = self.path(base, address)?;
         let Some(content) = self.system_file(&path)? else {
+            if path == NEW_CONSOLE {
+                return self.open_console(options);
+            }
             return self.files.open(path, options);
         };
         if options & flags::ACCESS != 0 {
@@ -1746,6 +1780,13 @@ impl Linux {
             return self.files.describe(base);
         }
         let path = self.path(base, address)?;
+        // Una cartella per ogni thread: c'è chi li conta così.
+        if path == b"/proc/self/task" {
+            return Ok(FileRecord {
+                links: self.threads as u32 + 2,
+                ..files::container()
+            });
+        }
         if self.system_file(&path)?.is_some() {
             return Ok(files::record(FileKind::Regular, 0, 3, 0, 0));
         }
@@ -1835,6 +1876,15 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         self.files.read_at(file, position, &mut [])?;
+        if !access.write
+            && access.read
+            && let Some(fixed) = self.files.fixed(file)
+        {
+            let range = self.memory.choose(address, length, options)?;
+            let start = range.start;
+            self.memory.show_fixed(&fixed, position, range, access)?;
+            return Ok(start);
+        }
         let start = self
             .memory
             .map([address, length, WRITE | 1, options | ANONYMOUS, 0, 0])?;
@@ -1859,6 +1909,7 @@ impl Linux {
         const SET_NO_WAIT: u64 = 0x5421;
         const KEEP_ON_EXEC: u64 = 0x5450;
         const CLOSE_ON_EXEC: u64 = 0x5451;
+        const TAKE_TERMINAL: u64 = 0x540e;
         // Linux usa solo 32 bit, e musl estende il segno.
         let command = u64::from(command as u32);
         let open = self.files.get(file)?;
@@ -1893,7 +1944,9 @@ impl Linux {
                 self.files.set_closes_on_exec(file, closes).map(|()| 0)
             }
             _ => match &open.source {
+                Source::Terminal(_) if command == TAKE_TERMINAL => self.take_terminal(&open),
                 Source::Terminal(terminal) => self.control_terminal(terminal, command, value),
+                Source::Console(master) => self.control_console(master, command, value),
                 Source::Sound(sound) => {
                     // Le richieste con un numero lo indicano nei due bit più alti.
                     const HAS_NUMBER: u64 = 1 << 30;

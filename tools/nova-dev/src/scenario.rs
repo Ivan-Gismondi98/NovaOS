@@ -2414,6 +2414,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Accessi non autorizzati rifiutati",
             "Thread provati",
             "Processi provati",
+            "Terminale provato",
             "Libreria standard provata",
             // Uscita di hexyl, un programma di terze parti.
             "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
@@ -3818,6 +3819,11 @@ pub(crate) const ALL: &[Scenario] = &[
         name: "rscode",
         description: "RSCode, il programma ufficiale per Linux: apre una cartella, modifica un file e lo salva; serve prima `cargo nova craft rscode --test`",
         ..opened_craft(crafts::RSCODE)
+    },
+    Scenario {
+        name: "codium",
+        description: "VSCodium, il programma ufficiale per Linux: apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno; serve prima `cargo nova craft codium --test`",
+        ..opened_craft(crafts::VSCODIUM)
     },
     Scenario {
         name: "claude-code",

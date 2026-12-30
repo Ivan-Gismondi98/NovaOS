@@ -21,11 +21,12 @@ use nova_app_manifest::{PROGRAM, Platform};
 
 use crate::application::Application;
 
-/// Thread di un'applicazione e dei programmi che avvia: la metà di quelli della sessione.
+/// Thread di un'applicazione e dei programmi che avvia.
 const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
-/// Con il motore delle pagine, che da solo ne ha 96: il resto è per la finestra. Anche per i grandi programmi per Linux,
-/// che ne dividono altrettanti tra più processi.
+/// Con il motore delle pagine, che da solo ne ha 96: il resto è per la finestra.
 const MANY_THREADS: NonZero<u32> = NonZero::new(112).unwrap();
+/// Per i grandi programmi per Linux, che li dividono tra molti processi: la metà di quelli della sessione.
+const SHARED_THREADS: NonZero<u32> = NonZero::new(384).unwrap();
 /// Memoria in più per il motore: la sua, `nova_engine_client::MEMORY`, e le immagini della pagina che scambia con il
 /// browser. È un limite. Con meno finirebbe prima quella del browser, che si chiuderebbe insieme al motore.
 const ENGINE_MEMORY: u64 = (2560 + 128) << 20;
@@ -140,7 +141,7 @@ pub fn command(
             .many_threads(MANY_THREADS)
             .folder(COMPATIBILITY, COMPATIBILITY, false);
     } else if application.manifest.memory.is_some() {
-        command.many_threads(MANY_THREADS);
+        command.many_threads(SHARED_THREADS);
     } else {
         command.max_threads(MAX_THREADS);
     }
