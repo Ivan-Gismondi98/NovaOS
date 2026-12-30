@@ -40,7 +40,7 @@ pub use settings::{
 };
 #[cfg(target_os = "nova")]
 pub use sound::speakers;
-pub use sound::{Horn, Open, PERIOD, Period, no_speakers};
+pub use sound::{Horn, Open, Period, SOUND_PERIOD, no_speakers};
 pub use view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, FAVORITE, FORWARD, HISTORY,
     LISTED, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR, START_LIST,

@@ -18,8 +18,8 @@ use std::{env, fs, thread};
 
 use comune::{Window, safe};
 use nova_browser::{
-    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE, PERIOD,
-    Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
+    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE, Period,
+    RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SOUND_PERIOD, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
@@ -48,7 +48,7 @@ struct Tape {
 impl Tape {
     /// Istanti usciti, compresa la parte del periodo in corso.
     fn heard(&mut self) -> f64 {
-        const LENGTH: f64 = PERIOD as f64 / 48_000.0;
+        const LENGTH: f64 = SOUND_PERIOD as f64 / 48_000.0;
         while let Some(since) = self.since
             && since.elapsed().as_secs_f64() >= LENGTH
         {
