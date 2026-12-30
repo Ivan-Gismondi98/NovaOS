@@ -12,8 +12,8 @@ use ccm::consts::{U8, U13};
 use cmac::Cmac;
 use hmac::{Hmac, Mac};
 use nova_wifi::{
-    Address, Credentials, Failure, Network, Passphrase, Reception, Refused, Scan, Security, Ssid,
-    State, Station, probe_request,
+    Address, Credentials, Failure, HighRates, Network, Passphrase, Reception, Refused, Scan,
+    Security, Ssid, State, Station, probe_request,
 };
 use p256::elliptic_curve::array::Array;
 use p256::elliptic_curve::ops::{Reduce, ReduceNonZero};
@@ -46,6 +46,17 @@ const RSN_WPA3_DIRECT: &[u8] = &[
     48, 26, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 8, 0xc0, 0, 0, 0, 0, 15,
     172, 6, 244, 1, 0x20,
 ];
+/// Elementi con cui un router offre 802.11n: velocità di un flusso, e priorità.
+const FAST: &[u8] = &[
+    45, 26, 0x0c, 0, 0x17, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    221, 24, 0, 0x50, 0xf2, 2, 1, 1, 0, 0, 3, 0xa4, 0, 0, 0x27, 0xa4, 0, 0, 0x42, 0x43, 0x5e, 0,
+    0x62, 0x32, 0x2f, 0,
+];
+const CARD: HighRates = HighRates {
+    streams: 1,
+    has_short_interval: true,
+    aggregation: 3,
+};
 const LLC: [u8; 6] = [0xaa, 0xaa, 3, 0, 0, 0];
 const PING: &[u8] = b"\x45\x00ping";
 
@@ -72,6 +83,7 @@ struct Router {
     number: u64,
     control: ([u8; 2], [u8; 16]),
     control_number: u64,
+    is_fast: bool,
 }
 
 impl Router {
@@ -89,6 +101,7 @@ impl Router {
             number: 0,
             control: ([4, 0], [0x33; 16]),
             control_number: 0,
+            is_fast: false,
         }
     }
 
@@ -108,7 +121,29 @@ impl Router {
         bytes.extend([100, 0, if self.rsn.is_some() { 0x11 } else { 1 }, 0]);
         bytes.extend(b"\x00\x04Casa\x01\x01\x82\x03\x01\x0b");
         bytes.extend(self.rsn.unwrap_or_default());
+        bytes.extend(self.fast_elements());
         bytes
+    }
+
+    fn fast_elements(&self) -> &'static [u8] {
+        if self.is_fast { FAST } else { &[] }
+    }
+
+    fn accepted(&self) -> Vec<u8> {
+        let mut answer = Self::head(0x0010, OWN, ROUTER);
+        answer.extend([1, 0, 0, 0, 1, 0xc0]);
+        answer.extend(self.fast_elements());
+        answer
+    }
+
+    /// Un messaggio di un gruppo, con priorità 5: numeri di ordine e della cifratura li sceglie la prova.
+    fn grouped(&self, order: u16, number: u64, data: &[u8]) -> Vec<u8> {
+        let key = *self.keys.unwrap()[32..].first_chunk().unwrap();
+        let mut head = Self::head(0x4288, OWN, OTHER);
+        head[22..].copy_from_slice(&(order << 4).to_le_bytes());
+        head.extend([5, 0]);
+        let content = [&LLC[..], &[8, 0], data].concat();
+        seal_with(&key, 0, number, head, &content, 5)
     }
 
     fn network(&self) -> Network {
@@ -332,7 +367,8 @@ fn seal_with(
     let [_, _, n5, n4, n3, n2, n1, n0] = number.to_be_bytes();
     let nonce = [&[flags][..], &head[10..16], &[n5, n4, n3, n2, n1, n0]].concat();
     let nonce: [u8; 13] = nonce.try_into().unwrap();
-    let extra = [&head[..2], &head[4..22], &[0, 0]].concat();
+    let priority = head.get(24..).unwrap_or_default();
+    let extra = [&head[..2], &head[4..22], &[0, 0], priority].concat();
     let mut sealed = content.to_vec();
     let code = Ccm::<Aes128, U8, U13>::new_from_slice(key)
         .unwrap()
@@ -346,14 +382,16 @@ fn seal_with(
 
 fn payload(frame: &[u8], kind: [u8; 2]) -> &[u8] {
     assert_eq!(frame[1] & 0x40, 0, "il messaggio è cifrato");
-    assert_eq!(frame[24..30], LLC);
-    assert_eq!(frame[30..32], kind);
-    &frame[32..]
+    let start = if frame[0] & 0x80 != 0 { 26 } else { 24 };
+    let content = &frame[start..];
+    assert_eq!(content[..6], LLC);
+    assert_eq!(content[6..8], kind);
+    &content[8..]
 }
 
 /// Un collegamento che ha ricevuto le prime risposte e attende le chiavi, o è pronto se è aperto.
 fn joined(router: &Router, credentials: &Credentials) -> Station {
-    let mut station = Station::new(OWN);
+    let mut station = Station::new(OWN, router.is_fast.then_some(CARD));
     station
         .connect(&router.network(), &name(), credentials, [3; 32], at(0))
         .unwrap();
@@ -374,9 +412,7 @@ fn joined(router: &Router, credentials: &Credentials) -> Station {
         );
     }
 
-    let mut answer = Router::head(0x0010, OWN, ROUTER);
-    answer.extend([1, 0, 0, 0, 1, 0xc0]);
-    station.receive(&answer, at(2));
+    station.receive(&router.accepted(), at(2));
     station
 }
 
@@ -430,7 +466,7 @@ fn method(step: u8, status: u8, body: &[u8]) -> Vec<u8> {
 
 /// Come [`joined`], con lo scambio di WPA3. Con `token` il router lo chiede indietro.
 fn joined_wpa3(router: &mut Router, password: &str, token: Option<&[u8]>) -> Station {
-    let mut station = Station::new(OWN);
+    let mut station = Station::new(OWN, router.is_fast.then_some(CARD));
     let secret = credentials(password);
     station
         .connect(&router.network(), &name(), &secret, [3; 32], at(0))
@@ -493,14 +529,16 @@ fn joined_wpa3(router: &mut Router, password: &str, token: Option<&[u8]>) -> Sta
     let mut expected = rsn.to_vec();
     expected[20] = 0x80;
     assert!(request.ends_with(&expected));
-    let mut answer = Router::head(0x0010, OWN, ROUTER);
-    answer.extend([1, 0, 0, 0, 1, 0xc0]);
-    station.receive(&answer, at(2));
+    station.receive(&router.accepted(), at(2));
     station
 }
 
 fn connected(rsn: &'static [u8]) -> (Router, Station) {
-    let mut router = Router::new(Some(rsn));
+    connected_to(Router::new(Some(rsn)))
+}
+
+fn connected_to(mut router: Router) -> (Router, Station) {
+    let rsn = router.rsn.unwrap();
     let mut station = if router.is_wpa3() {
         joined_wpa3(&mut router, "buongiorno", None)
     } else {
@@ -561,7 +599,7 @@ fn open_networks_need_an_explicit_choice() {
     let router = Router::new(None);
     let network = router.network();
     assert_eq!(network.security, Security::Open);
-    let mut station = Station::new(OWN);
+    let mut station = Station::new(OWN, None);
     let secret = credentials("buongiorno");
     assert_eq!(
         station.connect(&network, &name(), &secret, [3; 32], at(0)),
@@ -601,7 +639,7 @@ fn a_wrong_passphrase_is_reported() {
 #[test]
 fn requests_are_repeated_then_abandoned() {
     let router = Router::new(Some(RSN_SHA1));
-    let mut station = Station::new(OWN);
+    let mut station = Station::new(OWN, None);
     let secret = credentials("buongiorno");
     station
         .connect(&router.network(), &name(), &secret, [3; 32], at(0))
@@ -904,7 +942,7 @@ fn a_restarted_router_is_noticed() {
 #[test]
 fn a_router_can_ask_to_wait() {
     let router = Router::new(Some(RSN_SHA1));
-    let mut station = Station::new(OWN);
+    let mut station = Station::new(OWN, None);
     let secret = credentials("buongiorno");
     station
         .connect(&router.network(), &name(), &secret, [3; 32], at(0))
@@ -920,4 +958,233 @@ fn a_router_can_ask_to_wait() {
     assert!(station.transmit().is_none());
     station.tick(at(1_030));
     assert_eq!(station.transmit().unwrap()[..2], [0, 0]);
+}
+
+/// Collegato a una rete con 802.11n.
+fn connected_fast(rsn: &'static [u8]) -> (Router, Station) {
+    let mut router = Router::new(Some(rsn));
+    router.is_fast = true;
+    connected_to(router)
+}
+
+/// La rete propone i gruppi per una priorità, a partire dal messaggio `first`.
+fn proposal(token: u8, priority: u8, first: u16) -> Vec<u8> {
+    let wanted = (64 << 6 | u16::from(priority) << 2 | 3).to_le_bytes();
+    let first = (first << 4).to_le_bytes();
+    [&[3, 0, token][..], &wanted, &[0, 0], &first].concat()
+}
+
+fn control(subtype: u16, body: &[u8]) -> Vec<u8> {
+    let mut bytes = Router::head(subtype << 4, OWN, ROUTER);
+    bytes.extend(body);
+    bytes
+}
+
+fn grouped_link() -> (Router, Station) {
+    let (router, mut station) = connected_fast(RSN_SHA1);
+    station.receive(&control(13, &proposal(7, 5, 100)), at(5));
+    let answer = station.transmit().unwrap();
+    // Accettata, conferma immediata, 64 messaggi, un pacchetto ciascuno.
+    assert_eq!(answer[24..], [3, 1, 7, 0, 0, 0x16, 0x10, 0, 0]);
+    (router, station)
+}
+
+/// Contenuto di tutti i pacchetti pronti dopo un messaggio.
+fn arrivals(station: &mut Station, frame: &[u8], time: u64) -> Vec<u8> {
+    let first = station.receive(frame, at(time));
+    let rest = std::iter::from_fn(|| station.packet());
+    first
+        .into_iter()
+        .chain(rest)
+        .map(|packet| packet[14])
+        .collect()
+}
+
+#[test]
+fn high_rates_are_used_only_when_both_sides_have_them() {
+    let has_request = |station: &mut Station| {
+        let request = station.transmit().unwrap();
+        request.windows(3).any(|part| part == [45, 26, 0x2c])
+    };
+    for (is_fast, card, expected) in [
+        (true, Some(CARD), true),
+        (false, Some(CARD), false),
+        (true, None, false),
+    ] {
+        let mut router = Router::new(None);
+        router.is_fast = is_fast;
+        let mut station = Station::new(OWN, card);
+        station
+            .connect(
+                &router.network(),
+                &name(),
+                &Credentials::None,
+                [3; 32],
+                at(0),
+            )
+            .unwrap();
+        station.transmit().unwrap();
+        station.receive(&control(11, &[0, 0, 2, 0, 0, 0]), at(1));
+        assert_eq!(has_request(&mut station), expected);
+        station.receive(&router.accepted(), at(2));
+        station.send(&packet(OTHER, OWN, PING)).unwrap();
+        let sent = station.transmit().unwrap();
+        let start = if expected { 0x88 } else { 0x08 };
+        assert_eq!(sent[..2], [start, 0x01]);
+        assert_eq!(payload(&sent, [8, 0]), PING);
+        // Chi non le usa rifiuta i gruppi.
+        station.receive(&control(13, &proposal(7, 0, 0)), at(3));
+        let status = if expected { 0 } else { 37 };
+        assert_eq!(station.transmit().unwrap()[24..29], [3, 1, 7, status, 0]);
+    }
+}
+
+#[test]
+fn packets_with_a_priority_are_encrypted_as_expected() {
+    for rsn in [RSN_SHA1, RSN_WPA3] {
+        let (router, mut station) = connected_fast(rsn);
+        station.send(&packet(OTHER, OWN, PING)).unwrap();
+        let sent = station.transmit().unwrap();
+        assert_eq!(sent[..2], [0x88, 0x41]);
+        assert_eq!(sent[24..26], [0, 0]);
+        let key = router.keys.unwrap()[32..].first_chunk().copied().unwrap();
+        let content = [&LLC[..], &[8, 0], PING].concat();
+        let expected = seal_with(&key, 0, 1, sent[..26].to_vec(), &content, 0);
+        assert_eq!(sent, expected);
+    }
+}
+
+#[test]
+fn grouped_messages_are_put_back_in_order() {
+    let (router, mut station) = grouped_link();
+    let frame = |order: u16| router.grouped(order, u64::from(order), &[order as u8]);
+    assert_eq!(arrivals(&mut station, &frame(100), 10), [100]);
+    assert!(arrivals(&mut station, &frame(102), 10).is_empty());
+    assert!(arrivals(&mut station, &frame(103), 10).is_empty());
+    assert_eq!(arrivals(&mut station, &frame(101), 11), [101, 102, 103]);
+
+    // Quello che manca non si aspetta per sempre, e se arriva dopo non vale più.
+    assert!(arrivals(&mut station, &frame(105), 20).is_empty());
+    station.tick(at(119));
+    assert!(station.packet().is_none());
+    station.tick(at(120));
+    assert_eq!(station.packet().unwrap()[14], 105);
+    assert!(arrivals(&mut station, &frame(104), 121).is_empty());
+    assert_eq!(arrivals(&mut station, &frame(106), 122), [106]);
+
+    // La fine dell'accordo consegna quelli in attesa. Poi conta solo il numero della cifratura.
+    assert!(arrivals(&mut station, &frame(108), 130).is_empty());
+    let end = control(13, &[3, 2, 0, 0x58, 1, 0]);
+    assert_eq!(arrivals(&mut station, &end, 131), [108]);
+    assert_eq!(arrivals(&mut station, &frame(110), 132), [110]);
+    assert!(arrivals(&mut station, &frame(109), 133).is_empty());
+}
+
+#[test]
+fn grouped_messages_are_accepted_once() {
+    let (router, mut station) = grouped_link();
+    let frame = |order: u16| router.grouped(order, u64::from(order), &[order as u8]);
+    // L'ordine non è autenticato: chi attacca può ripetere un messaggio con un altro numero.
+    let with_order = |frame: &[u8], order: u16| {
+        let mut changed = frame.to_vec();
+        changed[22..24].copy_from_slice(&(order << 4).to_le_bytes());
+        changed
+    };
+    assert_eq!(arrivals(&mut station, &frame(100), 10), [100]);
+    for order in [100, 101, 102, 99, 2000] {
+        let again = with_order(&frame(100), order);
+        assert!(arrivals(&mut station, &again, 11).is_empty());
+    }
+    // Lo stesso, mentre quello vero è ancora in attesa.
+    assert!(arrivals(&mut station, &frame(102), 12).is_empty());
+    let again = with_order(&frame(102), 103);
+    assert!(arrivals(&mut station, &again, 12).is_empty());
+    assert_eq!(arrivals(&mut station, &frame(101), 13), [101, 102]);
+
+    // Un messaggio alterato non occupa il posto di quello vero.
+    let mut altered = frame(105);
+    *altered.last_mut().unwrap() ^= 1;
+    assert!(arrivals(&mut station, &altered, 14).is_empty());
+    assert!(arrivals(&mut station, &plain([8, 0], PING), 14).is_empty());
+    assert_eq!(arrivals(&mut station, &frame(104), 14), [104]);
+    assert_eq!(arrivals(&mut station, &frame(105), 14), [105]);
+}
+
+/// Gli attacchi FragAttacks del 2021.
+#[test]
+fn parts_and_joined_packets_are_refused() {
+    let (router, mut station) = grouped_link();
+    let good = router.grouped(100, 100, &[100]);
+    let changed = |at: usize, bits: u8| {
+        let mut bytes = good.clone();
+        bytes[at] ^= bits;
+        bytes
+    };
+    // Più pacchetti in un messaggio, che nella cifratura non si distingue; prima parte; seconda parte.
+    for bad in [changed(24, 0x80), changed(1, 0x04), changed(22, 1)] {
+        assert!(arrivals(&mut station, &bad, 10).is_empty());
+    }
+    // Più pacchetti, in chiaro.
+    let mut open = Router::head(0x0288, OWN, OTHER);
+    open.extend([0x85, 0]);
+    open.extend([&OWN.0[..], &OTHER.0, &[0, 12], &LLC, &[8, 0], PING].concat());
+    assert!(arrivals(&mut station, &open, 10).is_empty());
+    // Le due metà di un messaggio, ciascuna cifrata in modo corretto, non diventano un pacchetto.
+    let key: [u8; 16] = *router.keys.unwrap()[32..].first_chunk().unwrap();
+    let content = [&LLC[..], &[8, 0], PING].concat();
+    for (index, half) in content.chunks(8).enumerate() {
+        let mut head = Router::head(if index == 0 { 0x4688 } else { 0x4288 }, OWN, OTHER);
+        head[22] = index as u8;
+        head.extend([5, 0]);
+        let extra = [&head[..2], &head[4..22], &[index as u8, 0], &[5, 0]].concat();
+        let number = 101 + index as u8;
+        let nonce = [&[5][..], &ROUTER.0, &[0, 0, 0, 0, 0, number]].concat();
+        let nonce: [u8; 13] = nonce.try_into().unwrap();
+        let mut sealed = half.to_vec();
+        let code = Ccm::<Aes128, U8, U13>::new_from_slice(&key)
+            .unwrap()
+            .encrypt_inout_detached(&nonce.into(), &extra, sealed.as_mut_slice().into())
+            .unwrap();
+        head.extend([number, 0, 0, 0x20, 0, 0, 0, 0]);
+        head.extend(sealed);
+        head.extend(code);
+        assert!(arrivals(&mut station, &head, 11).is_empty());
+    }
+    assert_eq!(arrivals(&mut station, &good, 12), [100]);
+}
+
+#[test]
+fn false_agreements_do_not_stop_the_link() {
+    let (router, mut station) = grouped_link();
+    let frame = |order: u16| router.grouped(order, u64::from(order), &[order as u8]);
+    assert_eq!(arrivals(&mut station, &frame(100), 10), [100]);
+    // Ripetuta: l'accordo resta dov'è.
+    station.receive(&control(13, &proposal(7, 5, 100)), at(10));
+    assert_eq!(station.transmit().unwrap()[24..29], [3, 1, 7, 0, 0]);
+    assert_eq!(arrivals(&mut station, &frame(101), 10), [101]);
+    // Con WPA2 la domanda può essere di un estraneo: un inizio falso non ferma i messaggi veri.
+    station.receive(&control(13, &proposal(9, 5, 1000)), at(11));
+    for order in 102..110 {
+        assert_eq!(arrivals(&mut station, &frame(order), 11), [order as u8]);
+    }
+    while station.transmit().is_some() {}
+    // Priorità che non esiste, conferma ritardata, domande troncate.
+    let mut late = proposal(1, 5, 0);
+    late[3] ^= 2;
+    for (wrong, status) in [(proposal(1, 9, 0), 37), (late, 37)] {
+        station.receive(&control(13, &wrong), at(12));
+        assert_eq!(station.transmit().unwrap()[24..29], [3, 1, 1, status, 0]);
+    }
+    for length in 1..9 {
+        station.receive(&control(13, &proposal(1, 5, 0)[..length]), at(12));
+    }
+    station.receive(&control(13, &[3, 2, 0, 0xf8]), at(12));
+    assert!(station.transmit().is_none());
+
+    // Con WPA3 la domanda deve essere autentica.
+    let (mut router, mut station) = connected_fast(RSN_WPA3);
+    station.receive(&control(13, &proposal(7, 5, 0)), at(10));
+    assert!(station.transmit().is_none());
+    station.receive(&router.encrypted_control(QUERY, &proposal(7, 5, 0)), at(10));
+    assert_eq!(station.transmit().unwrap()[..2], [0xd0, 0x40]);
 }

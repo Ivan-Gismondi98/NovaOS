@@ -61,11 +61,17 @@ Il 29 dicembre 2026 un utente vero aveva perso l'accesso ai file aperti: per eli
 
 Il 30 dicembre 2026 lo spazio è finito di nuovo, dopo l'installazione di un'applicazione con quasi 4000 file: da quel momento non se ne poteva installare un'altra. In memoria restava una copia di ogni parte della struttura del disco modificata, circa 2 MB ogni 4000 file, e non si liberava mai: le installazioni si sommavano. Ora il servizio salva appena ne attendono più di 64, e la libreria ne conserva al massimo 256 dopo il salvataggio ([`rsext4-0009`](../../third_party/README.md)). Dopo otto installazioni da 4000 file la memoria in più era 15,7 MB, oltre il limite; ora resta tra 1,2 e 1,3 MB.
 
+Su un computer veloce bastava anche una sola installazione: migliaia di file arrivano prima del salvataggio successivo, e tutte le modifiche attendevano insieme. Con 8000 file servivano 8 MB, ora 1,9.
+
+### Dischi grandi
+
+La memoria per aprire un disco dipende dalla lunghezza del suo registro delle modifiche, che Linux crea fino a 1 GiB. Fino al 30 dicembre 2026 un disco ext4 da 128 GiB o più, preparato da Linux, fermava il servizio: servivano oltre 14 MB. Ora per 1 TiB ne bastano 4,5, o 6,6 dopo un'interruzione ([`rsext4-0011`](../../third_party/README.md)). I dischi preparati da NOVA OS hanno un registro più corto e non avevano il problema.
+
 ## Prove
 
 Su Linux: regole del servizio su un vero filesystem ext4, protocollo e tabelle delle partizioni, confrontate con quelle di `sfdisk`.
 
-Sempre su Linux, la prova `installation` di `storage/nova-filesystem` misura la memoria usata mentre si installano applicazioni con migliaia di file su un disco da 9 GiB, che poi controlla con gli strumenti di Linux.
+Sempre su Linux, la prova `installation` di `storage/nova-filesystem` misura la memoria usata mentre si installano applicazioni con migliaia di file su un disco da 9 GiB, che poi controlla con gli strumenti di Linux. Misura anche quella per aprire un disco da 1 TiB. In QEMU, lo scenario `copie` usa un disco USB da 140 GiB.
 
 In QEMU, scenario `file`: un disco con due partizioni, creato dagli strumenti di Linux.
 

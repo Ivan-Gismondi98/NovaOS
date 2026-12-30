@@ -16,7 +16,7 @@ use nova_ethernet_port::Port;
 use nova_intel_ethernet::{Model, VENDOR};
 use nova_radio::simulated::{Joiner, split};
 use nova_radio::{
-    DESCRIBE, Description, Envelope, OPEN, PROTOCOL, SET_ADDRESS, TUNE, is_card, reply,
+    DESCRIBE, Description, Envelope, HighRates, OPEN, PROTOCOL, SET_ADDRESS, TUNE, is_card, reply,
 };
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
@@ -39,6 +39,13 @@ pub const MANIFEST: Manifest<'_> = Manifest {
 
 /// Quelli ammessi in Europa a 2,4 GHz.
 const CHANNELS: [u8; 13] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+/// Come una scheda economica: un flusso, gruppi fino a 64 KB. La velocità la sceglie il router e qui non cambia nulla: i
+/// messaggi viaggiano comunque sul cavo.
+const HIGH_RATES: HighRates = HighRates {
+    streams: 1,
+    has_short_interval: true,
+    aggregation: 3,
+};
 const BATCH: usize = SLOTS as usize;
 /// Pacchetti di un messaggio, al massimo.
 const PARTS: usize = 2;
@@ -78,6 +85,7 @@ impl Driver for SimulatedRadio {
             (DESCRIBE, []) => {
                 let description = Description {
                     address: self.address,
+                    high_rates: Some(HIGH_RATES),
                     channels: &CHANNELS,
                 };
                 match description.encode(buffer) {
