@@ -432,6 +432,7 @@ fn the_user_can_keep_sites_together() {
 #[test]
 fn a_tab_opened_only_for_a_file_closes() {
     let mut test = Test::new(3);
+    test.window.keep_files();
     test.window.visit(SHOP);
     test.arrive(0, SHOP, false);
     let count = test.window.nodes().len();
