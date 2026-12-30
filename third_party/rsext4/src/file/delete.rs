@@ -178,8 +178,8 @@ fn release_inode_owned_blocks<B: BlockIo>(
         for offset in 0..count {
             let block = first.checked_add(offset)?;
             fs.datablock_cache.invalidate(block);
-            fs.free_block(block_dev, block)?;
         }
+        fs.free_blocks(block_dev, first, count)?;
     }
     for block in owned.metadata {
         block_dev.forget_detached_metadata(block)?;

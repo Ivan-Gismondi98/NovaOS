@@ -56,12 +56,14 @@ Di solito gli indirizzi dei nomi li dà il server indicato dalla rete, in chiaro
 
 **Nessun nome torna in chiaro.** Se il server non risponde, non dimostra di essere quello scelto, o il servizio si interrompe, il nome resta senza indirizzo. La pagina Rete dice perché.
 
+Con i nomi cifrati un programma può chiedere anche le [chiavi per nascondere il nome del sito](connessioni-cifrate.md#nome-del-sito-nascosto) quando ci si collega. NOVA Browser lo fa per ogni sito cifrato. Se la domanda non riceve risposta il programma riceve un errore, e non la notizia che le chiavi mancano.
+
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
 |---|---|
 | Configurazione della rete, richiesta di una connessione, di un nome, di una porta o di un canale per un altro programma | Messaggi, `network/nova-net-protocol` |
-| Indirizzi di un nome | Un canale per ogni domanda, che riceve un solo messaggio |
+| Indirizzi di un nome, o chiavi per nasconderlo | Un canale per ogni domanda, che riceve un solo messaggio |
 | Connessioni in arrivo | Un canale per ogni porta, con un messaggio per connessione; chiudendolo si smette di ascoltare |
 | Stato del cavo | Un canale che riceve lo stato attuale e poi ogni cambiamento |
 | Dati di una connessione | Memoria condivisa: 32 KiB per direzione, più lo stato scritto dal servizio e le richieste scritte dal programma |
@@ -115,6 +117,8 @@ Scenario `schede-a-caldo`: una scheda collegata a computer acceso, poi tolta e r
 
 Scenario `nomi-cifrati`: un server con il certificato di un altro non riceve nessun nome, e i programmi non trovano gli indirizzi; con quello giusto sì. La rete simulata controlla che nessun nome sia passato in chiaro.
 
+Scenario `browser-nome-nascosto`: le chiavi dei siti, chieste al server cifrato, bastano a non far leggere il nome sul cavo.
+
 Scenario `vpn`: vedere [VPN WireGuard](vpn-wireguard.md#prove).
 
 Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, rete pubblica e poi privata, biglietti non validi. Poi la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
@@ -125,7 +129,7 @@ Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, 
 - Dalle [Impostazioni](../apps/impostazioni.md#rete) si scelgono la fiducia nella rete e le applicazioni bloccate. Le regole con indirizzi e porte si creano solo con `services/nova-permissions-client`.
 - Se il servizio dei permessi si interrompe e riparte, le regole temporanee si perdono.
 - Chi conosce l'indirizzo della scheda di un router può imitarlo. Le reti con il solo IPv6 restano pubbliche.
-- I nomi cifrati sono provati con un server simulato, mai con uno vero. Non nascondono l'indirizzo del sito, né il nome che molte connessioni dichiarano all'inizio.
+- I nomi cifrati sono provati con un server simulato, mai con uno vero. Non nascondono l'indirizzo del sito. Il nome che le connessioni dichiarano all'inizio lo nasconde solo NOVA Browser, e solo con i siti che lo permettono.
 - Le regole non riguardano la traduzione dei nomi, che il servizio di rete chiede per conto dei programmi.
 - Un servizio della rete di casa pubblicato su Internet si raggiunge anche dall'indirizzo pubblico, senza `rete-locale`: il computer non può riconoscerlo.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete. Quelle avviate dopo la trovano subito: vedere [Se un servizio si interrompe](../apps/gestore-delle-applicazioni.md#se-un-servizio-si-interrompe).

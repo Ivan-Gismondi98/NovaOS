@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 37% fatto, 63% da fare.**
+**Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
 
-Su 361 voci, 8 sono complete, 285 funzionano solo in QEMU e 68 sono da fare.
+Su 364 voci, 8 sono complete, 289 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 361 voci, 8 sono complete, 285 funzionano solo in QEMU e 68 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 44% | 0 | 16 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 36% | 0 | 17 | 6 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
@@ -54,8 +54,8 @@ Su 361 voci, 8 sono complete, 285 funzionano solo in QEMU e 68 sono da fare.
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
-| 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
-| 18 | ARM64 | `██░░░░░░░░` 22% | 0 | 4 | 5 | 4 | non iniziata |
+| 17 | AI facoltativa | `█░░░░░░░░░` 16% | 0 | 3 | 6 | 6 | non iniziata |
+| 18 | ARM64 | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -108,7 +108,11 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, provati uno per volta. Manca ancora il programma che avvia il sistema completo.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Nessun computer ARM64 vero è stato provato; mancano l'installazione, la sospensione e i programmi per Linux.
+
+![Il desktop di NOVA OS su un computer ARM64 simulato: il menu dell'utente e una finestra Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-arm64.jpg)
+
+*Schermata reale in QEMU, con un processore ARM64 emulato.*
 
 **Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt, e nessuno di essi riguarda la scheda grafica o il disco. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
 
@@ -177,6 +181,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate, con server simulati.*
 
+- Con i nomi cifrati accesi, NOVA Browser [nasconde anche il nome del sito](docs/network/connessioni-cifrate.md#nome-del-sito-nascosto) che ogni connessione direbbe all'inizio. Vale solo per i siti che lo permettono, e l'indirizzo del server resta visibile. Provato in QEMU con siti simulati, cercando il nome in ogni pacchetto uscito.
 - Riconosce il cavo scollegato e ricollegato.
 - Può far passare il traffico da una [VPN WireGuard](docs/network/vpn-wireguard.md), cifrato da un programma separato. Se la VPN cade la rete si ferma e nessun dato esce in chiaro, nemmeno se un servizio si interrompe. Le chiavi restano cifrate con la password dell'utente, e ogni VPN va confermata da un amministratore. Provato in QEMU con un server simulato.
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
@@ -664,7 +669,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
-- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux. Siti veri e un computer vero sono da provare.
+- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux, ma la scrittura non si ferma più mentre altri programmi usano il disco. Siti veri e video si aprono in QEMU su un computer Windows; un computer fisico è da provare.
 
 ![Brave in NOVA OS: la sua pagina interna indica quali protezioni sono attive](docs/design/prototipo/nova-os-brave.jpg)
 
@@ -818,7 +823,9 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 ### Intelligenza artificiale, facoltativa
 
 - Resta spenta finché l'utente non la accende nelle Impostazioni. Da spenta non occupa memoria, e NOVA OS funziona allo stesso modo.
-- Un modello linguistico installato come un'applicazione risponde a una domanda **sul computer, senza rete**. Domande e risposte non si conservano.
+- Un modello linguistico installato come un'applicazione risponde a una domanda **sul computer, senza rete**.
+- L'utente decide che cosa può leggere, una cosa alla volta e per un'ora, un giorno o finché non lo toglie: stato del computer, documenti, domande precedenti. All'inizio è tutto vietato. Sotto ogni risposta si vede che cosa è stato letto.
+- Le domande si ricordano solo con il permesso, e si cancellano quando si vuole. Le password di RustyVault restano sempre escluse.
 - Il programma che esegue il modello rinuncia a file, rete e avvio di altri programmi prima della prima risposta. Poi controlla che ogni tentativo fallisca, altrimenti non risponde.
 - Quando si spegne, la memoria torna libera. Lo fa anche da solo, dopo due minuti senza domande.
 
@@ -826,7 +833,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 
 *Schermata reale in QEMU, senza rete. Risponde Qwen3 1.7B, un modello vero usato per lo sviluppo.*
 
-**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,5 a 3,1 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Non ricorda le domande precedenti e serve un processore con AVX2.
+**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,3 a 2,5 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Di un documento legge solo l'inizio, e solo se è testo semplice. Serve un processore con AVX2.
 
 **Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md)
 <!-- fine area: intelligenza -->

@@ -77,6 +77,28 @@ impl<S: Read + Write> Connection<S> {
     ///
     /// Dopo un errore diverso da [`Error::Name`] la connessione non serve più.
     pub fn ask(&mut self, id: u16, name: &str, kind: Kind) -> Result<Vec<IpAddr>, Error> {
+        self.exchange(id, name, kind, |answer, question| {
+            question::read(answer, question, kind)
+        })
+    }
+
+    /// Chiede le chiavi con cui un sito fa nascondere il proprio nome, da leggere con `nova_tls::HiddenName`. Nessun byte se
+    /// non ne pubblica.
+    ///
+    /// # Errors
+    ///
+    /// Come [`Self::ask`].
+    pub fn ask_keys(&mut self, id: u16, name: &str) -> Result<Vec<u8>, Error> {
+        self.exchange(id, name, Kind::Site, question::read_keys)
+    }
+
+    fn exchange<T>(
+        &mut self,
+        id: u16,
+        name: &str,
+        kind: Kind,
+        read: impl Fn(&[u8], &[u8]) -> Result<Option<T>, Error>,
+    ) -> Result<T, Error> {
         let question = question(id, name, kind).ok_or(Error::Name)?;
         // Lunghezza e messaggio insieme, in un solo pacchetto.
         let mut message = (question.len() as u16).to_be_bytes().to_vec();
@@ -88,8 +110,8 @@ impl<S: Read + Write> Connection<S> {
             self.0.read_exact(&mut length)?;
             let mut answer = vec![0; usize::from(u16::from_be_bytes(length))];
             self.0.read_exact(&mut answer)?;
-            if let Some(addresses) = question::read(&answer, &question, kind)? {
-                return Ok(addresses);
+            if let Some(found) = read(&answer, &question)? {
+                return Ok(found);
             }
         }
         Err(Error::Server)

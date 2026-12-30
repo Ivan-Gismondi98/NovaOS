@@ -131,6 +131,7 @@ Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro
 Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche, le scelte di Web Shield, i preferiti, i cookie e la cronologia. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
 
 - Un sito non legge i dati di un altro, a meno che quello lo permetta.
+- Se i [nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati) sono accesi e il sito lo permette, chi gestisce la rete [non ne legge il nome](../network/connessioni-cifrate.md#nome-del-sito-nascosto). Vede ancora l'indirizzo del server.
 - I cookie valgono solo per il sito nella barra dell'indirizzo. Un inserzionista presente su più siti non li riceve e non ne può salvare.
 - La pagina riceve un riquadro sotto la barra e non può disegnare altrove.
 - Menu, avvisi e domande di una pagina li disegna il browser, che scrive sopra chi li chiede. Dal secondo in poi si possono fermare.
@@ -158,6 +159,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Dito, tema scuro e ingrandimento al 150% | Scenario `browser`, utente `anna` |
 | Permesso di usare la rete negato, poi un sito, delle parole e un collegamento esterno: un avviso lo spiega, e nei pacchetti usciti dalla scheda di rete non c'è alcun loro nome | Scenario `browser` |
 | Cronologia: ricerca, chiusura e riapertura, eliminazione, scelta spenta, un altro utente, nessun indirizzo leggibile sul disco | Scenario `browser-cronologia` |
+| Nome di un sito nascosto a chi osserva il cavo, sito che non lo permette e sito che ha smesso, con il motore finto | Scenario `browser-nome-nascosto` |
 | Siti cifrati, anche con TLS 1.2, con immagini, stili, programmi e reindirizzamenti; sito in chiaro | Scenario `browser-siti` |
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |

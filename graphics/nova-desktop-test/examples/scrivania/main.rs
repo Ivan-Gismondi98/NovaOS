@@ -146,8 +146,8 @@ fn anna(session: &mut Session) -> Outcome {
     }
     session.key(ENTER)?;
     session.look("utente")?;
-    // Dopo le Impostazioni, la modifica del dock, il blocco dello schermo e la sospensione.
-    for _ in 0..4 {
+    // Dopo le Impostazioni, la modifica del dock, il blocco dello schermo e, se c'è, la sospensione.
+    for _ in 0..3 + usize::from(session::has_suspension()) {
         session.key(TAB)?;
     }
     session.key(ENTER)
@@ -1206,6 +1206,10 @@ const REMEMBERED: [Turn; 2] = [
     ("mario", "", mario_history, End::LogOut),
     ("anna", DEEP_BLUE, anna_history, End::ShutDown),
 ];
+const HIDDEN: [Turn; 2] = [
+    ("mario", "", mario_hidden, End::LogOut),
+    ("anna", DEEP_BLUE, anna_hidden, End::ShutDown),
+];
 const SMALL_MEMORY: [Turn; 1] = [("mario", "", mario_memory, End::ShutDown)];
 
 /// Scrive nella barra dell'indirizzo.
@@ -1794,6 +1798,43 @@ fn anna_history(session: &mut Session) -> Outcome {
     session.look("ricette")?;
     session.control(H)?;
     session.look("sempre-spenta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Un motore che si collega a tre siti cifrati: il primo permette di nascondere il proprio nome, il secondo no, il terzo ha
+/// smesso. La pagina dice che cosa hanno risposto; chi osserva il cavo lo controlla `tools/nova-dev`, `network.rs`.
+fn mario_hidden(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    for name in ["negozio.prova", "vecchio.prova", "banca.prova"] {
+        visit(session, &format!("nova:prova/visita-{name}"))?;
+        session.browse(&format!("{name} raggiunto"))?;
+        session.look(name)?;
+    }
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Al secondo accesso il motore riparte, e il nome resta nascosto.
+fn anna_hidden(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    visit(session, "nova:prova/visita-negozio.prova")?;
+    session.browse("negozio.prova raggiunto")?;
+    session.look("negozio")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -2939,7 +2980,8 @@ fn mario_packages(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
-/// Accende l'intelligenza artificiale, fa una domanda al modello di prova, che nega a sé stesso file e rete, e la spegne.
+/// Accende l'intelligenza artificiale, fa una domanda al modello di prova, che nega a sé stesso file e rete, decide che cosa può
+/// leggere e ricordare, e la spegne.
 fn mario_intelligence(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
@@ -2965,12 +3007,42 @@ fn mario_intelligence(session: &mut Session) -> Outcome {
     session.line("attendi Modello linguistico: file, rete e altri programmi negati");
     session.refresh()?;
     session.look("risposta")?;
+
+    // Senza permesso non ha letto nulla. Ora può leggere i documenti e ricordare.
+    session.wheel(20)?;
+    session.look("permessi")?;
+    session.click_in(Role::Radio, "Finché non lo tolgo")?;
+    session.click_in(Role::Switch, "Documenti")?;
+    session.click_in(Role::Switch, "Domande precedenti")?;
+    session.look("permesse")?;
+    ask_again(session, "con-documenti")?;
+    session.wheel(20)?;
+    session.look("ricordata")?;
+    session.click_in(Role::Button, "Dimentica tutto")?;
+    session.line("attendi Intelligenza artificiale: domande ricordate cancellate");
+    session.look("dimenticata")?;
+    session.click_in(Role::Switch, "Documenti")?;
+    session.click_in(Role::Switch, "Domande precedenti")?;
+    session.look("revocate")?;
+    ask_again(session, "senza-documenti")?;
+
     session.click_in(Role::Switch, "Intelligenza artificiale su questo computer")?;
     session.line("attendi Modello linguistico terminato: memoria restituita");
     session.look("di-nuovo-spenta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
+}
+
+/// Ripete la domanda dall'inizio della pagina.
+fn ask_again(session: &mut Session, label: &str) -> Outcome {
+    session.wheel(-20)?;
+    session.look(&format!("inizio-{label}"))?;
+    session.click_in(Role::TextField, "Domanda")?;
+    session.write("chi sei")?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look(label)
 }
 
 /// Chi non è amministratore sceglie solo i permessi.
@@ -3186,12 +3258,14 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.look("chiavetta-pronta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
-    // Sospendere equivarrebbe a togliere la chiavetta senza espellerla.
-    session.click(Part::Menu, "Sospendi")?;
-    session.look("sospensione-rifiutata")?;
-    session.click(Part::Menu, "Chiudi")?;
-    session.click(Part::Bar, session.name)?;
-    session.look("di-nuovo-utente")?;
+    if session::has_suspension() {
+        // Sospendere equivarrebbe a togliere la chiavetta senza espellerla.
+        session.click(Part::Menu, "Sospendi")?;
+        session.look("sospensione-rifiutata")?;
+        session.click(Part::Menu, "Chiudi")?;
+        session.click(Part::Bar, session.name)?;
+        session.look("di-nuovo-utente")?;
+    }
     session.click(Part::Menu, "Esci")
 }
 
@@ -5175,6 +5249,10 @@ fn main() -> Outcome {
         }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-cronologia") => (REMEMBERED.to_vec(), &[BROWSER, APPLICATIONS[0]]),
+        Some("browser-nome-nascosto") => {
+            browser::start_sites()?;
+            (HIDDEN.to_vec(), &[BROWSER, APPLICATIONS[0]])
+        }
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),

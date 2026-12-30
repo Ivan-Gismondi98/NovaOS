@@ -300,7 +300,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
 | `impostazioni-wifi` | [Pagina Wi-Fi](../apps/impostazioni.md#wi-fi): password sbagliata e giusta, rete lasciata e ritrovata dai Controlli rapidi, un altro utente che non vede le reti conservate |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
-| `intelligenza` | [Intelligenza artificiale locale](../ai/ai-locale.md) accesa dalle Impostazioni: un modello minuscolo rinuncia a file, rete e programmi, risponde a una domanda e lascia la memoria quando si spegne |
+| `intelligenza` | [Intelligenza artificiale locale](../ai/ai-locale.md) accesa dalle Impostazioni: un modello minuscolo rinuncia a file, rete e programmi, risponde con e senza il permesso di leggere documenti e domande precedenti, le dimentica, e lascia la memoria quando si spegne |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |
@@ -356,6 +356,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `browser-video` | NOVA Browser riproduce un film consegnato a tratti dalla pagina e un video, con immagini e suono. Richiede lo stesso pacchetto |
 | `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
 | `browser-cronologia` | NOVA Browser con pagine da ricordare: si cercano, restano cifrate dopo la chiusura, si eliminano, e un altro utente non le vede |
+| `browser-nome-nascosto` | NOVA Browser [nasconde il nome](../network/connessioni-cifrate.md#nome-del-sito-nascosto) dei siti che lo permettono: la rete simulata lo cerca in ogni pacchetto |
 | `browser-memoria` | NOVA Browser su un computer senza memoria sufficiente: non si apre, e lo spiega |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
 | `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |
@@ -384,6 +385,8 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `arm64-processo`, `arm64-isolamento`, `arm64-messaggi`, `arm64-thread-programmi`, `arm64-condivisa`, `arm64-quote`, `arm64-servizi` | Come gli scenari senza prefisso, con [programmi](../kernel/arm64.md#programmi) compilati per ARM64 |
 | `arm64-dispositivi` | Come `dispositivi`, con gli interrupt che passano dal controller ITS |
 | `arm64-driver`, `arm64-disco`, `arm64-disco-nvme`, `arm64-file`, `arm64-volumi`, `arm64-rete`, `arm64-rete-intel`, `arm64-input`, `arm64-usb`, `arm64-chiavetta`, `arm64-dischi-esterni`, `arm64-schermo`, `arm64-audio` | Come gli scenari senza prefisso, con i [driver](../kernel/arm64.md#driver) compilati per ARM64 e senza isolamento dei dispositivi |
+| `arm64-sistema`, `arm64-std`, `arm64-shell`, `arm64-identita`, `arm64-permessi`, `arm64-pacchetti`, `arm64-copie`, `arm64-riparazione-esterna` | Come gli scenari senza prefisso, con il [sistema completo](../kernel/arm64.md#sistema-completo) |
+| `arm64-grafica`, `arm64-finestre`, `arm64-interazione`, `arm64-accesso`, `arm64-desktop`, `arm64-launcher`, `arm64-impostazioni`, `arm64-impostazioni-rete`, `arm64-controlli`, `arm64-rustyfiles`, `arm64-rustystore`, `arm64-shell-dal-vivo`, `arm64-nomi-cifrati` | Come gli scenari senza prefisso, con finestre e desktop. `arm64-grafica` ammette pochi punti diversi di un'unità; senza sospensione, il menu dell'utente ha una voce in meno |
 | `arm64-difese`, `arm64-difese-thread` | Come sopra, con un processore esposto a Meltdown |
 | `arm64-spegnimento-diretto` | Il kernel ferma gli altri processori e spegne la macchina attraverso il firmware |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

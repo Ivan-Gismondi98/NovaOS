@@ -114,19 +114,8 @@ fn first_thread(raw: &RawBootInfo) {
     let Ok(info) = raw.validate() else {
         return;
     };
-    if let Some(missing) = nova_hal::MISSING {
-        println!(
-            "Avvio incompleto su {}: manca {missing}",
-            nova_hal::ARCHITECTURE
-        );
-    }
-    // Le prove che non usano le parti mancanti si eseguono comunque.
     if let Some(name) = tests::requested(&info) {
         tests::run(name, &info);
-    }
-    if nova_hal::MISSING.is_some() {
-        println!("Il kernel resta in attesa, senza programmi.");
-        return;
     }
     let Some(system) = system::start(&info) else {
         println!("Programma iniziale assente: il kernel resta in attesa.");

@@ -11,7 +11,7 @@ use std::time::Duration;
 use nova_intelligence_protocol::{MAX_LENGTH, PROTOCOL, Reply, Request, SERVICE};
 use nova_rt::ipc::{Channel, Message};
 
-use crate::system::{ENGINE_FOLDER, FOLDER};
+use crate::system::{DOCUMENTS, ENGINE_FOLDER, FOLDER};
 
 /// Il programma sul disco. Il supporto di installazione non l'ha.
 const PROGRAM: &str = "/programmi/intelligenza/servizio";
@@ -20,24 +20,47 @@ const MEMORY: u64 = 32 << 30;
 /// Le risposte non attendono mai il modello.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 
-/// Avvia il servizio, che conserva le scelte dell'utente in `data` e finisce quando il canale si chiude.
-pub fn start(data: &Path) -> io::Result<(Child, Intelligence)> {
+/// Il servizio avviato.
+#[derive(Debug)]
+pub struct Started {
+    pub child: Child,
+    /// Per la finestra.
+    pub intelligence: Intelligence,
+    /// Da qui il servizio chiede le misure del computer.
+    pub requests: Channel,
+}
+
+/// Avvia il servizio, che conserva le scelte dell'utente in `data`, può leggere `documents` e finisce quando il canale
+/// della finestra si chiude.
+pub fn start(data: &Path, documents: &Path) -> io::Result<Started> {
+    fs::create_dir_all(documents)?;
     fs::create_dir_all(data)?;
-    let [near, far] = Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory)?;
+    let pair = || Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory);
+    let [near, far] = pair()?;
+    let [requests, manager] = pair()?;
     let mut command = Command::new(PROGRAM);
     command
         .env_clear()
         .stdin(Stdio::null())
         .folder(FOLDER, data, true)
         .folder(ENGINE_FOLDER, ENGINE_FOLDER, false)
+        .folder(DOCUMENTS, documents, false)
         .share_memory(MEMORY);
-    let installed = nova_launcher::INSTALLED;
-    if Path::new(installed).is_dir() {
-        command.folder(installed, installed, false);
+    // Modelli, e nomi delle applicazioni aperte.
+    for folder in [nova_launcher::SYSTEM, nova_launcher::INSTALLED] {
+        if Path::new(folder).is_dir() {
+            command.folder(folder, folder, false);
+        }
     }
-    // Il canale passa al comando.
-    command.service(SERVICE, ManuallyDrop::new(far).0.raw());
-    Ok((command.spawn()?, Intelligence(near)))
+    for (name, channel) in [(SERVICE, far), (nova_app_client::SERVICE, manager)] {
+        // Il canale passa al comando.
+        command.service(name, ManuallyDrop::new(channel).0.raw());
+    }
+    Ok(Started {
+        child: command.spawn()?,
+        intelligence: Intelligence(near),
+        requests,
+    })
 }
 
 /// Canale verso il servizio.

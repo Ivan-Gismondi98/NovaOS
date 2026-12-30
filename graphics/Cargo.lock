@@ -948,6 +948,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hpke"
+version = "0.15.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b4701beb608543585b5bfe6bb8e8b3cad9ed9164146917f438d40bd02878b38"
+dependencies = [
+ "aead",
+ "aes-gcm",
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "hkdf",
+ "hybrid-array",
+ "rand_core",
+ "sha2",
+ "subtle",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1811,6 +1830,9 @@ dependencies = [
 name = "nova-intelligence"
 version = "0.0.0"
 dependencies = [
+ "nova-abi",
+ "nova-app-client",
+ "nova-app-protocol",
  "nova-intelligence-protocol",
  "nova-launcher",
  "nova-package",
@@ -1891,11 +1913,14 @@ name = "nova-net-simulator"
 version = "0.0.0"
 dependencies = [
  "aes-siv",
+ "hkdf",
  "nova-tls",
  "nova-wireguard",
  "p256",
  "rustls",
+ "sha2",
  "smoltcp",
+ "x25519-dalek",
 ]
 
 [[package]]
@@ -2236,6 +2261,7 @@ dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
  "hmac",
+ "hpke",
  "nova-rt",
  "p256",
  "p384",
@@ -3857,6 +3883,20 @@ name = "zeroize"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"

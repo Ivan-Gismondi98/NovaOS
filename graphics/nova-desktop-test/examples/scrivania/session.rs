@@ -460,10 +460,15 @@ pub(crate) fn point(x: i32, y: i32) -> Point {
     }
 }
 
+/// Falso per un computer che non può sospendersi, come una macchina virtuale ARM64.
+pub(crate) fn has_suspension() -> bool {
+    std::env::var_os("NOVA_SOSPENSIONE").is_none_or(|value| value != "assente")
+}
+
 fn state(name: &str, applications: Applications, services: &Services, now: u64) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
-    state.set_can_suspend(name != GUEST);
+    state.set_can_suspend(name != GUEST && has_suspension());
     if name != GUEST {
         state.offer_vpns();
         state.offer_wifi();

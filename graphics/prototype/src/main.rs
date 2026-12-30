@@ -27,6 +27,7 @@ const USAGE: &str = "Uso:
   nova-ui-prototype immagini <uscita> [cartella da mostrare]
   nova-ui-prototype interazione <uscita> [cartella da mostrare]
   nova-ui-prototype schermate <uscita>
+  nova-ui-prototype confronta <schermata> <schermata>
   nova-ui-prototype misure
   nova-ui-prototype semantica
   nova-ui-prototype logo-avvio <file>
@@ -46,6 +47,7 @@ fn main() -> ExitCode {
         ["interazione", output] => interactions(Path::new(output), Path::new(".")),
         ["interazione", output, folder] => interactions(Path::new(output), Path::new(folder)),
         ["schermate", output] => screens(Path::new(output)),
+        ["confronta", one, other] => compare(Path::new(one), Path::new(other)),
         ["misure"] => measure(),
         ["semantica"] => semantics(),
         ["logo-avvio", output] => boot_logo::render()
@@ -186,6 +188,27 @@ fn screen(theme: &Theme, output: &Path) -> Outcome<String> {
         theme.name,
         milliseconds(loaded)
     ))
+}
+
+/// Riesce se due schermate, di processori diversi, differiscono solo per qualche arrotondamento.
+fn compare(one: &Path, other: &Path) -> Outcome {
+    const MAXIMUM_POINTS: usize = 20;
+    let [one, other] = [Pixmap::load_png(one)?, Pixmap::load_png(other)?];
+    if (one.width(), one.height()) != (other.width(), other.height()) {
+        return Err("dimensioni diverse".into());
+    }
+    let [one, other] = [&one, &other].map(|image| image.data().as_chunks::<4>().0);
+    let gaps = one.iter().zip(other).map(|(one, other)| {
+        let channels = one.iter().zip(other);
+        channels.map(|(one, other)| one.abs_diff(*other)).max()
+    });
+    let gaps: Vec<u8> = gaps.flatten().filter(|gap| *gap > 0).collect();
+    let largest = gaps.iter().max().copied().unwrap_or_default();
+    println!("Punti diversi: {}, al massimo di {largest}", gaps.len());
+    if gaps.len() > MAXIMUM_POINTS || largest > 1 {
+        return Err("schermate diverse".into());
+    }
+    Ok(())
 }
 
 /// Momenti dell'interazione, ottenuti inviando gli stessi eventi di un dispositivo.

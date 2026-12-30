@@ -33,6 +33,9 @@ const QUESTION_NAME: [u8; 2] = [0xc0, HEADER as u8];
 const A: u16 = 1;
 const CNAME: u16 = 5;
 const AAAA: u16 = 28;
+/// Come collegarsi a un sito, con le chiavi per nasconderne il nome: RFC 9460.
+const HTTPS: u16 = 65;
+const KEYS: u16 = 5;
 
 /// Porta TCP per chi chiede i nomi con una connessione cifrata: RFC 7858.
 pub const ENCRYPTED: u16 = 853;
@@ -71,12 +74,21 @@ pub(crate) fn asked(question: &[u8]) -> String {
 /// La domanda non è una sola, intera e riempita. Una senza lunghezza resta senza risposta.
 #[must_use]
 pub fn answer_encrypted(message: &[u8], router: Ipv4Addr) -> Vec<u8> {
+    answer_encrypted_with(message, router, |_| None)
+}
+
+/// Come [`answer_encrypted`], con lo stesso `find` di [`answer`].
+pub(crate) fn answer_encrypted_with(
+    message: &[u8],
+    router: Ipv4Addr,
+    find: impl FnOnce(&str) -> Option<Option<Ipv4Addr>>,
+) -> Vec<u8> {
     let Some((length, question)) = message.split_first_chunk() else {
         return Vec::new();
     };
     assert_eq!(usize::from(u16::from_be_bytes(*length)), question.len());
     assert_eq!(question.len() % 128, 0, "la lunghezza rivela il nome");
-    let answer = answer(question, router, |_| None).unwrap_or_default();
+    let answer = answer(question, router, find).unwrap_or_default();
     if answer.is_empty() {
         return answer;
     }
@@ -121,6 +133,14 @@ pub(crate) fn answer(
     match &*name {
         MISSING => {}
         ONLY_V6 if kind == A => {}
+        name if kind == HTTPS => {
+            if let Some(keys) = crate::sites::keys(name) {
+                // Precedenza 1, lo stesso nome, una sola voce.
+                let length = (keys.len() as u16).to_be_bytes();
+                let head = [0, 1, 0, 0, KEYS as u8, length[0], length[1]];
+                add(&QUESTION_NAME, kind, &[&head[..], &keys].concat());
+            }
+        }
         name if let Some(address) = find(name) => {
             is_missing = address.is_none();
             if let Some(address) = address

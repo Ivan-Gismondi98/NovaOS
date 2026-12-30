@@ -16,7 +16,7 @@ use rustls::{
     Tls12CipherSuite,
 };
 
-use crate::cipher::{AES_LIMIT, TAG};
+use crate::cipher::{AES_LIMIT, TAG, has_fast_aes};
 use crate::digest::{SHA256, SHA384};
 
 /// Byte del testo in un messaggio: RFC 5246, cap. 6.2.1.
@@ -70,7 +70,7 @@ suites! {
 /// In ordine di preferenza, come per TLS 1.3.
 pub(crate) fn suites() -> Vec<SupportedCipherSuite> {
     let mut suites = ALL.to_vec();
-    if !std::arch::is_x86_feature_detected!("aes") {
+    if !has_fast_aes() {
         suites.rotate_right(2);
     }
     suites

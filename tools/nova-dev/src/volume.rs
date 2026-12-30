@@ -14,6 +14,7 @@ use nova_package::{SecretKey, hand_over};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size};
 use nova_sdk::project::copy_folder;
 
+use crate::architecture::Architecture;
 use crate::desktop::Script;
 use crate::std_library;
 use crate::{
@@ -187,9 +188,10 @@ pub(crate) fn check_filesystem(volume: &Path) -> Result<(), Error> {
 pub(crate) fn separate_contents(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<[PathBuf; 2], Error> {
-    add_services(directory)?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
+    add_services(directory, architecture)?;
     let programs = ["sessione", "copie"].map(|name| Ok((name, find(programs, name)?.clone())));
     let programs: Vec<_> = programs.into_iter().collect::<Result<_, Error>>()?;
     separate(directory, &programs)
@@ -199,8 +201,9 @@ pub(crate) fn separate_contents(
 pub(crate) fn separate_real(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<[PathBuf; 2], Error> {
-    let programs = prepare_real(directory, programs)?;
+    let programs = prepare_real(directory, programs, architecture)?;
     let [system, data] = separate(directory, &programs)?;
     for folder in [
         "programmi/sistema",
@@ -232,7 +235,11 @@ const DAMAGED_CHOICES: &str = "nova-permessi 1\n1000 standard editor rete";
 
 /// Come [`create`], con i servizi dichiarati nel repository e altri quattro che il sistema deve
 /// escludere.
-pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_system(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let services = content_path(directory).join("servizi");
     for (name, declaration) in [
         ("errato", "pagine = molte\n"),
@@ -243,7 +250,7 @@ pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> R
         fs::create_dir_all(services.join(name))?;
         fs::write(services.join(name).join("servizio.txt"), declaration)?;
     }
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     fs::write(
         content_path(directory).join("permessi/scelte.txt"),
         DAMAGED_CHOICES,
@@ -252,19 +259,27 @@ pub(crate) fn create_system(directory: &Path, programs: &[(&str, PathBuf)]) -> R
 }
 
 /// Come [`create`], con il programma che prova gli accessi al posto di quelli del sistema.
-pub(crate) fn create_identity(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_identity(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     // Il secondo utente trova preferenze dei suoni che il servizio non sa leggere.
     let sounds = content_path(directory).join("preferenze-suoni");
     fs::create_dir_all(&sounds)?;
     fs::write(sounds.join("1001.txt"), DAMAGED_SOUNDS)?;
-    create_with_test(directory, programs, "prova-identita")
+    create_with_test(directory, programs, "prova-identita", architecture)
 }
 
 const DAMAGED_SOUNDS: &str = "nova-suoni 1\nprofilo inventato\n";
 
 /// Come [`create`], con il programma delle copie automatiche e quello che lo prova.
-pub(crate) fn create_backups(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    add_services(directory)?;
+pub(crate) fn create_backups(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
+    add_services(directory, architecture)?;
     let [test, agent] = [
         find(programs, "prova-copie-automatiche")?,
         find(programs, "copie")?,
@@ -276,8 +291,12 @@ pub(crate) fn create_backups(directory: &Path, programs: &[(&str, PathBuf)]) -> 
 }
 
 /// Come [`create`], con il programma che ripara i dischi e quello che lo prova.
-pub(crate) fn create_repairs(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    add_services(directory)?;
+pub(crate) fn create_repairs(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
+    add_services(directory, architecture)?;
     let test = find(programs, "prova-riparazione")?;
     let repair = find(programs, "riparazione-dischi")?;
     create(
@@ -295,8 +314,9 @@ pub(crate) fn create_engine(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     is_real: bool,
+    architecture: Architecture,
 ) -> Result<(), Error> {
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     add_translator(directory, &linux::translator()?)?;
     let folder = content_path(directory).join("programmi");
     let extra = if is_real {
@@ -332,7 +352,10 @@ fn install_browser(
 ) -> Result<(), Error> {
     let is_real = !matches!(
         script,
-        Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+        Script::BrowserFaults
+            | Script::BrowserHistory
+            | Script::BrowserHidden
+            | Script::BrowserMemory
     );
     let folder = content_path(directory)
         .join("programmi/applicazioni")
@@ -428,12 +451,18 @@ pub(crate) fn check_engine(directory: &Path, output: &Path) -> Result<(), Error>
 }
 
 /// Come [`create`], con il programma che prova la VPN, e due servizi che si interrompono a comando.
-pub(crate) fn create_vpn(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    add_services(directory)?;
+pub(crate) fn create_vpn(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
+    add_services(directory, architecture)?;
     let services = content_path(directory).join("servizi");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     copy_program(
-        &root.join("target/x86_64-unknown-none/debug/nova-faulty-network-service"),
+        &architecture
+            .system_programs(&root)
+            .join("nova-faulty-network-service"),
         &services.join("rete/programma"),
     )?;
     fs::copy(
@@ -448,8 +477,12 @@ pub(crate) fn create_vpn(directory: &Path, programs: &[(&str, PathBuf)]) -> Resu
 }
 
 /// Come [`create`], con il programma che prova il Wi-Fi: un ospite non riceve il servizio, quindi crea un utente.
-pub(crate) fn create_wifi(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    add_services(directory)?;
+pub(crate) fn create_wifi(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
+    add_services(directory, architecture)?;
     let test = find(programs, "prova-wifi")?;
     create(
         directory,
@@ -462,9 +495,10 @@ pub(crate) fn create_windows(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     session: &str,
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let program = find(programs, session)?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     create(directory, &[("sessione", program.clone())])
 }
 
@@ -472,21 +506,28 @@ pub(crate) fn create_windows(
 pub(crate) fn create_interaction(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let program = find(programs, "prova-interazione")?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     copy_program(
-        &root.join("target/x86_64-unknown-none/debug/nova-faulty-gesture-manager"),
+        &architecture
+            .system_programs(&root)
+            .join("nova-faulty-gesture-manager"),
         &content_path(directory).join("servizi/gesti/programma"),
     )?;
     create(directory, &[("sessione", program.clone())])
 }
 
 /// Come [`create_interaction`], con un amministratore che può autorizzare le schede.
-pub(crate) fn create_hotplug(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_hotplug(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let program = find(programs, "prova-interazione")?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     create(
         directory,
         &["accesso", "sessione"].map(|name| (name, program.clone())),
@@ -497,9 +538,10 @@ pub(crate) fn create_hotplug(directory: &Path, programs: &[(&str, PathBuf)]) -> 
 pub(crate) fn create_known_cards(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let program = find(programs, "prova-schede")?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     fs::write(
         content_path(directory)
             .join(nova_device_access::FOLDER)
@@ -516,6 +558,7 @@ pub(crate) fn create_known_cards(
 pub(crate) fn create_permissions(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let application = content_path(directory).join("programmi/applicazioni/editor");
     fs::create_dir_all(&application)?;
@@ -542,11 +585,15 @@ pub(crate) fn create_permissions(
     let secrets = content_path(directory).join("segreti");
     fs::create_dir_all(&secrets)?;
     fs::write(secrets.join("1000.txt"), "nova-segreti 1\nchiave 00\n")?;
-    create_with_test(directory, programs, "prova-permessi")
+    create_with_test(directory, programs, "prova-permessi", architecture)
 }
 
 /// Come [`create_identity`], con il programma che prova i pacchetti e quelli che installa.
-pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_packages(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let program = find(programs, "prova-pacchetti")?;
     let packages = content_path(directory).join("programmi/pacchetti");
     fs::create_dir_all(&packages)?;
@@ -593,7 +640,7 @@ pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) ->
     let mut content = fs::read(&altered)?;
     *content.last_mut().ok_or("pacchetto vuoto")? ^= 1;
     fs::write(&altered, content)?;
-    create_with_test(directory, programs, "prova-pacchetti")
+    create_with_test(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// Come [`create_identity`], con la sessione del sistema, una scrivania di prova e applicazioni già
@@ -601,6 +648,7 @@ pub(crate) fn create_packages(directory: &Path, programs: &[(&str, PathBuf)]) ->
 pub(crate) fn create_applications(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let test = find(programs, "prova-pacchetti")?;
     for (name, version, task, rest) in [
@@ -637,13 +685,17 @@ pub(crate) fn create_applications(
             fs::write(&program, content)?;
         }
     }
-    create_with_desktop(directory, programs, "prova-pacchetti")
+    create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// La vera sessione, con un'applicazione che usa la rete, e i servizi di rete e audio che si interrompono a comando.
-pub(crate) fn create_restored(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_restored(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     const NAME: &str = "collegata";
-    let desktop = with_desktop(directory, programs, "prova-pacchetti")?;
+    let desktop = with_desktop(directory, programs, "prova-pacchetti", architecture)?;
     let content = content_path(directory);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (service, program) in [
@@ -651,7 +703,7 @@ pub(crate) fn create_restored(directory: &Path, programs: &[(&str, PathBuf)]) ->
         ("audio", "nova-faulty-audio-service"),
     ] {
         copy_program(
-            &root.join("target/x86_64-unknown-none/debug").join(program),
+            &architecture.system_programs(&root).join(program),
             &content.join("servizi").join(service).join("programma"),
         )?;
     }
@@ -674,16 +726,24 @@ pub(crate) fn create_restored(directory: &Path, programs: &[(&str, PathBuf)]) ->
 }
 
 /// Come [`create_applications`], con i soli pacchetti delle applicazioni create con il kit.
-pub(crate) fn create_kit(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_kit(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let packages = content_path(directory).join("programmi/pacchetti");
     fs::create_dir_all(&packages)?;
     sdk::create_packages(directory, &packages)?;
-    create_with_desktop(directory, programs, "prova-pacchetti")
+    create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// Come [`create_applications`], con pacchetti di caratteri. Non sono caratteri veri: nessuno qui li interpreta. Li
 /// controlla userland/nova-packages-test, `fonts.rs`, che ha gli stessi valori.
-pub(crate) fn create_fonts(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_fonts(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     const LENGTH: usize = (12 << 20) + 5;
     let content = content_path(directory);
     let installed = content.join("programmi/applicazioni");
@@ -750,7 +810,7 @@ pub(crate) fn create_fonts(directory: &Path, programs: &[(&str, PathBuf)]) -> Re
         }
         fs::write(output, data)?;
     }
-    create_with_desktop(directory, programs, "prova-pacchetti")
+    create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// La vera sessione, con la scrivania di prova.
@@ -758,8 +818,12 @@ fn create_with_desktop(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     test: &str,
+    architecture: Architecture,
 ) -> Result<(), Error> {
-    create(directory, &with_desktop(directory, programs, test)?)
+    create(
+        directory,
+        &with_desktop(directory, programs, test, architecture)?,
+    )
 }
 
 /// Aggiunge i servizi e restituisce i programmi di una sessione, con accesso e scrivania di prova.
@@ -767,9 +831,10 @@ fn with_desktop<'a>(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     test: &str,
+    architecture: Architecture,
 ) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     let test = find(programs, test)?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     let session = find(programs, "sessione")?;
     Ok(vec![
         ("accesso", test.clone()),
@@ -795,6 +860,7 @@ pub(crate) fn create_linux_applications(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     linux: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     const NETWORK: &str = "permesso = rete: Provare la rete\n\
                            permesso = rete-locale: Raggiungere il router\n\
@@ -850,7 +916,7 @@ pub(crate) fn create_linux_applications(
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     }
     add_translator(directory, find(linux, "linux")?)?;
-    create_with_desktop(directory, programs, "prova-pacchetti")
+    create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// Come sopra, con una sola applicazione che contiene programmi di Ubuntu e quello di prova. Con `has_sound` anche quelli
@@ -861,6 +927,7 @@ pub(crate) fn create_linux_tools(
     linux: &[(&str, PathBuf)],
     script: &str,
     has_sound: bool,
+    architecture: Architecture,
 ) -> Result<(), Error> {
     const TEST: &str = "prova-linux";
     let folder = content_path(directory).join("programmi/applicazioni/strumenti");
@@ -882,7 +949,7 @@ pub(crate) fn create_linux_tools(
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, find(linux, "linux")?)?;
-    create_with_desktop(directory, programs, "prova-pacchetti")
+    create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// Ciò che esegue i programmi per Linux.
@@ -916,7 +983,11 @@ exit 5
 
 /// Come [`create_windows`], con la sessione del sistema, una scrivania di prova e un'applicazione che legge
 /// appunti e schermo.
-pub(crate) fn create_sharing(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn create_sharing(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let test = find(programs, "prova-condivisione")?;
     let folder = content_path(directory).join("programmi/applicazioni/lettore");
     fs::create_dir_all(&folder)?;
@@ -929,7 +1000,7 @@ pub(crate) fn create_sharing(directory: &Path, programs: &[(&str, PathBuf)]) -> 
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
-    create_with_desktop(directory, programs, "prova-condivisione")
+    create_with_desktop(directory, programs, "prova-condivisione", architecture)
 }
 
 /// Cartella pubblicata dal server di prova.
@@ -949,6 +1020,7 @@ fn large_file(name: &str, file: usize) -> String {
 pub(crate) fn create_repository(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let owner = SecretKey::new(&[1; 32]);
     let write = |folder: &Path, name: &str, version: &str, rest: &str| -> Result<(), Error> {
@@ -994,18 +1066,21 @@ pub(crate) fn create_repository(
     let programs_folder = content_path(directory).join("programmi");
     let source = format!("http://10.0.2.100/archivio {}\n", manager.public());
     fs::write(programs_folder.join("archivio.txt"), source)?;
-    create_with_test(directory, programs, "prova-pacchetti")
+    create_with_test(directory, programs, "prova-pacchetti", architecture)
 }
 
 /// Come [`create_system`], con un servizio audio che si guasta a comando.
 pub(crate) fn create_sound_fault(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     copy_program(
-        &root.join("target/x86_64-unknown-none/debug/nova-faulty-audio-service"),
+        &architecture
+            .system_programs(&root)
+            .join("nova-faulty-audio-service"),
         &content_path(directory).join("servizi/audio/programma"),
     )?;
     let session = find(programs, "prova-guasto-audio")?;
@@ -1016,9 +1091,10 @@ fn create_with_test(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     test: &str,
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let program = find(programs, test)?;
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     create(
         directory,
         &["accesso", "sessione"].map(|name| (name, program.clone())),
@@ -1040,7 +1116,7 @@ pub(crate) fn system_key() -> SecretKey {
 }
 
 /// Aggiunge i servizi del sistema e le cartelle che usano.
-fn add_services(directory: &Path) -> Result<(), Error> {
+fn add_services(directory: &Path, architecture: Architecture) -> Result<(), Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let content = content_path(directory);
     for (name, package) in [
@@ -1064,30 +1140,38 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         fs::create_dir_all(content.join(name))?;
         let declaration = root.join(package).join("servizio.txt");
         fs::copy(declaration, service.join("servizio.txt"))?;
-        let program = root.join("target/x86_64-unknown-none/debug").join(binary);
+        let program = architecture.system_programs(&root).join(binary);
         let copy = service.join("programma");
         copy_program(&program, &copy)?;
         // Senza `build.rs` il linker non usa la disposizione di NOVA OS, e a volte va bene lo stesso.
-        nova_elf::Program::parse(&fs::read(&copy)?)
+        nova_elf::Program::parse_for(&fs::read(&copy)?, 0, architecture.machine())
             .map_err(|error| format!("il servizio {name} non si può avviare: {error:?}"))?;
     }
     for (name, directory, program) in [
         (
             "display",
             "graphics/nova-graphics-server",
-            std_library::graphics_server(),
+            std_library::graphics_server(architecture),
         ),
-        ("vpn", "network/nova-vpn-service", std_library::vpn()),
-        ("wifi", "network/nova-wifi-service", std_library::wifi()),
+        (
+            "vpn",
+            "network/nova-vpn-service",
+            std_library::vpn(architecture),
+        ),
+        (
+            "wifi",
+            "network/nova-wifi-service",
+            std_library::wifi(architecture),
+        ),
         (
             nova_clock_protocol::network::FOLLOWER,
             "services/nova-network-time",
-            std_library::network_time(),
+            std_library::network_time(architecture),
         ),
         (
             nova_net_protocol::names::TRANSLATOR,
             "network/nova-encrypted-names",
-            std_library::encrypted_names(),
+            std_library::encrypted_names(architecture),
         ),
     ] {
         let service = content.join("servizi").join(name);
@@ -1297,15 +1381,18 @@ pub(crate) fn reference_windows(example: &str, arguments: &[&str]) -> Result<(),
 pub(crate) fn create_preferences(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let content = content_path(directory);
     fs::create_dir_all(content.join("preferenze"))?;
     fs::write(content.join("preferenze/1001.txt"), DAMAGED_PREFERENCES)?;
     // I servizi si aggiungono prima del volume, quindi il loro posto va preparato qui.
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     copy_program(
-        &root.join("target/x86_64-unknown-none/debug/nova-faulty-preferences-service"),
+        &architecture
+            .system_programs(&root)
+            .join("nova-faulty-preferences-service"),
         &content.join("servizi/preferenze/programma"),
     )?;
     let program = find(programs, "prova-preferenze")?;
@@ -1435,12 +1522,13 @@ pub(crate) fn create_desktop(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     script: Script,
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let others = match script {
         Script::Real => add_prepared(directory, programs)?,
         _ => 0,
     };
-    let programs = prepare_desktop(directory, programs, script)?;
+    let programs = prepare_desktop(directory, programs, script, architecture)?;
     let extra = match script {
         Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
         Script::Craft(index) => crafts::space(index),
@@ -1475,14 +1563,18 @@ fn add_prepared(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<u64, E
 }
 
 /// Aggiorna i programmi del disco di [`create_desktop`]. Utenti, file e applicazioni scaricate restano.
-pub(crate) fn update_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+pub(crate) fn update_desktop(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let new = directory.join("nuovo");
     if new.exists() {
         fs::remove_dir_all(&new)?;
     }
     fs::create_dir_all(&new)?;
     add_prepared(&new, programs)?;
-    let programs = prepare_desktop(&new, programs, Script::Real)?;
+    let programs = prepare_desktop(&new, programs, Script::Real, architecture)?;
     let content = add_programs(&new, &programs)?;
     refresh::refresh(directory, &content)?;
     fs::remove_dir_all(new)?;
@@ -1494,8 +1586,9 @@ pub(crate) fn separate_desktop(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     script: Script,
+    architecture: Architecture,
 ) -> Result<[PathBuf; 2], Error> {
-    let programs = prepare_desktop(directory, programs, script)?;
+    let programs = prepare_desktop(directory, programs, script, architecture)?;
     let [system, data] = separate(directory, &programs)?;
     let folder = "programmi/sistema";
     fs::rename(data.join(folder), system.join(folder))?;
@@ -1507,9 +1600,10 @@ fn prepare_desktop<'a>(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     script: Script,
+    architecture: Architecture,
 ) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     if script == Script::Real {
-        let others = prepare_real(directory, programs)?;
+        let others = prepare_real(directory, programs, architecture)?;
         add_local_store(&content_path(directory))?;
         return Ok(others);
     }
@@ -1598,13 +1692,13 @@ fn prepare_desktop<'a>(
         Script::Repairs => {
             install_files(&content, programs)?;
             install_repairs(&content, programs)?;
-            add_reader(&content)?;
+            add_reader(&content, architecture)?;
             let favorites = "preferita = rustyfiles\npreferita = rustydisks\n";
             (&[(1001, READER)][..], favorites)
         }
         Script::Security | Script::Protected => {
             install_system(&content, programs, "rustysecurity", SECURITY)?;
-            add_reader(&content)?;
+            add_reader(&content, architecture)?;
             let folder = content.join("registro");
             fs::create_dir_all(&folder)?;
             fs::write(folder.join("operazioni.txt"), PAST_OPERATIONS)?;
@@ -1653,10 +1747,14 @@ fn prepare_desktop<'a>(
         | Script::BrowserVideo
         | Script::BrowserFaults
         | Script::BrowserHistory
+        | Script::BrowserHidden
         | Script::BrowserMemory => {
             let is_real = !matches!(
                 script,
-                Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+                Script::BrowserFaults
+                    | Script::BrowserHistory
+                    | Script::BrowserHidden
+                    | Script::BrowserMemory
             );
             install_browser(directory, programs, script)?;
             if script == Script::BrowserSites {
@@ -1841,7 +1939,18 @@ fn prepare_desktop<'a>(
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("firewall.txt"), names_file("altro.prova"))?;
     }
-    if matches!(script, Script::NetworkTime | Script::Names) {
+    if script == Script::BrowserHidden {
+        let folder = content.join("permessi");
+        fs::create_dir_all(&folder)?;
+        fs::write(
+            folder.join("firewall.txt"),
+            names_file(nova_net_simulator::tls::VALID),
+        )?;
+    }
+    if matches!(
+        script,
+        Script::NetworkTime | Script::Names | Script::BrowserHidden
+    ) {
         let folder = content.join("autorita");
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;
@@ -1866,7 +1975,7 @@ fn prepare_desktop<'a>(
         if script == Script::Copies {
             fs::copy(find(programs, "copie")?, content.join("programmi/copie"))?;
         }
-        let mut chosen = with_desktop(directory, programs, "prova-scrivania")?;
+        let mut chosen = with_desktop(directory, programs, "prova-scrivania", architecture)?;
         if matches!(script, Script::Updates | Script::Search) {
             for name in ["scelta-file", "ricerca-aggiornamenti"] {
                 chosen.push((name, find(programs, name)?.clone()));
@@ -1874,7 +1983,7 @@ fn prepare_desktop<'a>(
         }
         return Ok(chosen);
     }
-    add_services(directory)?;
+    add_services(directory, architecture)?;
     if script == Script::Idle {
         write(
             "1000.txt".into(),
@@ -1886,7 +1995,7 @@ fn prepare_desktop<'a>(
     }
     if script == Script::Reader {
         write("1000.txt".into(), READER)?;
-        add_reader(&content)?;
+        add_reader(&content, architecture)?;
     }
     let limits = match script {
         Script::NaturalVoice => Some(EVERY_SPEED),
@@ -1902,7 +2011,7 @@ fn prepare_desktop<'a>(
         fs::write(folder.join("1000.txt"), MUTED_SOUNDS)?;
         // Al primo avvio valgono le scelte dell'ultimo utente.
         fs::write(folder.join("ultimo.txt"), "1000\n")?;
-        add_voice(&content)?;
+        add_voice(&content, architecture)?;
     }
     if limits.is_some() {
         natural_voice::add(&content, limits)?;
@@ -1917,7 +2026,7 @@ fn prepare_desktop<'a>(
 }
 
 /// Aggiunge un lettore dello schermo che scrive nel registro ciò che direbbe.
-fn add_reader(content: &Path) -> Result<(), Error> {
+fn add_reader(content: &Path, architecture: Architecture) -> Result<(), Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let service = content.join("servizi/lettore");
     fs::create_dir_all(&service)?;
@@ -1926,7 +2035,9 @@ fn add_reader(content: &Path) -> Result<(), Error> {
         service.join("servizio.txt"),
     )?;
     copy_program(
-        &root.join("target/x86_64-unknown-none/debug/nova-written-reader"),
+        &architecture
+            .system_programs(&root)
+            .join("nova-written-reader"),
         &service.join("programma"),
     )
 }
@@ -1937,7 +2048,7 @@ const EVERY_SPEED: &str = "velocita = 0\nattesa = 1500000\nanticipo = 1500000\n"
 const NO_PATIENCE: &str = "velocita = 0\nattesa = 0\n";
 
 /// Aggiunge il lettore dello schermo con la voce del sistema.
-fn add_voice(content: &Path) -> Result<(), Error> {
+fn add_voice(content: &Path, architecture: Architecture) -> Result<(), Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let service = content.join("servizi/lettore");
     fs::create_dir_all(&service)?;
@@ -1945,7 +2056,7 @@ fn add_voice(content: &Path) -> Result<(), Error> {
         root.join(std_library::VOICE_DIRECTORY).join("servizio.txt"),
         service.join("servizio.txt"),
     )?;
-    fs::copy(std_library::voice(), service.join("programma"))?;
+    fs::copy(std_library::voice(architecture), service.join("programma"))?;
     let data = content.join("voce");
     let data = data.to_str().ok_or("percorso temporaneo non valido")?;
     voice_example("dati", &[data])
@@ -1987,6 +2098,7 @@ fn add_local_store(content: &Path) -> Result<(), Error> {
 fn prepare_real<'a>(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     let content = content_path(directory);
     let applications = [
@@ -2005,8 +2117,8 @@ fn prepare_real<'a>(
     }
     add_terminal(&content, programs)?;
     install_terminal(&content, programs)?;
-    add_services(directory)?;
-    add_voice(&content)?;
+    add_services(directory, architecture)?;
+    add_voice(&content, architecture)?;
     natural_voice::add(&content, None)?;
     intelligence::add(&content, find(programs, "intelligenza")?)?;
     let content = [
@@ -2914,6 +3026,11 @@ pub(crate) fn reference_components(arguments: &[&str]) -> Result<(), Error> {
     graphics_command(arguments, &["--package", "nova-ui-test"])
 }
 
+/// Da indicare prima di preparare una macchina che non può sospendersi: la scrivania non offre il comando.
+pub(crate) fn expect_no_suspension() {
+    HAS_SUSPENSION.store(false, Ordering::Relaxed);
+}
+
 /// Da indicare prima di preparare una macchina con il processore reale: disegna abbastanza in fretta perché il servizio
 /// grafico, che decide da solo, accenda la trasparenza. In emulazione resta spenta.
 pub(crate) fn expect_transparency() {
@@ -2921,6 +3038,7 @@ pub(crate) fn expect_transparency() {
 }
 
 static IS_TRANSPARENT: AtomicBool = AtomicBool::new(false);
+static HAS_SUSPENSION: AtomicBool = AtomicBool::new(true);
 
 fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {
     graphics_command_with(arguments, options, &[])
@@ -2937,6 +3055,9 @@ fn graphics_command_with(
     if IS_TRANSPARENT.load(Ordering::Relaxed) {
         cargo.env("NOVA_TRASPARENZA", "accesa");
     }
+    if !HAS_SUSPENSION.load(Ordering::Relaxed) {
+        cargo.env("NOVA_SOSPENSIONE", "assente");
+    }
     image::execute(
         cargo
             .envs(variables.iter().copied())
@@ -2951,7 +3072,11 @@ fn graphics_command_with(
 
 /// Confronta le schermate con quelle che lo stesso programma disegna su Linux. Le copia nella cartella
 /// `output`, così si possono guardare.
-pub(crate) fn check_graphics(directory: &Path, output: &Path) -> Result<(), Error> {
+pub(crate) fn check_graphics(
+    architecture: Architecture,
+    directory: &Path,
+    output: &Path,
+) -> Result<(), Error> {
     let volume = extract(directory)?;
     let expected = directory.join("linux");
     fs::create_dir_all(&expected)?;
@@ -2962,7 +3087,15 @@ pub(crate) fn check_graphics(directory: &Path, output: &Path) -> Result<(), Erro
         let name = format!("{theme}.png");
         let drawn = read_file(&volume, &format!("/dati/{name}"))?;
         fs::write(output.join(&name), &drawn)?;
-        if drawn != fs::read(expected.join(&name))? {
+        let reference = expected.join(&name);
+        if architecture == Architecture::Arm64 {
+            // Una moltiplicazione e la somma che segue sono una sola operazione, che arrotonda una volta invece di due.
+            let images = [output.join(&name), reference];
+            let [Some(drawn), Some(reference)] = images.each_ref().map(|path| path.to_str()) else {
+                return Err("percorso non valido".into());
+            };
+            reference_program(&["run", "--", "confronta", drawn, reference])?;
+        } else if drawn != fs::read(reference)? {
             return Err(format!("{name} non coincide con quella di Linux").into());
         }
     }
@@ -2996,7 +3129,7 @@ pub(crate) fn copy_program(source: &Path, target: &Path) -> Result<(), Error> {
 
 /// Come [`check`], per il registro delle operazioni: ogni avvio può essere stato interrotto prima di
 /// aggiornarlo, tranne l'ultimo.
-pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
+pub(crate) fn check_system(directory: &Path, architecture: Architecture) -> Result<(), Error> {
     let volume = extract(directory)?;
     let operations = read_operations(&volume)?;
     let expected = [
@@ -3020,17 +3153,24 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
         return Err(format!("scelte alterate non segnalate: {operations:#?}").into());
     }
     let report = String::from_utf8(read_file(&volume, "/diagnostica/sistema.txt")?)?;
-    for line in [
+    // Dispositivi integrati nella macchina virtuale.
+    let integrated: &[&str] = match architecture {
+        Architecture::X86_64 => &[
+            "- 8086:2918, collegamento interno: nessun driver necessario",
+            "- 8086:2922, disco: sata",
+            "- 8086:2930, bus: NESSUN DRIVER",
+        ],
+        Architecture::Arm64 => &["- 1b36:0008, collegamento interno: nessun driver necessario"],
+    };
+    let expected = [
         "- 1af4:1042, disco: disco",
-        "- 8086:2918, collegamento interno: nessun driver necessario",
-        "- 8086:2922, disco: sata",
-        "- 8086:2930, bus: NESSUN DRIVER",
         "- registro: avviato",
         "- rete: escluso, manca un dispositivo utilizzabile",
         "- errato: ESCLUSO, dichiarazione errata o dipendenza mancante",
         "- vuoto: ESCLUSO, dichiarazione errata o dipendenza mancante",
-    ] {
-        if !report.lines().any(|found| found == line) {
+    ];
+    for line in expected.iter().chain(integrated) {
+        if !report.lines().any(|found| found == *line) {
             return Err(format!("manca \"{line}\" nella diagnostica:\n{report}").into());
         }
     }

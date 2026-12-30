@@ -327,55 +327,78 @@ impl Ext4FileSystem {
         block_dev: &mut Jbd2Dev<B>,
         global_block: AbsoluteBN,
     ) -> Ext4Result<()> {
-        let (group_idx, block_in_group) = self.block_allocator.global_to_group(global_block)?;
-        let bitmap_block;
-        let cache_key;
-        {
-            let desc = self
-                .get_group_desc(group_idx)
+        self.free_blocks(block_dev, global_block, 1)
+    }
+
+    /// Frees `count` physically contiguous data blocks. The bitmap of each
+    /// group is verified and its checksum updated once, not once per block.
+    pub fn free_blocks<B: BlockIo>(
+        &mut self,
+        block_dev: &mut Jbd2Dev<B>,
+        first: AbsoluteBN,
+        count: u32,
+    ) -> Ext4Result<()> {
+        let mut done = 0;
+        while done < count {
+            let start = first.checked_add(done)?;
+            let (group_idx, block_in_group) = self.block_allocator.global_to_group(start)?;
+            let left_in_group = self
+                .superblock
+                .s_blocks_per_group
+                .checked_sub(block_in_group.raw())
+                .filter(|left| *left > 0)
                 .ok_or(Ext4Error::corrupted())?;
-            if desc.is_block_bitmap_uninit() {
-                return Err(
-                    Ext4Error::corrupted().with_operation("free_block:uninitialized_bitmap")
-                );
-            }
-            bitmap_block = AbsoluteBN::new(desc.block_bitmap());
-            cache_key = CacheKey::new_block(group_idx);
+            let length = left_in_group.min(count - done);
+            self.free_blocks_in_group(block_dev, group_idx, block_in_group, length)?;
+            done += length;
         }
+        Ok(())
+    }
 
-        let mut free_ok = Ok(());
-        let mut did_free = true;
+    fn free_blocks_in_group<B: BlockIo>(
+        &mut self,
+        block_dev: &mut Jbd2Dev<B>,
+        group_idx: BGIndex,
+        first: RelativeBN,
+        count: u32,
+    ) -> Ext4Result<()> {
+        let desc = *self
+            .get_group_desc(group_idx)
+            .ok_or(Ext4Error::corrupted())?;
+        if desc.is_block_bitmap_uninit() {
+            return Err(Ext4Error::corrupted().with_operation("free_block:uninitialized_bitmap"));
+        }
+        let bitmap_block = AbsoluteBN::new(desc.block_bitmap());
+        let cache_key = CacheKey::new_block(group_idx);
+        let has_checksum = ext4_superblock_has_metadata_csum(&self.superblock);
 
-        if ext4_superblock_has_metadata_csum(&self.superblock) {
-            let (uninit, desc) = {
-                let gdesc = self
-                    .get_group_desc(group_idx)
-                    .ok_or(Ext4Error::corrupted())?;
-                (gdesc.is_block_bitmap_uninit(), *gdesc)
-            };
-            if !uninit {
-                let bm = self
-                    .bitmap_cache
-                    .get_or_load(block_dev, cache_key, bitmap_block)?;
-                let expected = ext4_block_bitmap_csum32(&self.superblock, &bm.data);
-                if !desc.block_bitmap_csum_matches(&self.superblock, expected) {
-                    return Err(Ext4Error::checksum());
-                }
+        if has_checksum {
+            let bm = self
+                .bitmap_cache
+                .get_or_load(block_dev, cache_key, bitmap_block)?;
+            let expected = ext4_block_bitmap_csum32(&self.superblock, &bm.data);
+            if !desc.block_bitmap_csum_matches(&self.superblock, expected) {
+                return Err(Ext4Error::checksum());
             }
         }
+        let mut result = Ok(());
+        let mut freed = Vec::new();
         self.bitmap_cache
             .modify(block_dev, cache_key, bitmap_block, |data| {
-                free_ok = match self.block_allocator.free_block(data, block_in_group) {
-                    Ok(()) => Ok(()),
-                    Err(err) if err.kind() == Ext4ErrorKind::NotFound => {
-                        did_free = false;
-                        Ok(())
+                for offset in 0..count {
+                    let block = RelativeBN::new(first.raw() + offset);
+                    match self.block_allocator.free_block(data, block) {
+                        Ok(()) => freed.push(block),
+                        Err(err) if err.kind() == Ext4ErrorKind::NotFound => {}
+                        Err(err) => {
+                            result = Err(err);
+                            break;
+                        }
                     }
-                    Err(err) => Err(err),
-                };
+                }
             })?;
 
-        if ext4_superblock_has_metadata_csum(&self.superblock) {
+        if has_checksum {
             let sb = self.superblock;
             let updated_data = self
                 .bitmap_cache
@@ -388,22 +411,26 @@ impl Ext4FileSystem {
                 .ok_or(Ext4Error::corrupted())?;
             desc_mut.update_bitmap_checksums(&sb, Some(&updated_data), None);
         }
-        free_ok?;
+        result?;
 
-        if !did_free {
+        if freed.is_empty() {
             return Ok(());
         }
-        block_dev.defer_block_reuse(group_idx, block_in_group);
+        for block in &freed {
+            block_dev.defer_block_reuse(group_idx, *block);
+        }
 
         let desc = self
             .get_group_desc_mut(group_idx)
             .ok_or(Ext4Error::corrupted())?;
-        let before = desc.free_blocks_count();
-        let new_count = before.saturating_add(1);
+        let new_count = desc.free_blocks_count().saturating_add(freed.len() as u32);
         desc.bg_free_blocks_count_lo = (new_count & 0xFFFF) as u16;
         desc.bg_free_blocks_count_hi = (new_count >> 16) as u16;
         self.sync_group_descriptor_if_needed(block_dev, group_idx)?;
-        let free_blocks = self.superblock.free_blocks_count().saturating_add(1);
+        let free_blocks = self
+            .superblock
+            .free_blocks_count()
+            .saturating_add(freed.len() as u64);
         self.superblock.s_free_blocks_count_lo = (free_blocks & 0xFFFF_FFFF) as u32;
         self.superblock.s_free_blocks_count_hi = (free_blocks >> 32) as u32;
         Ok(())

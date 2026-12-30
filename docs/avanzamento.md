@@ -193,7 +193,8 @@ Peso 4, conclusa.
 - QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
 - QEMU, `nomi-cifrati`: nomi DNS cifrati con il server scelto da un amministratore, mai in chiaro
 - QEMU, `wifi`: indirizzo della scheda Wi-Fi diverso in ogni rete, oppure quello del costruttore se lo si sceglie
-- da fare: altre protezioni della riservatezza, come il nome del sito nascosto all'inizio delle connessioni
+- QEMU, `browser-nome-nascosto`: nome del sito nascosto a chi osserva la rete, con NOVA Browser e i siti che lo permettono
+- da fare: certificati revocati riconosciuti nelle connessioni cifrate
 - da fare: Network Performance Engine
 
 ## Fase 11: Audio
@@ -447,11 +448,11 @@ Peso 8, in corso.
 
 Peso 6, non iniziata.
 
-- da fare: NOVA Intelligence Core e Context Engine
+- QEMU, `intelligenza`: NOVA Intelligence Core e Context Engine
 - QEMU, `intelligenza`: AI locale
 - da fare: assistente
 - da fare: consigli su risorse e sicurezza
-- da fare: permessi e riservatezza dell'AI
+- QEMU, `intelligenza`: permessi e riservatezza dell'AI
 - da fare: automazioni
 - da fare: AI nel cloud, facoltativa
 - da fare: strumenti per sviluppatori
@@ -468,7 +469,9 @@ Peso 4, non iniziata.
 - QEMU, `arm64-driver`: driver
 - da fare: isolamento dei dispositivi con SMMU
 - da fare: programmi per Linux su ARM64
-- da fare: sistema completo in emulazione
+- QEMU, `arm64-sistema`: sistema completo in emulazione
+- da fare: installazione, aggiornamenti e Secure Boot su ARM64
+- da fare: applicazioni e kit di sviluppo per più architetture
 - da fare: prove su dispositivi fisici
 
 ## Fase 19: Qualità, sicurezza, distribuzione e supporto

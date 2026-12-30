@@ -43,6 +43,7 @@ const TUNNEL_START: u32 = 10;
 const TUNNEL_STOP: u32 = 11;
 const TUNNEL_STATUS: u32 = 12;
 const NAMES: u32 = 13;
+const FIND_KEYS: u32 = 14;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -79,6 +80,8 @@ pub mod reply {
     pub const TUNNEL_STATUS: u32 = 14;
     /// Handle: canale per i messaggi di [`super::names`].
     pub const NAMES: u32 = 15;
+    /// Dati: [`super::names::Keys`]. Arriva come [`ADDRESSES`], dopo [`RESOLVING`].
+    pub const KEYS: u32 = 16;
 }
 
 /// Che cosa può fare un programma oltre a collegarsi a Internet.
@@ -149,6 +152,9 @@ pub enum Request<'a> {
     Bind(SocketAddr),
     /// Chiede gli indirizzi di un nome.
     Resolve(&'a str),
+    /// Chiede le chiavi con cui un sito fa nascondere il proprio nome. Se i nomi si traducono in chiaro non ce ne sono
+    /// mai: chi osserva la rete lo ha già letto.
+    FindKeys(&'a str),
     /// Chiede di sapere quando il cavo viene collegato o scollegato.
     Watch,
     /// Aggiunge elementi alla prossima VPN. Come le tre richieste seguenti vale solo per il servizio
@@ -194,6 +200,9 @@ impl<'a> Request<'a> {
             (RESOLVE, data) if (1..=MAX_NAME).contains(&data.len()) => {
                 str::from_utf8(data).ok().map(Self::Resolve)
             }
+            (FIND_KEYS, data) if (1..=MAX_NAME).contains(&data.len()) => {
+                str::from_utf8(data).ok().map(Self::FindKeys)
+            }
             (CONNECT, data) => decode_address(data).map(Self::Connect),
             _ => None,
         }
@@ -229,11 +238,16 @@ impl<'a> Request<'a> {
                 buffer[2..2 + length].copy_from_slice(&name[..length]);
                 (SHARE_APPLICATION, 2 + length)
             }
-            Self::Resolve(name) => {
+            Self::Resolve(name) | Self::FindKeys(name) => {
+                let kind = if matches!(self, Self::Resolve(_)) {
+                    RESOLVE
+                } else {
+                    FIND_KEYS
+                };
                 let name = name.as_bytes();
                 let length = name.len().min(MAX_LENGTH);
                 buffer[..length].copy_from_slice(&name[..length]);
-                (RESOLVE, length)
+                (kind, length)
             }
             Self::Connect(address) => (CONNECT, write_address(*address, buffer)),
             Self::Listen(address) => (LISTEN, write_address(*address, buffer)),
@@ -524,6 +538,10 @@ mod tests {
             let (kind, data, length) = encode(name);
             let request = Request::decode(kind, &data[..length]);
             assert_eq!(request, Some(Request::Resolve(name)));
+            let mut data = [0; MAX_LENGTH];
+            let (kind, length) = Request::FindKeys(name).encode(&mut data);
+            let request = Request::decode(kind, &data[..length]);
+            assert_eq!(request, Some(Request::FindKeys(name)));
         }
         for name in ["", str::from_utf8(&[b'a'; 1000]).unwrap()] {
             let (kind, data, length) = encode(name);

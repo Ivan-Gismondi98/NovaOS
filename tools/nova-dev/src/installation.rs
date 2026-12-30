@@ -17,6 +17,7 @@ use nova_installer::{Area, Data, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_vfs::{FileSystem, Kind, Name, Position};
 
+use crate::architecture::Architecture;
 use crate::desktop::Script;
 use crate::scenario::{Devices, Medium};
 use crate::{Error, disk, encrypted, external, image, installed, volume};
@@ -151,11 +152,16 @@ pub(crate) fn create(
     devices: Devices,
 ) -> Result<(), Error> {
     let [system, data] = if devices == Devices::Blank(Medium::Encrypted) {
-        let parts = volume::separate_desktop(directory, programs, Script::EncryptedSetup)?;
+        let parts = volume::separate_desktop(
+            directory,
+            programs,
+            Script::EncryptedSetup,
+            Architecture::X86_64,
+        )?;
         remove_files(&parts[1])?;
         parts
     } else {
-        volume::separate_contents(directory, programs)?
+        volume::separate_contents(directory, programs, Architecture::X86_64)?
     };
     let system_volume = directory.join(SYSTEM_VOLUME);
     volume::format_sealed(&system, &system_volume, SIZES.system * SECTOR as u64)?;
