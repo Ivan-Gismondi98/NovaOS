@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use nova_ethernet::{Broken, HEADER};
 use nova_ethernet_port::Port;
-use nova_radio::{DESCRIBE, Description, Envelope, MAX_FRAME, OPEN, PROTOCOL, TUNE, reply};
+use nova_radio::{
+    DESCRIBE, Description, Envelope, MAX_FRAME, OPEN, PROTOCOL, SET_ADDRESS, TUNE, reply,
+};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
 use nova_wifi::Reception;
@@ -22,6 +24,7 @@ pub(crate) struct Radio {
     pub(crate) address: [u8; 6],
     pub(crate) channels: Vec<u8>,
     tuned: Option<u8>,
+    own: Option<[u8; 6]>,
 }
 
 impl Radio {
@@ -47,6 +50,7 @@ impl Radio {
             channel,
             port,
             tuned: None,
+            own: None,
         })
     }
 
@@ -71,6 +75,19 @@ impl Radio {
                 .is_some_and(|received| received.kind == reply::TUNED);
         self.tuned = Some(channel);
         is_tuned
+    }
+
+    /// Indirizzo a cui la scheda risponde. Falso se la radio non risponde più.
+    pub(crate) fn set_address(&mut self, address: [u8; 6]) -> bool {
+        if self.own == Some(address) {
+            return true;
+        }
+        // Come per il canale, i messaggi già consegnati partono prima.
+        let is_changed = self.port.notify().is_ok()
+            && ask(&self.channel, SET_ADDRESS, &address, &mut [])
+                .is_some_and(|received| received.kind == reply::MOVED);
+        self.own = Some(address);
+        is_changed
     }
 
     /// Consegna a `use_frame` i messaggi arrivati, al massimo `limit`. Restituisce quanti erano.

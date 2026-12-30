@@ -51,6 +51,9 @@ pub enum Problem {
 #[derive(Debug)]
 pub struct Choice {
     pub ssid: Ssid,
+    /// Indirizzo con cui il computer si presenta a questa rete. Se è diverso per ognuna, chi ne gestisce o ne ascolta più
+    /// d'una non riconosce il computer.
+    pub address: Address,
     pub credentials: Credentials,
     /// La rete non dice il proprio nome: per trovarla bisogna chiamarla, e chi ascolta lo scopre.
     pub is_hidden: bool,
@@ -77,10 +80,11 @@ struct Search {
 
 /// Una scheda, che usa una rete alla volta e vi torna da sola se il collegamento cade.
 ///
-/// Chi la usa sintonizza la radio su [`Self::channel`], consegna ciò che riceve a [`Self::receive`], chiama
+/// Chi la usa sintonizza la radio su [`Self::channel`], le dà l'indirizzo [`Self::address`], consegna ciò che riceve a [`Self::receive`], chiama
 /// [`Self::tick`] entro [`Self::next`] e poi trasmette ciò che restituisce [`Self::transmit`].
 pub struct Wireless {
-    own: Address,
+    /// Indirizzo usato quando nessuna rete è in uso.
+    visitor: Address,
     channels: Vec<u8>,
     station: Station,
     target: Option<Target>,
@@ -97,14 +101,15 @@ pub struct Wireless {
 }
 
 impl Wireless {
-    /// `channels` sono quelli su cui la scheda può trasmettere. `None` se non ce ne sono.
+    /// `visitor` è l'indirizzo con cui cerca le reti; `channels` i canali su cui la scheda può trasmettere. `None` se non
+    /// ce ne sono.
     #[must_use]
-    pub fn new(own: Address, channels: &[u8]) -> Option<Self> {
+    pub fn new(visitor: Address, channels: &[u8]) -> Option<Self> {
         Some(Self {
-            own,
+            visitor,
             last_channel: *channels.first()?,
             channels: channels.to_vec(),
-            station: Station::new(own),
+            station: Station::new(visitor),
             target: None,
             search: None,
             probes: Vec::new(),
@@ -115,10 +120,22 @@ impl Wireless {
         })
     }
 
-    /// Indirizzo della scheda.
+    /// Indirizzo che la radio deve avere ora.
     #[must_use]
-    pub fn own(&self) -> Address {
-        self.own
+    pub fn address(&self) -> Address {
+        let is_used = self.station.channel().is_some();
+        if is_used {
+            self.station.own()
+        } else {
+            self.visitor
+        }
+    }
+
+    /// Cambia l'indirizzo con cui cerca le reti. Una ricerca in corso finisce con quello di prima.
+    pub fn set_visitor(&mut self, address: Address) {
+        if self.search.is_none() {
+            self.visitor = address;
+        }
     }
 
     /// Cerca le reti vicine, se non lo sta già facendo.
@@ -347,14 +364,15 @@ impl Wireless {
     /// Inizia l'ascolto del canale raggiunto, e chiede alle reti di farsi sentire.
     fn visit(&mut self, now: Duration) {
         let is_away = self.station.channel().is_some();
+        let own = self.address();
         if let Some(search) = &mut self.search {
             search.until = now + if is_away { SHORT_LISTENING } else { LISTENING };
             self.last_channel = self.channels[search.index];
             let choice = self.target.as_ref().map(|target| &target.choice);
             let hidden = choice.filter(|choice| choice.is_hidden);
-            self.probes = vec![probe_request(self.own, None)];
+            self.probes = vec![probe_request(own, None)];
             self.probes
-                .extend(hidden.map(|choice| probe_request(self.own, Some(&choice.ssid))));
+                .extend(hidden.map(|choice| probe_request(own, Some(&choice.ssid))));
         }
     }
 
@@ -391,6 +409,10 @@ impl Wireless {
                 return;
             };
             let (ssid, credentials) = (&choice.ssid, &choice.credentials);
+            if self.station.own() != choice.address {
+                // Anche i numeri dei messaggi ripartono: continuando dai precedenti direbbero chi è.
+                self.station = Station::new(choice.address);
+            }
             let joined = self
                 .station
                 .connect(network, ssid, credentials, random, now);
