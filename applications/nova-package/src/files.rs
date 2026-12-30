@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 /// File di un pacchetto.
-pub const MAX_FILES: usize = 4096;
+pub const MAX_FILES: usize = 16_384;
 /// Byte di tutti i contenuti: 16 GiB.
 const MAX_CONTENT: u64 = 16 << 30;
 /// Caratteri di un pacchetto di [`nova_app_manifest::Kind::Fonts`], in un solo file OpenType.

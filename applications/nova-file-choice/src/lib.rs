@@ -113,6 +113,12 @@ impl Pending {
         Ok(Self(channel))
     }
 
+    /// Come [`Self::path_to_open`], per una cartella. `.` sono i documenti stessi.
+    pub fn path_of_folder(channel: Channel) -> Result<Self, CallError> {
+        send_text(&channel, protocol::FOLDER_PATH, "")?;
+        Ok(Self(channel))
+    }
+
     /// Il percorso scelto, dalla cartella dei documenti, o niente se l'utente ha rinunciato. Assente finché non decide.
     pub fn path(&self) -> Option<Option<String>> {
         self.text(protocol::PATH)
@@ -258,13 +264,18 @@ pub enum Request {
     OpenPath(Wanted),
     /// Dove creare un file, con il nome proposto.
     SavePath(String),
+    /// Quale cartella dei documenti usare. Come sopra.
+    FolderPath,
 }
 
 impl Request {
     /// Vero se il programma vuole sapere dove si trova il file.
     #[must_use]
     pub fn wants_path(&self) -> bool {
-        matches!(self, Self::OpenPath(_) | Self::SavePath(_))
+        matches!(
+            self,
+            Self::OpenPath(_) | Self::SavePath(_) | Self::FolderPath
+        )
     }
 }
 
@@ -284,6 +295,7 @@ impl Asker {
             (PROTOCOL, protocol::OPEN_PARTS) => Request::OpenParts(Wanted::decode(data)?),
             (PROTOCOL, protocol::OPEN_PATH) => Request::OpenPath(Wanted::decode(data)?),
             (PROTOCOL, protocol::SAVE_PATH) => Request::SavePath(str::from_utf8(data).ok()?.into()),
+            (PROTOCOL, protocol::FOLDER_PATH) => Request::FolderPath,
             (PROTOCOL, protocol::SAVE) => {
                 let [memory, ..] = received.handles;
                 Request::Save(read(data, SharedMemory(memory?))?)

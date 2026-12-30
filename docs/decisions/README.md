@@ -473,4 +473,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0320](0320-annullare-nei-campi-di-testo.md) | Annullare nei campi di testo | Approvata, dettagli da rivedere |
 | [0321](0321-scegliere-un-file-nei-programmi-linux.md) | Scegliere un file nei programmi per Linux | Da rivedere |
 | [0322](0322-portale-per-scegliere-un-file.md) | Il portale di Linux per scegliere un file | Da rivedere |
+| [0323](0323-programmi-che-collaborano.md) | Programmi che collaborano: messaggi con file, memoria e attese in comune | Da rivedere |
 | [0324](0324-audio-e-video.md) | Audio e video in NOVA Browser | Prima tappa approvata, dettagli da rivedere |
+| [0326](0326-file-osservati-sveglie-e-prese.md) | File osservati, sveglie, prese con un nome e scelta di una cartella per i programmi Linux | Da rivedere |

@@ -372,7 +372,9 @@ Peso 3, conclusa.
 - QEMU, `photocraft`: le altre quattordici applicazioni ufficiali di ArtCraft si aprono e, tranne StencilCraft, si chiudono, ognuna con lo scenario che ha il suo nome
 - da fare: documenti veri nelle altre quattordici applicazioni di ArtCraft e chiusura di StencilCraft
 - QEMU, `notepadrr`: NotepadRR ufficiale salva un testo, con il portale di Linux per scegliere un file
-- da fare: RSCode e VSCodium
+- QEMU, `linux`: programmi formati da più processi, che si scambiano messaggi con file allegati e usano la stessa memoria
+- QEMU, `rscode`: RSCode ufficiale apre una cartella, avvia le estensioni, modifica un file e lo salva
+- da fare: VSCodium
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file
 - da fare: trascinamento tra i programmi con finestre e le altre applicazioni

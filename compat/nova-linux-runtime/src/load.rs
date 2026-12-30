@@ -5,11 +5,12 @@ use alloc::vec::Vec;
 use core::arch::x86_64::__cpuid;
 
 use nova_linux_abi::{Auxiliary, Errno, Executable, MAX_PATH, PAGE, ProgramError, Start, absolute};
-use nova_rt::{PLACED_END, PLACED_START};
+use nova_rt::PLACED_START;
 
 use crate::calls;
 use crate::files::{Files, flags};
 use crate::memory::{Memory, READ_WRITE};
+use crate::shared::PROGRAM_END;
 
 /// Più piccolo che su Linux: una sola richiesta non può superare le pagine concesse al processo, che sono poche
 /// in quelli avviati da altri.
@@ -138,7 +139,7 @@ fn find_interpreter(
     // Il nome termina con uno zero.
     let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
     let (file, head, length) = open(files, path).map_err(|_| Refusal::Interpreter)?;
-    match Executable::parse(&head, length, 0..PLACED_END) {
+    match Executable::parse(&head, length, 0..PROGRAM_END) {
         Ok(program) if program.is_movable && program.interpreter.is_none() => {
             Ok(Some((program, file)))
         }
@@ -188,7 +189,7 @@ impl Image {
             arguments,
         } = self;
         files.set_program(&path);
-        let mut memory = Memory::new(PLACED_END - random_shift()?);
+        let mut memory = Memory::new(PROGRAM_END - random_shift()?);
         let shift = if program.is_movable {
             MOVABLE_START + random_shift()?
         } else {

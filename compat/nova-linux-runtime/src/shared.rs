@@ -1,338 +1,370 @@
-//! Memoria condivisa attraverso un file senza nome, come quella creata da `memfd_create`.
+//! Memoria condivisa attraverso un file senza nome, come quella creata da `memfd_create`, anche tra i processi
+//! dell'applicazione.
 //!
-//! Il contenuto si trova in un solo posto alla volta: qui, oppure tra gli indirizzi del programma finché lui lo vede. Chi
-//! lo vede più volte riceve sempre gli stessi indirizzi.
+//! Il contenuto sta in pagine che ognuno di loro può mettere tra i propri indirizzi. La prima non si vede mai: contiene la
+//! lunghezza, che così è una sola per tutti. Per leggere e scrivere con le chiamate di sistema il traduttore tiene il file
+//! anche in una finestra propria, a indirizzi che il programma non può avere.
 
-use alloc::rc::{Rc, Weak};
-use alloc::vec;
+use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, UnsafeCell};
 use core::ops::Range;
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
 
-use nova_linux_abi::{Access, Errno, PAGE, round_up};
+use nova_linux_abi::{Access, Areas, Errno, PAGE, round_up};
+use nova_rt::placed::{SharedPages, remove};
+use nova_rt::{MAX_SHARED_PAGES, PLACED_END, PlacedAccess};
 
-use crate::memory::{DISCARD, Memory, READ_WRITE};
+use crate::memory::{Memory, READ_WRITE, encode, outside, overlap};
+use crate::threads::Lock;
 
-/// Indirizzi tenuti liberi dopo un file che si è già allungato, perché possa farlo ancora senza spostarsi: ogni volta si
-/// copierebbe per intero. Non occupano memoria.
-const SPARE: u64 = 1 << 30;
+/// Fine degli indirizzi per il programma. Da qui in poi ci sono le finestre.
+pub(crate) const PROGRAM_END: u64 = PLACED_END - (128 << 30);
+/// Lunghezza massima di un file: una pagina è per la lunghezza stessa.
+const LONGEST: u64 = (MAX_SHARED_PAGES - 1) * PAGE;
+const SMALLEST_WINDOW: u64 = 16 * PAGE;
 
-#[derive(Default)]
+/// Finestre in uso.
+struct Windows {
+    lock: Lock,
+    areas: UnsafeCell<Areas>,
+}
+
+// SAFETY: le usa un thread alla volta, con il blocco.
+unsafe impl Sync for Windows {}
+
+static WINDOWS: Windows = Windows {
+    lock: Lock::new(),
+    areas: UnsafeCell::new(Areas::new(PROGRAM_END..PLACED_END)),
+};
+
+impl Windows {
+    fn with<T>(&self, operation: impl FnOnce(&mut Areas) -> T) -> T {
+        self.lock.lock();
+        // SAFETY: il blocco è di questo thread, e nessuna delle operazioni qui sotto lo richiede di nuovo.
+        let result = operation(unsafe { &mut *self.areas.get() });
+        self.lock.unlock();
+        result
+    }
+}
+
+/// Toglie una finestra, che nessuno usa più.
+fn close(window: &Range<u64>) {
+    if !window.is_empty() {
+        // SAFETY: solo il file la conosceva, e qui vi rinuncia.
+        let result = unsafe { remove(window.start as usize, length(window) as usize) };
+        assert!(result.is_ok(), "finestra non coerente: {window:x?}");
+    }
+}
+
+/// Le finestre di questo processo, che avrà anche una sua copia: le toglie [`close_copied`].
+pub(crate) fn windows() -> Vec<u64> {
+    WINDOWS.with(|areas| {
+        let count = areas.all().len() as u64;
+        let limits = areas.all().iter();
+        let limits = limits.flat_map(|area| [area.range.start, area.range.end]);
+        [count].into_iter().chain(limits).collect()
+    })
+}
+
+/// In una copia toglie le finestre dell'originale. Restituisce ciò che segue i numeri di [`windows`].
+pub(crate) fn close_copied(words: &[u64]) -> Option<&[u64]> {
+    let (count, rest) = words.split_first()?;
+    let count = usize::try_from(*count).ok()?.checked_mul(2)?;
+    let (limits, rest) = rest.split_at_checked(count)?;
+    for [start, end] in limits.as_chunks().0 {
+        close(&(*start..*end));
+    }
+    Some(rest)
+}
+
+fn length(range: &Range<u64>) -> u64 {
+    range.end - range.start
+}
+
 pub(crate) struct MemoryFile {
-    length: Cell<u64>,
-    /// Oltre la sua fine ci sono zeri. Non è aggiornato mentre il programma vede il file.
-    content: RefCell<Vec<u8>>,
-    /// Dove il programma vede il file, dall'inizio.
-    place: Cell<Option<(u64, u64)>>,
+    pages: SharedPages,
+    /// Parte che il traduttore può raggiungere, dalla prima pagina in poi.
+    window: Cell<(u64, u64)>,
 }
 
-/// Indirizzi del programma in cui si vede un file.
-pub(crate) struct View {
-    file: Weak<MemoryFile>,
-    whole: Range<u64>,
-    /// Fine degli indirizzi tenuti liberi dopo [`Self::whole`].
-    spare: u64,
-    /// Parti che il programma ha chiesto e non ha ancora tolto. Senza, il contenuto resta qui finché il file è aperto:
-    /// spostarlo occuperebbe anche le pagine mai usate, e certi programmi riservano molto più di ciò che usano.
-    used: Vec<Range<u64>>,
-}
-
-/// Le parti di `range` fuori da `other`.
-fn outside(range: &Range<u64>, other: &Range<u64>) -> impl Iterator<Item = Range<u64>> + use<> {
-    let before = range.start..range.end.min(other.start);
-    let after = range.start.max(other.end)..range.end;
-    [before, after].into_iter().filter(|part| !part.is_empty())
-}
-
-fn overlap(first: &Range<u64>, second: &Range<u64>) -> bool {
-    first.start < second.end && second.start < first.end
+impl Drop for MemoryFile {
+    fn drop(&mut self) {
+        let (start, end) = self.window.get();
+        self.drop_window(&(start..end));
+    }
 }
 
 impl MemoryFile {
-    pub(crate) fn new(content: Vec<u8>) -> Self {
+    pub(crate) fn new() -> Result<Rc<Self>, Errno> {
+        let pages = SharedPages::new().map_err(|_| Errno::NoMemory)?;
+        Ok(Rc::new(Self::from_pages(pages)))
+    }
+
+    pub(crate) fn from_pages(pages: SharedPages) -> Self {
         Self {
-            length: Cell::new(content.len() as u64),
-            content: RefCell::new(content),
-            place: Cell::new(None),
+            pages,
+            window: Cell::new((0, 0)),
         }
+    }
+
+    pub(crate) fn with_content(content: &[u8]) -> Result<Rc<Self>, Errno> {
+        let file = Self::new()?;
+        file.write(0, content)?;
+        Ok(file)
+    }
+
+    pub(crate) fn pages(&self) -> &SharedPages {
+        &self.pages
+    }
+
+    fn drop_window(&self, window: &Range<u64>) {
+        if !window.is_empty() {
+            close(window);
+            WINDOWS.with(|areas| drop(areas.remove(window)));
+        }
+    }
+
+    /// Inizio della finestra, che comprende almeno i primi `end` byte del contenuto.
+    fn window(&self, end: u64) -> Result<u64, Errno> {
+        let (start, last) = self.window.get();
+        let needed = end.checked_add(PAGE).and_then(round_up);
+        let needed = needed
+            .filter(|needed| *needed <= LONGEST + PAGE)
+            .ok_or(Errno::TooLarge)?;
+        if needed <= last - start {
+            return Ok(start);
+        }
+        // Crescendo del doppio, un file che si allunga poco alla volta la cambia di rado.
+        let size = needed
+            .max(SMALLEST_WINDOW)
+            .max((2 * (last - start)).min(LONGEST + PAGE));
+        let new = WINDOWS.with(|areas| {
+            let start = areas.find_free(size).map_err(|_| Errno::NoMemory)?;
+            areas.insert(start..start + size, READ_WRITE);
+            Ok(start..start + size)
+        })?;
+        let access = PlacedAccess {
+            read: true,
+            write: true,
+            execute: false,
+        };
+        let result = self
+            .pages
+            .place(0, new.start as usize, size as usize, access);
+        if result.is_err() {
+            WINDOWS.with(|areas| drop(areas.remove(&new)));
+            return Err(Errno::NoMemory);
+        }
+        self.window.set((new.start, new.end));
+        self.drop_window(&(start..last));
+        Ok(new.start)
+    }
+
+    /// La lunghezza, in comune con gli altri processi.
+    fn shared_length(&self) -> Result<&AtomicU64, Errno> {
+        let start = self.window(0)?;
+        // SAFETY: la finestra esiste, è allineata e tutti usano questi byte solo come numero atomico. Il riferimento
+        // non dura più della funzione che lo usa, che intanto non cambia la finestra.
+        Ok(unsafe { AtomicU64::from_ptr(ptr::with_exposed_provenance_mut(start as usize)) })
+    }
+
+    /// Byte del contenuto, da copiare o da cambiare subito.
+    fn at(&self, range: &Range<u64>) -> Result<*mut u8, Errno> {
+        let start = self.window(range.end)? + PAGE + range.start;
+        Ok(ptr::with_exposed_provenance_mut(start as usize))
     }
 
     pub(crate) fn length(&self) -> u64 {
-        self.length.get()
+        // Senza una finestra nessuno potrebbe nemmeno leggerlo.
+        self.shared_length()
+            .map_or(0, |length| length.load(Ordering::Acquire).min(LONGEST))
     }
 
     /// Ciò che si aggiunge vale zero.
-    pub(crate) fn set_length(&self, memory: &mut Memory, length: u64) -> Result<(), Errno> {
+    pub(crate) fn set_length(&self, length: u64) -> Result<(), Errno> {
         if length > i64::MAX as u64 {
             return Err(Errno::Invalid);
         }
-        let old = self.length.get();
-        if let Some((start, end)) = self.place.get() {
-            // Se poi si allunga, il programma deve rivedere zeri. Le pagine intere si restituiscono al sistema.
-            let old = old.min(end - start);
-            let edge = round_up(length).map_or(old, |edge| edge.min(old));
-            if length < edge {
-                memory.write(start + length, edge - length)?.fill(0);
-            }
-            if edge < old {
-                memory.advise(start + edge, old - edge, DISCARD)?;
-            }
-        } else if length < old {
-            let mut content = self.content.borrow_mut();
-            content.truncate(usize::try_from(length).unwrap_or(usize::MAX));
+        if length > LONGEST {
+            return Err(Errno::TooLarge);
         }
-        self.length.set(length);
+        let old = self.length();
+        if length < old {
+            // Se poi si allunga si devono rivedere zeri.
+            let lost = self.at(&(length..old))?;
+            // SAFETY: la parte sta nella finestra. Chi la usa intanto da un altro thread o processo può trovare i
+            // valori di prima o zero, come su Linux.
+            unsafe { ptr::write_bytes(lost, 0, (old - length) as usize) };
+        }
+        self.shared_length()?.store(length, Ordering::Release);
         Ok(())
     }
 
-    /// Riprende ciò che il programma ha scritto nella propria memoria.
-    pub(crate) fn refresh(&self, memory: &Memory) -> Result<(), Errno> {
-        if let Some((start, end)) = self.place.get() {
-            let length = self.length.get().min(end - start);
-            let new = memory.read(start, length)?;
-            let mut content = self.content.borrow_mut();
-            content.clear();
-            content
-                .try_reserve_exact(new.len())
-                .map_err(|_| Errno::NoMemory)?;
-            content.extend_from_slice(new);
-        }
-        Ok(())
-    }
-
-    /// Copia i byte da `position` in poi, che il programma li veda o no. Tutti devono esistere.
-    pub(crate) fn copy_to(
-        &self,
-        memory: &Memory,
-        position: u64,
-        target: &mut [u8],
-    ) -> Result<(), Errno> {
+    /// Copia i byte da `position` in poi. Tutti devono esistere.
+    pub(crate) fn copy_to(&self, position: u64, target: &mut [u8]) -> Result<(), Errno> {
         let end = position.checked_add(target.len() as u64);
-        if end.is_none_or(|end| end > self.length.get()) {
+        if end.is_none_or(|end| end > self.length()) {
             return Err(Errno::Fault);
         }
-        if let Some((start, end)) = self.place.get() {
-            let seen = (end - start).saturating_sub(position);
-            let (seen, rest) = target.split_at_mut(target.len().min(seen as usize));
-            seen.copy_from_slice(memory.read(start + position, seen.len() as u64)?);
-            rest.fill(0);
-            return Ok(());
-        }
-        let content = self.content.borrow();
-        let position = usize::try_from(position).unwrap_or(usize::MAX);
-        let source = content.get(position..).unwrap_or_default();
-        let count = target.len().min(source.len());
-        target[..count].copy_from_slice(&source[..count]);
-        target[count..].fill(0);
-        Ok(())
+        self.read(position, target).map(drop)
     }
 
-    /// Come `read` di un file: meno byte di quelli chiesti solo alla fine. Prima serve [`Self::refresh`].
-    pub(crate) fn read(&self, position: u64, target: &mut [u8]) -> usize {
-        let rest = self.length.get().saturating_sub(position);
-        let count = target
-            .len()
-            .min(usize::try_from(rest).unwrap_or(usize::MAX));
-        let content = self.content.borrow();
-        let source = usize::try_from(position).unwrap_or(usize::MAX);
-        let source = content.get(source..).unwrap_or_default();
-        let copied = count.min(source.len());
-        target[..copied].copy_from_slice(&source[..copied]);
-        target[copied..count].fill(0);
-        count
+    /// Come `read` di un file: meno byte di quelli chiesti solo alla fine.
+    pub(crate) fn read(&self, position: u64, target: &mut [u8]) -> Result<usize, Errno> {
+        let rest = self.length().saturating_sub(position);
+        let count = rest.min(target.len() as u64);
+        if count > 0 {
+            let source = self.at(&(position..position + count))?;
+            // SAFETY: la parte sta nella finestra, che non è memoria del programma né del traduttore. Se qualcuno la
+            // cambia intanto, ogni valore va bene: sono byte suoi.
+            unsafe { ptr::copy(source, target.as_mut_ptr(), count as usize) };
+        }
+        Ok(count as usize)
     }
 
-    /// Scrive `source`, che appartiene alla memoria del programma o no, e allunga il file se serve.
-    pub(crate) fn write(
-        &self,
-        memory: &mut Memory,
-        position: u64,
-        source: &[u8],
-    ) -> Result<usize, Errno> {
-        let start = usize::try_from(position).map_err(|_| Errno::TooLarge)?;
-        let end = start.checked_add(source.len()).ok_or(Errno::TooLarge)?;
-        self.refresh(memory)?;
-        let mut content = self.content.borrow_mut();
-        if end > content.len() {
-            let missing = end - content.len();
-            content.try_reserve(missing).map_err(|_| Errno::NoMemory)?;
-            content.resize(end, 0);
-        }
-        content[start..end].copy_from_slice(source);
-        self.length.set(self.length.get().max(end as u64));
-        if let Some((first, last)) = self.place.get() {
-            let seen = (last - first).min(end as u64);
-            if position < seen {
-                memory
-                    .write(first + position, seen - position)?
-                    .copy_from_slice(&content[start..seen as usize]);
-            }
+    /// Scrive `source` e allunga il file se serve.
+    pub(crate) fn write(&self, position: u64, source: &[u8]) -> Result<usize, Errno> {
+        let end = position.checked_add(source.len() as u64);
+        let end = end.filter(|end| *end <= LONGEST).ok_or(Errno::TooLarge)?;
+        if !source.is_empty() {
+            let target = self.at(&(position..end))?;
+            // SAFETY: come sopra.
+            unsafe { ptr::copy(source.as_ptr(), target, source.len()) };
+            self.shared_length()?.fetch_max(end, Ordering::AcqRel);
         }
         Ok(source.len())
     }
 }
 
+/// Indirizzi in cui il programma vede un file.
+pub(crate) struct View {
+    pub(crate) range: Range<u64>,
+    /// `None` in una copia del processo: la vede ancora, ma non la può più ingrandire.
+    file: Option<Rc<MemoryFile>>,
+    /// Posizione nel file.
+    position: u64,
+}
+
+impl View {
+    pub(crate) fn copied(range: Range<u64>) -> Self {
+        Self {
+            range,
+            file: None,
+            position: 0,
+        }
+    }
+}
+
 impl Memory {
-    /// Mostra al programma una parte del file e ne restituisce l'indirizzo. Si può sempre modificare: un'altra
-    /// parte del programma può vedere gli stessi indirizzi e averne bisogno.
+    /// Mostra una parte del file. `arguments` sono quelli di `mmap`, senza gli ultimi due.
     pub(crate) fn show(
         &mut self,
         file: &Rc<MemoryFile>,
         position: u64,
-        length: u64,
+        [address, length, protection, flags]: [u64; 4],
     ) -> Result<u64, Errno> {
-        if length == 0 || !position.is_multiple_of(PAGE) {
+        let access = Access::from_protection(protection).ok_or(Errno::Invalid)?;
+        if access.execute {
+            return Err(Errno::Access);
+        }
+        if !position.is_multiple_of(PAGE) {
             return Err(Errno::Invalid);
         }
-        let end = position.checked_add(length).and_then(round_up);
-        let end = end.ok_or(Errno::NoMemory)?;
-        let index = file.place.get().and_then(|(start, last)| {
-            let mut views = self.views.iter();
-            views.position(|view| view.whole == (start..last))
-        });
-        let index = match index {
-            Some(index) if self.extend(index, file, end)? => index,
-            _ => self.place(file, end)?,
-        };
-        let view = &mut self.views[index];
-        let start = view.whole.start + position;
-        view.used.push(start..view.whole.start + end);
-        Ok(start)
+        let range = self.choose(address, length, flags)?;
+        self.show_at(file, position, range.clone(), access)?;
+        Ok(range.start)
     }
 
-    /// Fa vedere un file per almeno `length` byte allo stesso posto. Falso se non c'è spazio.
-    fn extend(&mut self, index: usize, file: &Rc<MemoryFile>, length: u64) -> Result<bool, Errno> {
-        let View { whole, spare, .. } = &self.views[index];
-        let (whole, spare) = (whole.clone(), *spare);
-        if whole.end - whole.start >= length {
-            return Ok(true);
-        }
-        let length = round_up(file.length.get())
-            .ok_or(Errno::NoMemory)?
-            .max(length);
-        let end = whole.start.checked_add(length).ok_or(Errno::NoMemory)?;
-        if end > spare {
-            return Ok(false);
-        }
-        self.protect(&(whole.end..end), READ_WRITE)?;
-        self.views[index].whole.end = end;
-        file.place.set(Some((whole.start, end)));
-        Ok(true)
-    }
-
-    /// Porta il file tra gli indirizzi del programma, con spazio per almeno `length` byte. Se era altrove, gli
-    /// indirizzi di prima restano ma non lo rappresentano più: il programma sta per toglierli.
-    fn place(&mut self, file: &Rc<MemoryFile>, length: u64) -> Result<usize, Errno> {
-        let has_grown = file.place.get().is_some();
-        file.refresh(self)?;
-        let length = round_up(file.length.get())
-            .ok_or(Errno::NoMemory)?
-            .max(length);
-        let spacious =
-            has_grown.then(|| self.find(length.checked_add(SPARE).ok_or(Errno::NoMemory)?));
-        let (start, spare) = match spacious {
-            Some(Ok(all)) => {
-                self.add(all.clone(), Access::default())?;
-                let start = all.start..all.start + length;
-                self.protect(&start, READ_WRITE)?;
-                (start, all.end)
-            }
-            _ => {
-                let start = self.find(length)?;
-                self.add(start.clone(), READ_WRITE)?;
-                (start.clone(), start.end)
-            }
-        };
-        let content = file.content.take();
-        self.write(start.start, content.len() as u64)?
-            .copy_from_slice(&content);
-        file.place.set(Some((start.start, start.end)));
+    fn show_at(
+        &mut self,
+        file: &Rc<MemoryFile>,
+        position: u64,
+        range: Range<u64>,
+        access: Access,
+    ) -> Result<(), Errno> {
+        self.remove(&range)?;
+        let first = position / PAGE + 1;
+        let size = length(&range) as usize;
+        let result = file
+            .pages
+            .place(first, range.start as usize, size, encode(access));
+        result.map_err(|_| Errno::NoMemory)?;
+        self.areas.insert_present(range.clone(), access);
         self.views.push(View {
-            file: Rc::downgrade(file),
-            whole: start,
-            spare,
-            used: Vec::new(),
+            range,
+            file: Some(Rc::clone(file)),
+            position,
         });
-        Ok(self.views.len() - 1)
-    }
-
-    /// Il programma non vuole più vedere questi indirizzi. Restituisce quelli che non riguardano alcun file.
-    pub(crate) fn hide(&mut self, range: &Range<u64>) -> Result<Vec<Range<u64>>, Errno> {
-        self.give_back(range)?;
-        let mut rest = vec![range.clone()];
-        let mut hidden = Vec::new();
-        for view in &mut self.views {
-            if !overlap(&view.whole, range) {
-                continue;
-            }
-            rest = (rest.iter())
-                .flat_map(|part| outside(part, &view.whole))
-                .collect();
-            view.used = (view.used.iter())
-                .flat_map(|part| outside(part, range))
-                .collect();
-            if view.used.is_empty() {
-                hidden.push(view.whole.clone());
-            }
-        }
-        for whole in hidden {
-            // Il programma può aver tolto i permessi, che servono a chi leggerà il file.
-            self.protect(&whole, READ_WRITE)?;
-        }
-        self.forget_closed()?;
-        Ok(rest)
-    }
-
-    /// Libera gli indirizzi dei file che nessuno vede né tiene più aperti.
-    pub(crate) fn forget_closed(&mut self) -> Result<(), Errno> {
-        self.forget(|view| {
-            let place = view.file.upgrade().and_then(|file| file.place.get());
-            place != Some((view.whole.start, view.whole.end))
-        })
-    }
-
-    /// Libera anche quelli dei file aperti che il programma non vede, se vuole usare proprio `range`.
-    pub(crate) fn vacate(&mut self, range: &Range<u64>) -> Result<(), Errno> {
-        self.give_back(range)?;
-        self.forget(|view| overlap(&view.whole, range))
-    }
-
-    /// Il programma ha scelto indirizzi tra quelli tenuti liberi: tornano a sua disposizione.
-    fn give_back(&mut self, range: &Range<u64>) -> Result<(), Errno> {
-        for index in 0..self.views.len() {
-            let View { whole, spare, .. } = &mut self.views[index];
-            let free = whole.end..*spare;
-            if overlap(&free, range) {
-                *spare = whole.end;
-                self.remove(&free)?;
-            }
-        }
         Ok(())
     }
 
-    /// Toglie le parti scelte da `is_chosen`, tra quelle che il programma non vede.
-    fn forget(&mut self, is_chosen: impl Fn(&View) -> bool) -> Result<(), Errno> {
-        while let Some(index) =
-            (self.views.iter()).position(|view| view.used.is_empty() && is_chosen(view))
-        {
-            let whole = self.views[index].whole.clone();
-            let all = whole.start..self.views[index].spare;
-            if let Some(file) = self.views[index].file.upgrade()
-                && file.place.get() == Some((whole.start, whole.end))
-            {
-                file.refresh(self)?;
-                file.place.set(None);
-            }
-            self.views.swap_remove(index);
-            self.remove(&all)?;
+    /// Il programma non vede più nessun file a questi indirizzi.
+    pub(crate) fn hide(&mut self, range: &Range<u64>) {
+        if !self.views.iter().any(|view| overlap(&view.range, range)) {
+            return;
         }
-        Ok(())
+        let split = |view: &View| {
+            let start = view.range.start;
+            let (file, position) = (view.file.clone(), view.position);
+            outside(&view.range, range).map(move |part| View {
+                position: position + (part.start - start),
+                file: file.clone(),
+                range: part,
+            })
+        };
+        self.views = self.views.iter().flat_map(split).collect();
     }
 
-    /// Il file che si vede a un indirizzo, e la posizione al suo interno.
-    pub(crate) fn seen_at(&self, address: u64) -> Option<(Rc<MemoryFile>, u64)> {
+    pub(crate) fn is_shared(&self, address: u64) -> bool {
+        self.views.iter().any(|view| view.range.contains(&address))
+    }
+
+    /// Cambia la dimensione di una parte che mostra un file, vedere [`Self::resize`]. `None` se non ne mostra.
+    pub(crate) fn resize_view(
+        &mut self,
+        old: &Range<u64>,
+        new: &Range<u64>,
+        may_move: bool,
+    ) -> Option<Result<u64, Errno>> {
         let mut views = self.views.iter();
-        let view = views.find(|view| view.whole.contains(&address))?;
-        Some((view.file.upgrade()?, address - view.whole.start))
+        let view = views.find(|view| view.range.contains(&old.start))?;
+        if view.range.end < old.end {
+            return Some(Err(Errno::Fault));
+        }
+        let position = view.position + (old.start - view.range.start);
+        let file = view.file.clone();
+        Some(self.resize_file(file, position, old, new, may_move))
+    }
+
+    fn resize_file(
+        &mut self,
+        file: Option<Rc<MemoryFile>>,
+        position: u64,
+        old: &Range<u64>,
+        new: &Range<u64>,
+        may_move: bool,
+    ) -> Result<u64, Errno> {
+        if new.end <= old.end {
+            if new.end < old.end {
+                self.remove(&(new.end..old.end))?;
+            }
+            return Ok(new.start);
+        }
+        let access = self.access_at(old.start).ok_or(Errno::Fault)?;
+        let file = file.ok_or(Errno::NoMemory)?;
+        let rest = old.end..new.end;
+        if self.areas.is_free(&rest) {
+            let position = position + length(old);
+            return (self.show_at(&file, position, rest, access)).map(|()| new.start);
+        }
+        if !may_move {
+            return Err(Errno::NoMemory);
+        }
+        let target = self.find(length(new))?;
+        self.show_at(&file, position, target.clone(), access)?;
+        self.remove(old)?;
+        Ok(target.start)
     }
 }

@@ -7,6 +7,7 @@ use alloc::rc::Rc;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, OnceCell};
+use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
 
@@ -50,6 +51,32 @@ pub(crate) struct ThreadSignals {
     pub(crate) wanted: Cell<u64>,
     /// Interrompe le attese di questo thread.
     alarm: OnceCell<Rc<ipc::Event>>,
+}
+
+impl ThreadState {
+    /// Come [`Futexes::wait`], in memoria che vedono anche altri processi: chi risveglia può essere uno di loro, quindi
+    /// se ne occupa il kernel.
+    pub(crate) fn wait_shared(
+        &mut self,
+        address: u64,
+        value: u32,
+        is_equal: bool,
+        deadline: Option<Duration>,
+    ) -> Result<Option<Pause>, Errno> {
+        /// Poi controlla se sono arrivati segnali. Chi risveglia cambia prima il valore, quindi non può sfuggire.
+        const LONGEST: Duration = Duration::from_millis(100);
+        let flag = match &self.progress.flag {
+            None if !is_equal => return Err(Errno::TryAgain),
+            Some(flag) if !is_equal || flag.load(Ordering::Acquire) == WOKEN => return Ok(None),
+            _ if is_past(deadline) => return Err(Errno::TimedOut),
+            Some(flag) => Arc::clone(flag),
+            None => Arc::new(AtomicU32::new(0)),
+        };
+        self.progress.flag = Some(Arc::clone(&flag));
+        let mut pause = Pause::new(Event::Shared(address, value, flag), deadline);
+        pause.limit(nova_rt::now() + LONGEST);
+        Ok(Some(pause))
+    }
 }
 
 impl ThreadSignals {
@@ -118,6 +145,8 @@ pub(crate) enum Event {
     Files(Vec<(Rc<Open>, u16)>, Vec<Waited>),
     Handles(Vec<Handle>),
     Flag(Arc<AtomicU32>),
+    /// Un indirizzo in comune con altri processi, finché contiene il valore. Alla fine segnala.
+    Shared(u64, u32, Arc<AtomicU32>),
     /// La fine di un nuovo processo rappresentato da un altro thread.
     Join(u32),
 }
@@ -180,6 +209,16 @@ impl Pause {
             }
             Event::Handles(handles) => self.wait_all(handles),
             Event::Flag(flag) => drop(thread::wait(flag, 0, rest)),
+            Event::Shared(address, value, flag) => {
+                // SAFETY: l'indirizzo era giusto. Se il programma lo ha appena tolto, il kernel risponde con un errore:
+                // legge lui, qui non lo si usa.
+                let word = unsafe {
+                    AtomicU32::from_ptr(ptr::with_exposed_provenance_mut(*address as usize))
+                };
+                if thread::wait(word, *value, rest).is_ok() {
+                    flag.store(WOKEN, Ordering::Release);
+                }
+            }
             Event::Join(seen) => drop(thread::wait(&JOINS, *seen, rest)),
         }
     }

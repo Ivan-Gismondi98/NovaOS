@@ -11,10 +11,11 @@ use nova_memory::Budget;
 
 use crate::channel::Endpoint;
 use crate::device::{Control, Device};
-use crate::memory::{ContiguousPages, MemoryError, Reserved};
+use crate::memory::{ContiguousPages, MemoryError, Reserved, SparsePages};
 use crate::pipe::{Reader, Writer};
 use crate::process::Process;
-use crate::wait::{Waiters, wait_for};
+use crate::queue::{Sender, Taker};
+use crate::wait::{AddressWaiters, Waiters, wait_for};
 
 pub(crate) type Capability = nova_capability::Capability<Object>;
 
@@ -30,6 +31,9 @@ pub(crate) enum Object {
     Thread(Arc<ThreadEnd>),
     Reader(Arc<Reader>),
     Writer(Arc<Writer>),
+    Taker(Arc<Taker>),
+    Sender(Arc<Sender>),
+    Pages(Arc<SharedPages>),
     /// L'intero computer: permette di sapere quante risorse sono in uso e di correggere la data.
     Machine,
 }
@@ -45,9 +49,11 @@ impl Object {
             Self::Process(_) => common | Rights::DUPLICATE | Rights::STOP | Rights::READ,
             Self::Program(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::START,
             Self::Device(_) => common | Rights::DUPLICATE | Rights::OPEN | Rights::USE_MEMORY,
-            Self::Memory(_) => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
-            Self::Reader(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
-            Self::Writer(_) => common | Rights::DUPLICATE | Rights::SEND,
+            Self::Memory(_) | Self::Pages(_) => {
+                Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE
+            }
+            Self::Reader(_) | Self::Taker(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
+            Self::Writer(_) | Self::Sender(_) => common | Rights::DUPLICATE | Rights::SEND,
             Self::Machine => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
             // Serve solo al processo del thread.
             Self::Thread(_) => Rights::WAIT,
@@ -65,8 +71,14 @@ impl Object {
             Self::Thread(thread) => &thread.waiters,
             Self::Reader(reader) => reader.waiters(),
             Self::Writer(writer) => writer.waiters(),
+            Self::Taker(taker) => taker.waiters(),
+            Self::Sender(sender) => sender.waiters(),
             Self::Device(device) => device.waiters(),
-            Self::Program(_) | Self::Control(_) | Self::Memory(_) | Self::Machine => &NOBODY,
+            Self::Program(_)
+            | Self::Control(_)
+            | Self::Memory(_)
+            | Self::Pages(_)
+            | Self::Machine => &NOBODY,
         }
     }
 
@@ -79,8 +91,14 @@ impl Object {
             Self::Thread(thread) => thread.ended.load(Ordering::SeqCst),
             Self::Reader(reader) => reader.is_ready(),
             Self::Writer(writer) => writer.is_ready(),
+            Self::Taker(taker) => taker.is_ready(),
+            Self::Sender(sender) => sender.is_ready(),
             Self::Device(device) => device.is_leaving(),
-            Self::Program(_) | Self::Control(_) | Self::Memory(_) | Self::Machine => false,
+            Self::Program(_)
+            | Self::Control(_)
+            | Self::Memory(_)
+            | Self::Pages(_)
+            | Self::Machine => false,
         }
     }
 }
@@ -204,6 +222,24 @@ impl SharedMemory {
 
     pub(crate) fn length(&self) -> u64 {
         self.blocks.iter().map(ContiguousPages::length).sum()
+    }
+}
+
+/// Memoria che più processi usano insieme, a indirizzi scelti da loro. Ogni pagina si occupa al primo uso.
+pub(crate) struct SharedPages {
+    pub(crate) content: SparsePages,
+    /// Thread di ogni processo in attesa su un suo valore. Per loro conta la posizione, non l'indirizzo.
+    pub(crate) addresses: AddressWaiters,
+    _charge: Charge,
+}
+
+impl SharedPages {
+    pub(crate) fn new(budget: Arc<Budget>, charge: Charge) -> Arc<Self> {
+        Arc::new(Self {
+            content: SparsePages::new(budget),
+            addresses: AddressWaiters::new(),
+            _charge: charge,
+        })
     }
 }
 

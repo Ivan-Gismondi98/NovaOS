@@ -37,8 +37,8 @@ pub use succession::{Author, hand_over, is_successor};
 pub const MAGIC: [u8; 8] = *b"NOVAPKG\x01";
 /// Byte che bastano a [`head_length`].
 pub const PREFIX: usize = 16;
-/// Byte dell'elenco dei file.
-const MAX_LIST: usize = 1 << 20;
+/// Byte dell'elenco dei file. Con il resto sta in 2 MiB, la memoria con cui il servizio dei pacchetti lo riceve.
+const MAX_LIST: usize = (2 << 20) - (64 << 10);
 const KEY: usize = 32;
 /// Byte di una firma.
 pub const SIGNATURE: usize = 64;

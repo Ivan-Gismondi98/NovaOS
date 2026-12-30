@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 344 voci, 8 sono complete, 263 funzionano solo in QEMU e 73 sono da fare.
+Su 346 voci, 8 sono complete, 265 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 344 voci, 8 sono complete, 263 funzionano solo in QEMU e 73 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 91 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 36% | 0 | 16 | 6 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 18 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 33% | 0 | 14 | 7 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -644,6 +644,13 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
+- [RSCode](docs/apps/rscode.md), Visual Studio Code rifatto in Rust: la versione ufficiale apre una cartella, modifica un file e lo salva. Estensioni nuove, Git e terminale interno non funzionano ancora o sono da provare.
+
+![RSCode in NOVA OS, con una lettera modificata nella cartella Documenti](docs/design/prototipo/nova-os-rscode.jpg)
+
+*Schermata reale in QEMU.*
+
+- programmi [formati da più processi](docs/compat/programmi-linux.md#programmi-che-collaborano), che si scambiano messaggi con file allegati, usano la stessa memoria e si attendono a vicenda. Lo usa RSCode. Un'applicazione non vede mai i messaggi e la memoria di un'altra;
 - [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
 
 ![Claude Code in RustyTerminal, con un messaggio e la richiesta di accesso](docs/design/prototipo/nova-os-claude-code.jpg)

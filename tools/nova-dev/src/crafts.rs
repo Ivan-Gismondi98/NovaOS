@@ -1,8 +1,8 @@
-//! Pacchetti delle applicazioni di ArtCraft e di NotepadRR: il programma ufficiale per Linux, non modificato, e le librerie
-//! di Ubuntu con cui disegna senza scheda grafica. Non fanno parte del sistema: chi le vuole le installa.
+//! Pacchetti delle applicazioni di ArtCraft, di NotepadRR e di RSCode: il programma ufficiale per Linux, non modificato,
+//! e le librerie di Ubuntu con cui disegna senza scheda grafica. Non fanno parte del sistema: chi le vuole le installa.
 //!
-//! Versioni e impronte sono fissate qui. Le prove sono in docs/apps/artcraft.md e
-//! docs/apps/notepadrr.md.
+//! Versioni e impronte sono fissate qui. Le prove sono in docs/apps/artcraft.md,
+//! docs/apps/notepadrr.md e docs/apps/rscode.md.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -12,7 +12,7 @@ use std::process::Command;
 use crate::engine::owner;
 use crate::package::{self, read_key};
 use crate::release::{add, write};
-use crate::{Error, image, limine, linux, progress, volume};
+use crate::{Error, image, limine, linux, modules, progress, volume};
 
 pub(crate) struct Craft {
     pub(crate) name: &'static str,
@@ -32,9 +32,11 @@ enum Origin {
     ArtCraft,
     /// Un pacchetto per Ubuntu.
     NotepadRR,
+    /// Un archivio con il programma, chi esegue le estensioni e i loro file.
+    RSCode,
 }
 
-pub(crate) const CRAFTS: [Craft; 19] = [
+pub(crate) const CRAFTS: [Craft; 20] = [
     Craft {
         name: "wordcraft",
         title: "WordCraft",
@@ -206,6 +208,16 @@ pub(crate) const CRAFTS: [Craft; 19] = [
         memory: 1536,
         origin: Origin::NotepadRR,
     },
+    Craft {
+        name: "rscode",
+        title: "RSCode",
+        description: "Scrive programmi, come Visual Studio Code",
+        // La quarta parte, 6, conta le versioni di RSCode: qui i numeri sono tre.
+        version: "1.151.0",
+        sha256: "e1436de5e958bd32ff80496aff826d7d4e5cdbf42897a25ee2b7ca8841252b5a",
+        memory: 2048,
+        origin: Origin::RSCode,
+    },
 ];
 
 /// Posizioni in [`CRAFTS`].
@@ -215,10 +227,17 @@ pub(crate) const DECKCRAFT: usize = 2;
 pub(crate) const PDFCRAFT: usize = 3;
 pub(crate) const SOUNDCRAFT: usize = 14;
 pub(crate) const NOTEPADRR: usize = 18;
+pub(crate) const RSCODE: usize = 19;
 
 const SOURCE: &str = "https://github.com/storytold";
 const NOTEPADRR_SOURCE: &str = "https://github.com/0xymg/notepadrr/releases/download/v1.0.3";
 const NOTEPADRR_PACKAGE: &str = "NotepadRR-1.0.3-88-linux-x86_64.deb";
+const RSCODE_SOURCE: &str = "https://github.com/rokartur/rscode/releases/download/v1.151.0.6";
+const RSCODE_PACKAGE: &str = "RSCode-1.151.0.6-linux-x64.tar.gz";
+/// I file di RSCode, che li cerca accanto a sé.
+const RSCODE_FILES: &str = "resources/app";
+/// I processi con cui WebKit mostra le pagine, che RSCode usa per le anteprime.
+const PAGES: &str = "usr/lib/x86_64-linux-gnu/webkit2gtk-4.1";
 /// Chi non ha caratteri propri usa quelli del sistema.
 const FONTS: &str = "usr/share/fonts/truetype/dejavu";
 /// Disegna con il processore ciò che di solito fa una scheda grafica.
@@ -235,8 +254,15 @@ const LOADED: [&str; 5] = [
 const DRIVERS: &str = "usr/share/vulkan/icd.d/lvp_icd.json";
 /// Le disposizioni della tastiera, senza le quali il programma si interrompe.
 const KEYBOARD: &str = "usr/share/X11/xkb";
+
 /// Spazio da aggiungere al disco di una macchina virtuale.
-pub(crate) const SPACE: u64 = 700 << 20;
+pub(crate) const fn space(index: usize) -> u64 {
+    if index == RSCODE {
+        1500 << 20
+    } else {
+        700 << 20
+    }
+}
 
 pub(crate) fn find(name: &str) -> Result<&'static Craft, Error> {
     let craft = CRAFTS.iter().find(|craft| craft.name == name);
@@ -267,6 +293,7 @@ impl Craft {
         let publisher = match self.origin {
             Origin::ArtCraft => "ArtCraft Team",
             Origin::NotepadRR => "Yunus Melih Gözütok",
+            Origin::RSCode => "Artur Rok",
         };
         // Le altre applicazioni suonano, ma non registrano.
         let microphone = match *name {
@@ -328,6 +355,16 @@ impl Craft {
             )?;
             return Ok(folder.join("usr"));
         }
+        if self.origin == Origin::RSCode {
+            let folder = output.join("originali").join(format!("{name}-{version}"));
+            unpack(
+                &format!("{RSCODE_SOURCE}/{RSCODE_PACKAGE}"),
+                &output.join(RSCODE_PACKAGE),
+                self.sha256,
+                &folder,
+            )?;
+            return Ok(folder.join("RSCode-linux-x64"));
+        }
         let title = format!("{name}-{version}-linux-x86_64");
         let archive = output.join(format!("{title}.tar.gz"));
         let folder = output.join("originali");
@@ -388,7 +425,32 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
         fs::create_dir_all(system.join(path))?;
     }
     let program = folder.join(nova_app_manifest::PROGRAM);
-    fs::copy(original.join("bin").join(name), &program)?;
+    let is_rscode = craft.origin == Origin::RSCode;
+    let mut sources: Vec<PathBuf> = LOADED.map(linux::library).into();
+    if is_rscode {
+        fs::copy(original.join(name), &program)?;
+        fs::copy(original.join("bun"), folder.join("bun"))?;
+        sources.push(folder.join("bun"));
+        modules::copy(&original.join(RSCODE_FILES), &folder.join(RSCODE_FILES))?;
+        let pages = system.join(PAGES);
+        fs::create_dir_all(pages.join("injected-bundle"))?;
+        for file in [
+            "WebKitNetworkProcess",
+            "WebKitWebProcess",
+            "injected-bundle/libwebkit2gtkinjectedbundle.so",
+        ] {
+            let from = Path::new("/").join(PAGES).join(file);
+            fs::copy(&from, pages.join(file)).map_err(|error| {
+                format!(
+                    "{}: {error}. Installare libwebkit2gtk-4.1-0",
+                    from.display()
+                )
+            })?;
+            sources.push(from);
+        }
+    } else {
+        fs::copy(original.join("bin").join(name), &program)?;
+    }
     // Caratteri e modelli: il programma li cerca anche accanto a sé.
     let data = original.join("share").join(name);
     if craft.origin == Origin::ArtCraft && data.is_dir() {
@@ -412,7 +474,6 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             .into());
         }
     }
-    let mut sources: Vec<PathBuf> = LOADED.map(linux::library).into();
     sources.push(program);
     linux::copy_libraries(&sources, &system)?;
     let libraries = system.join("lib/x86_64-linux-gnu");
@@ -424,7 +485,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     if has_sound {
         linux::copy_sound_files(&system)?;
     }
-    let needs_fonts = craft.origin == Origin::NotepadRR;
+    let needs_fonts = craft.origin != Origin::ArtCraft;
     if needs_fonts {
         let fonts = Path::new("/").join(FONTS);
         if !fonts.is_dir() {
@@ -458,8 +519,21 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
              \"library_path\": \"/lib/x86_64-linux-gnu/{DRIVER}\"}}}}\n"
         ),
     )?;
+    let conditions = if is_rscode {
+        let conditions = output.join("originali").join(format!("{name}-condizioni"));
+        fs::create_dir_all(&conditions)?;
+        for file in ["LICENSE.txt", "NOTICE.txt", "ThirdPartyNotices.txt"] {
+            fs::copy(
+                original.join(RSCODE_FILES).join(file),
+                conditions.join(file),
+            )?;
+        }
+        conditions
+    } else {
+        original.join("share/doc").join(name)
+    };
     let text = licenses(
-        &original.join("share/doc").join(name),
+        &conditions,
         &libraries,
         &[
             (has_sound, format!("{}/alsa.conf", linux::SOUND_FILES)),

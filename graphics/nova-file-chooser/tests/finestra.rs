@@ -538,6 +538,22 @@ fn who_can_use_the_documents_learns_the_path() {
 }
 
 #[test]
+fn a_folder_is_chosen_while_it_is_open() {
+    let choose = |name, folder: Option<&str>| {
+        let mut window = Window::with(name, Request::FolderPath, true);
+        assert!(!window.says("lettera.txt"), "i file non servono");
+        if let Some(folder) = folder {
+            window.click(Role::ListItem, folder);
+        }
+        window.click(Role::Button, "Scegli");
+        assert!(window.chooser.is_finished());
+        window.world.0.borrow().paths.clone()
+    };
+    assert_eq!(choose("cartella", Some("Suoni")), ["Suoni"]);
+    assert_eq!(choose("documenti", None), ["."]);
+}
+
+#[test]
 fn a_path_for_a_new_file_never_replaces_another() {
     let request = Request::SavePath("lettera.txt".into());
     let mut window = Window::with("percorso-nuovo", request, true);

@@ -11,6 +11,7 @@
 
 mod message;
 mod process;
+mod record;
 mod rights;
 mod thread;
 mod usage;
@@ -19,6 +20,10 @@ pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
 pub use process::{
     DEFAULT_STACK_PAGES, Limits, MANY_THREADS, MAX_STACK_PAGES, Outcome, PROCESS_THREADS, Priority,
     Profile, START_VERSION, StartHeader,
+};
+pub use record::{
+    MAX_NOTE, MAX_RECORD, MAX_RECORD_HANDLES, MAX_RECORDS, QUEUE_CAPACITY, RECORD_VERSION,
+    RecordHeader,
 };
 pub use rights::Rights;
 pub use thread::{THREAD_VERSION, ThreadHeader};
@@ -126,7 +131,8 @@ pub enum Call {
     /// contiene il valore indicato. Può finire anche senza motivo. Argomenti: indirizzo, multiplo di
     /// 4, valore su 32 bit e nanosecondi.
     WaitAddress = 30,
-    /// Risveglia i thread del processo in attesa a un indirizzo. Argomenti: indirizzo e numero massimo di
+    /// Risveglia i thread in attesa a un indirizzo e ne restituisce il numero. Sono quelli del processo o, nella memoria di
+    /// [`Call::PlacePages`], di tutti quelli che la usano. Argomenti: indirizzo e numero massimo di
     /// thread, zero per tutti.
     WakeAddress = 31,
     /// Stabilisce la base del registro `fs` per questo thread, che la usa per i propri dati.
@@ -219,7 +225,81 @@ pub enum Call {
     /// entrambi i casi non è successo nulla. Argomenti: handle dell'intero computer, con il diritto [`Rights::WRITE`], e
     /// uno, oppure zero per sapere soltanto se il computer lo prevede.
     Suspend = 52,
+    /// Crea una coda di pacchetti: byte con i loro confini, e handle. Argomento: indirizzo a cui scrivere l'handle per
+    /// ricevere e quello per inviare, che si possono duplicare. Con le attese di [`Call::Wait`] il primo è pronto se
+    /// c'è un pacchetto, il secondo se c'è posto per uno di [`MAX_RECORD`] byte; entrambi se l'altro capo è chiuso.
+    CreateQueue = 53,
+    /// Aggiunge un pacchetto senza attendere. Se non c'è posto l'errore è [`CallError::Busy`]; se nessuno può più
+    /// riceverlo, [`CallError::Closed`]. Con un errore gli handle restano a chi invia. Si accettano eventi, memoria,
+    /// flussi e capi di altre code. Un capo che riceve si rifiuta, con [`CallError::Busy`], finché ne ha altri nei
+    /// propri pacchetti, o finché quello di questa coda è in viaggio. Argomenti: handle e indirizzo di un
+    /// [`RecordHeader`].
+    SendRecord = 54,
+    /// Prende il primo pacchetto senza attendere e scrive nel [`RecordHeader`] ciò che è arrivato. Restituisce i byte
+    /// che il pacchetto conteneva, anche oltre lo spazio indicato. Se per ora non ce ne sono l'errore è
+    /// [`CallError::Busy`]; se nessuno può più inviarne, [`CallError::Closed`]; se nota o handle non entrano nello
+    /// spazio indicato, [`CallError::Size`], e il pacchetto resta in coda. Argomenti: handle e indirizzo di un
+    /// [`RecordHeader`].
+    TakeRecord = 55,
+    /// Crea memoria da condividere che cresce con l'uso: [`Call::PlacePages`] ne sceglie le pagine, e ognuna si occupa la
+    /// prima volta che qualcuno la usa. Conta tra le pagine di chi la crea. Senza argomenti; restituisce l'handle.
+    CreatePages = 56,
+    /// Aggiunge una parte della memoria di [`Call::CreatePages`] a un indirizzo scelto dal programma, con le regole di
+    /// [`Call::PlaceMemory`]. Chi la usa vede ciò che scrivono gli altri; la copia di un processo la condivide con
+    /// l'originale. Argomento: indirizzo di un [`PagesHeader`].
+    PlacePages = 57,
 }
+
+/// Argomento di [`Call::PlacePages`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PagesHeader {
+    pub handle: u64,
+    /// Indirizzo e byte, multipli di una pagina.
+    pub address: u64,
+    pub length: u64,
+    /// Prima pagina della memoria condivisa, contando da zero.
+    pub first: u64,
+    /// Permessi da [`PlacedAccess`]. La scrittura richiede il diritto [`Rights::WRITE`], anche se arriva dopo con
+    /// [`Call::ProtectMemory`]. L'esecuzione è sempre esclusa.
+    pub access: u64,
+}
+
+impl PagesHeader {
+    pub const SIZE: usize = 40;
+
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let numbers = [
+            self.handle,
+            self.address,
+            self.length,
+            self.first,
+            self.access,
+        ];
+        let mut bytes = [0; Self::SIZE];
+        bytes.copy_from_slice(numbers.map(u64::to_le_bytes).as_flattened());
+        bytes
+    }
+
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8; Self::SIZE]) -> Self {
+        let mut numbers = [0; 5];
+        for (number, source) in numbers.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *number = u64::from_le_bytes(*source);
+        }
+        let [handle, address, length, first, access] = numbers;
+        Self {
+            handle,
+            address,
+            length,
+            first,
+            access,
+        }
+    }
+}
+
+/// Pagine che può avere la memoria di [`Call::CreatePages`]: 64 GiB.
+pub const MAX_SHARED_PAGES: u64 = 1 << 24;
 
 /// Byte che si possono chiedere insieme a [`Call::Random`].
 pub const MAX_RANDOM: usize = 256;
@@ -252,7 +332,7 @@ pub const INTERRUPTION: usize = 3;
 /// Primo indirizzo per [`Call::PlaceMemory`]: un puntatore nullo resta sempre un errore.
 pub const PLACED_START: u64 = 0x1_0000;
 /// Fine degli indirizzi per [`Call::PlaceMemory`]. Il kernel non vi mette mai nulla.
-pub const PLACED_END: u64 = 0x10_0000_0000;
+pub const PLACED_END: u64 = 0x100_0000_0000;
 
 /// Permessi di [`Call::PlaceMemory`]. Senza alcun permesso il contenuto resta, ma nessuno lo raggiunge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -400,6 +480,11 @@ impl Call {
             Self::WatchMemory,
             Self::SetProfile,
             Self::Suspend,
+            Self::CreateQueue,
+            Self::SendRecord,
+            Self::TakeRecord,
+            Self::CreatePages,
+            Self::PlacePages,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -510,11 +595,23 @@ mod tests {
     }
 
     #[test]
+    fn pages_headers_survive_the_round_trip() {
+        let header = PagesHeader {
+            handle: 1,
+            address: 2 << 40,
+            length: 3,
+            first: 4,
+            access: u64::MAX,
+        };
+        assert_eq!(PagesHeader::from_bytes(&header.to_bytes()), header);
+    }
+
+    #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..53 {
+        for number in 0..58 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(53), None);
+        assert_eq!(Call::from_number(58), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

@@ -72,6 +72,8 @@ behaviors! {
     Channels,
     /// Scambia byte in un flusso, anche con richieste errate.
     Pipes,
+    /// Scambia pacchetti e handle in una coda, anche con richieste errate.
+    Queues,
     /// Crea oggetti e canali annidati fino al limite, poi esce senza chiuderli.
     LeaveObjects,
     /// Risponde a ogni messaggio finché il canale resta aperto.
