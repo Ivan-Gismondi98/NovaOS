@@ -11,6 +11,8 @@ In una prova con la finestra, su un computer Windows con WSL, i film si vedevano
 
 L'orologio di un film è il suono uscito. Il lettore lo seguiva alla lettera, e tra due notizie avanzava da solo per un decimo di secondo al massimo. Con una scheda che prende il suono a blocchi più lunghi, il film si fermava alla fine di ogni blocco e poi saltava le immagini rimaste indietro.
 
+**È un difetto vero, ma non è dimostrato che sia la causa degli scatti segnalati.** Su quel computer, senza finestra e senza film, il suono esce a blocchi di 14 millesimi, al massimo 20, con rare pause di 81. Con una finestra aperta e un film in corso non è ancora misurato.
+
 ## Decisione
 
 - Il tempo avanza con l'orologio del computer. La differenza dal suono si corregge poco per volta, in circa mezzo secondo.
@@ -25,7 +27,7 @@ L'orologio di un film è il suono uscito. Il lettore lo seguiva alla lettera, e 
 ## Conseguenze
 
 - Con blocchi lunghi le immagini precedono o seguono il suono preso dalla scheda di circa mezzo blocco.
-- Resta da misurare, sullo stesso computer e con la finestra, se c'è anche un'altra causa: ora il registro lo dice.
+- La causa degli scatti resta da trovare, sullo stesso computer e con la finestra: ora il registro dice dove si perde il tempo.
 
 ## Verifica
 
