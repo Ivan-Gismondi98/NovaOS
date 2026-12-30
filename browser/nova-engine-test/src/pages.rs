@@ -136,6 +136,8 @@ impl<M: Motor> Browser<M> {
                 address,
                 ..
             } => self.answer(request, is_page, address),
+            // Le pagine di tutti i siti restano in questo motore.
+            Event::Visit { request, .. } => self.send(Command::Go(request)),
             Event::Cursor(cursor) => self.cursor = cursor,
             Event::Copied(text) => self.copied = Some(text),
             Event::Ask(number, question) => self.question = Some((number, question)),
@@ -158,7 +160,6 @@ impl<M: Motor> Browser<M> {
             | Event::Ready
             | Event::Alive(_)
             | Event::Loading
-            | Event::Visit(_)
             | Event::Link(..)
             | Event::Sound(..)
             | Event::Hush(_)
