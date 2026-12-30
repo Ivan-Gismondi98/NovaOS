@@ -39,7 +39,7 @@ Limine resta il caricatore predefinito, nella versione già fissata. Le immagini
 
 ## Che cosa resta scoperto
 
-- **Il volume del sistema.** Servizi e programmi si leggono dopo l'avvio, da un volume che nessuno controlla all'accensione. Chi lo modifica con il computer spento cambia il sistema anche con Secure Boot attivo.
+- **Il volume del sistema.** Servizi e programmi si leggono dopo l'avvio, da un volume che nessuno controlla all'accensione. Chi lo modifica con il computer spento cambia il sistema anche con Secure Boot attivo. Risolto dalla decisione [0331](0331-volume-del-sistema-controllato.md).
 - **Lo stato delle versioni non è firmato.** Chi scrive sul disco può scegliere quale delle due versioni firmate parte, anche la più vecchia, ma non farne partire una terza.
 - **Una configurazione, un kernel o un modulo alterati fermano Limine**, che non passa all'altra versione. Se la versione era in prova, dopo due riavvii a mano dovrebbe partire quella precedente: con questo disco non è stato provato. Se era già confermata, il computer resta fermo finché non lo si ripara. Un caricatore alterato invece fa partire subito l'altra versione.
 - **Versioni pubblicate, installazione e chiavetta** non sono firmate per Secure Boot: serve la chiave definitiva.

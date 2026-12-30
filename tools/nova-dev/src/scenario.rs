@@ -1666,6 +1666,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Volume protetto provato",
+            "Servizio dei file ripreso",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -1686,6 +1687,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Volume protetto provato",
+            "Servizio dei file ripreso",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -2414,7 +2416,6 @@ pub(crate) const ALL: &[Scenario] = &[
             "Accessi non autorizzati rifiutati",
             "Thread provati",
             "Processi provati",
-            "Terminale provato",
             "Libreria standard provata",
             // Uscita di hexyl, un programma di terze parti.
             "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
@@ -2460,6 +2461,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Computer descritto: 2 processori",
             "Memoria provata",
             "File provati",
+            "Terminale provato",
             // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",

@@ -182,6 +182,7 @@ members = [
     "storage/nova-filesystem",
     "storage/nova-ntfs",
     "storage/nova-partition",
+    "storage/nova-sealed-volume",
     "storage/nova-storage",
     "storage/nova-vfs",
     "storage/nova-volume-manager",
@@ -305,6 +306,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.nova-file-server]
+opt-level = 3
+
+[profile.dev.package.nova-sealed-volume]
 opt-level = 3
 
 [profile.dev.package.nova-storage]

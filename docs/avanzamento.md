@@ -135,7 +135,7 @@ Peso 4, conclusa.
 Peso 3, conclusa.
 
 - QEMU, `file`: filesystem ext4 e servizio dei file con permessi
-- da fare: applicazioni che si ricollegano ai file quando il servizio riparte
+- QEMU, `volumi`: applicazioni che continuano a usare i file quando il servizio riparte
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
@@ -160,7 +160,7 @@ Peso 3, conclusa.
 - QEMU, `permessi`: applicazioni isolate, permessi e segreti
 - QEMU, `primo-avvio`: finestra che chiede i permessi all'utente
 - QEMU, `avvio-protetto`: con Secure Boot e chiavi di prova partono solo programma di scelta, caricatore, configurazione, kernel e moduli autentici
-- da fare: volume del sistema controllato all'avvio, prima di usare servizi e programmi
+- QEMU, `avvio-protetto`: servizi e programmi del volume del sistema controllati prima di usarli
 - da fare: Secure Boot nelle versioni pubblicate, nell'installazione e nella chiavetta, con la chiave definitiva
 - QEMU, `rustysecurity-protetto`: RustySecurity riconosce se Secure Boot è attivo
 

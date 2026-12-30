@@ -6,6 +6,7 @@ use nova_partition::Guid;
 use nova_program::files::Access;
 use nova_rt::ipc::Channel;
 use nova_rt::process::Priority;
+use nova_sealed_volume::Seal;
 use nova_volumes::{
     ADD_DISK, DISK_LOST, DISK_READY, Id, MAX_OPEN, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL,
     REFUSED, Refusal, SET_PROGRAM, Volume,
@@ -16,7 +17,7 @@ use nova_startup::Child;
 use nova_startup::Resources;
 
 /// Pagine del gestore, comprese quelle dei servizi dei file.
-pub(crate) const PAGES: u64 = 6600;
+pub(crate) const PAGES: u64 = 6900;
 const STACK_PAGES: u32 = 64;
 /// Supera il tempo che il gestore concede ai servizi dei file.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -41,12 +42,13 @@ pub(crate) struct Volumes {
 }
 
 impl Volumes {
-    /// `system` e `data` possono essere lo stesso volume.
+    /// `system` e `data` possono essere lo stesso volume. Se sono due, quello del sistema si controlla con `seal`.
     pub(crate) fn start(
         resources: &Resources,
         disk: Channel,
         system: Guid,
         data: Guid,
+        seal: Option<Seal>,
     ) -> Result<Self, Problem> {
         let manager = Child::start(
             "gestore dei volumi",
@@ -69,7 +71,10 @@ impl Volumes {
         volumes.answer(DISK_READY)?;
         if volumes.are_separate() {
             // Nessun programma, nemmeno il servizio dei file, può alterare il sistema in uso.
-            volumes.manager.send(PROTECT, &volumes.system, None)?;
+            // Una versione che non dice come controllarlo è stata preparata male, oppure alterata.
+            let seal = seal.ok_or(Problem::Missing("sistema="))?;
+            let request = [&volumes.system[..], &seal.encode()].concat();
+            volumes.manager.send(PROTECT, &request, None)?;
         }
         Ok(volumes)
     }
