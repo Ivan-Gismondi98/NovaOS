@@ -464,7 +464,9 @@ fn loader_config(scenario: &Scenario) -> String {
     }
     if scenario.devices.has_system() {
         // Con due versioni il volume dipende da quella scelta all'avvio.
-        if !scenario.devices.has_slots() {
+        if scenario.devices.has_slots() {
+            config.push_str(&format!(" {UNSEALED}"));
+        } else {
             config.push_str(&format!(" volume={}", volume::SYSTEM));
         }
         config.push_str("\nmodulo = sistema /nova/sistema.elf");
@@ -558,6 +560,46 @@ fn write_smaller(image: &Path, size: u64, files: &[(&Path, &str)]) -> Result<(),
         .map(|(source, destination)| (source.as_path(), *destination))
         .collect();
     write_image(image, size, &files)
+}
+
+/// Al posto delle impronte del volume del sistema, che si conoscono solo quando è pronto. Con questo valore il sistema non
+/// parte.
+const UNSEALED: &str = "sistema=da-calcolare";
+
+/// Copia in `target` il volume di avvio, legandolo al volume del sistema `volume`: partirà solo con quello.
+pub(crate) fn seal(boot_image: &Path, volume: &Path, target: &Path) -> Result<(), Error> {
+    let mut content = fs::read(volume)?;
+    let seal = nova_sealed_volume::seal(&mut content);
+    let seal = seal.ok_or("il volume del sistema non si può controllare")?;
+    if content != fs::read(volume)? {
+        return Err(format!("{} non contiene le sue impronte", volume.display()).into());
+    }
+    fs::copy(boot_image, target)?;
+    let file = target.with_extension("conf");
+    let mut count = 0;
+    for path in [CONFIG_FILE, SLOT_LIMINE_FILE, OLD_LIMINE_FILE] {
+        // Dipendono dal caricatore: quelle che mancano si saltano.
+        let found = Command::new("mcopy")
+            .args(["-n", "-o", "-i"])
+            .args([target.as_os_str(), OsStr::new(path), file.as_os_str()])
+            .output()
+            .map_err(|error| format!("impossibile avviare mcopy: {error}"))?;
+        if !found.status.success() {
+            continue;
+        }
+        let text = fs::read_to_string(&file)?;
+        if !text.contains(UNSEALED) {
+            return Err(format!("{path} non prevede le impronte del volume").into());
+        }
+        fs::write(&file, text.replace(UNSEALED, &format!("sistema={seal}")))?;
+        let args = [OsStr::new("-o"), file.as_os_str(), OsStr::new(path)];
+        mtools("mcopy", target, args)?;
+        count += 1;
+    }
+    if count == 0 {
+        return Err("volume di avvio senza configurazione".into());
+    }
+    Ok(fs::remove_file(file)?)
 }
 
 /// Tronca il kernel in un volume di avvio.

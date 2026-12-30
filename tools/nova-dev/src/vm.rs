@@ -72,7 +72,9 @@ pub(crate) fn boot(
     let mut protected = None;
     let mut router = None;
     match scenario.devices {
-        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::create(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks | Devices::Usb1Disks => {
+            disk::create(&work_dir.0)?
+        }
         Devices::ExternalDisks => external::create(&work_dir.0)?,
         Devices::Volumes(Interface::Nvme) => {
             volume::create(&work_dir.0, &[])?;
@@ -157,9 +159,9 @@ pub(crate) fn boot(
         Devices::Desktop(script) => {
             let programs = std_library::programs()?;
             if script == Script::Updates {
-                installed::create(&work_dir.0, image, &programs, Second::Chosen)?;
+                installed::create(&work_dir.0, image, &programs, Second::Chosen, |_| Ok(()))?;
             } else if script == Script::Search {
-                installed::create(&work_dir.0, image, &programs, Second::Announced)?;
+                installed::create(&work_dir.0, image, &programs, Second::Announced, |_| Ok(()))?;
             } else if script == Script::Protected {
                 protected = Some(secure_boot::create(options, &work_dir.0, image, &programs)?);
             } else {
@@ -229,7 +231,7 @@ pub(crate) fn boot(
         }
         Devices::Slots(second) => {
             let programs = std_library::programs()?;
-            installed::create(&work_dir.0, image, &programs, second)?;
+            installed::create(&work_dir.0, image, &programs, second, |_| Ok(()))?;
         }
         Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged(_) => {
             let programs = std_library::programs()?;
@@ -286,9 +288,10 @@ pub(crate) fn boot(
         Devices::Inputs => Some(input::check),
         Devices::Ps2 => Some(input::check_ps2),
         Devices::SuspendedPs2 => Some(suspension::check_ps2),
-        Devices::Usb => Some(usb::check),
+        Devices::Usb | Devices::Usb1 => Some(usb::check),
         Devices::UsbSound => Some(usb::check_sound),
         Devices::UsbDisks => Some(usb::check_disks),
+        Devices::Usb1Disks => Some(usb::check_slow_disks),
         Devices::Usb2Disks => Some(usb::check_disks_directly),
         Devices::Portable { .. } => Some(portable::use_it),
         Devices::Installed(Interface::Usb | Interface::Usb2) => Some(usb::replug_system),
@@ -424,7 +427,9 @@ pub(crate) fn boot(
         .into());
     }
     match scenario.devices {
-        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::check(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks | Devices::Usb1Disks => {
+            disk::check(&work_dir.0)?
+        }
         Devices::ExternalDisks => external::check_changed(&work_dir.0)?,
         Devices::UsbInteraction => {
             external::check(&work_dir.0)?;
@@ -887,9 +892,24 @@ fn qemu_args(
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
         Some(Devices::Desktop(Script::FullMemory)) => "952",
+        // Troppo poca per il motore, che va rifiutato.
+        Some(Devices::Desktop(Script::BrowserMemory)) => "1024",
         // Quanta ne ha un computer vero modesto. QEMU la occupa solo man mano che serve.
         Some(
             Devices::Windows
+            | Devices::System
+            | Devices::Identity
+            | Devices::Permissions
+            | Devices::Packages
+            | Devices::KnownCards
+            | Devices::Backups
+            | Devices::Repairs
+            | Devices::Vpn
+            | Devices::Wifi
+            | Devices::Repository
+            | Devices::Slots(_)
+            | Devices::Installed(_)
+            | Devices::Repaired
             | Devices::Interaction
             | Devices::Timing
             | Devices::Components
@@ -899,8 +919,8 @@ fn qemu_args(
             | Devices::Preferences
             | Devices::Portable { .. }
             | Devices::Kit
-            | Devices::Blank(Medium::Window | Medium::Voice)
-            | Devices::Damaged(Medium::Window)
+            | Devices::Blank(_)
+            | Devices::Damaged(_)
             | Devices::Sharing { .. },
         ) => "4096",
         Some(
@@ -1018,6 +1038,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Usb
             | Devices::UsbDisks
             | Devices::Usb2Disks
+            | Devices::Usb1
+            | Devices::Usb1Disks
             | Devices::ExternalDisks
             | Devices::Volume
             | Devices::Volumes(_)
@@ -1143,8 +1165,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Usb | Devices::UsbDisks | Devices::Usb2Disks => {
-            if devices != Devices::Usb {
+        Devices::Usb
+        | Devices::Usb1
+        | Devices::UsbDisks
+        | Devices::Usb2Disks
+        | Devices::Usb1Disks => {
+            if !matches!(devices, Devices::Usb | Devices::Usb1) {
                 for index in 0..disk::COUNT {
                     let path = option_value(&disk::path(directory, index))?;
                     let source = disk::source(index, &path, true);
@@ -1155,8 +1181,13 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 Devices::Usb => add_usb(&mut add, port(0), 0, &usb::DEVICES),
                 Devices::UsbDisks => add_usb(&mut add, port(0), 0, &usb::DISK_DEVICES),
                 _ => {
-                    add("-device", usb::old_controller());
-                    for device in usb::DISK_DEVICES {
+                    let (controller, devices) = match devices {
+                        Devices::Usb1 => (usb::oldest_controller(), usb::DEVICES),
+                        Devices::Usb1Disks => (usb::oldest_controller(), usb::DISK_DEVICES),
+                        _ => (usb::old_controller(), usb::DISK_DEVICES),
+                    };
+                    add("-device", controller);
+                    for device in devices {
                         add("-device", usb::attached(device));
                     }
                 }
@@ -1417,8 +1448,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::Kit
-            | Devices::Blank(Medium::Window | Medium::Voice)
-            | Devices::Damaged(Medium::Window)
+            | Devices::Blank(_)
+            | Devices::Damaged(_)
             | Devices::Sharing { .. }
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {

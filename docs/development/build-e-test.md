@@ -237,6 +237,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `dischi-esterni` | [File di chiavette](../storage/dischi-esterni.md) preparate da altri sistemi, letti, modificati, preparati da capo e divisi in più volumi |
 | `chiavetta` | [Dischi USB](../drivers/usb.md#dischi) collegati e tolti mentre la macchina è accesa, con errori e rallentamenti |
 | `chiavetta-usb2` | Gli stessi dischi con il [controller USB dei computer meno recenti](../drivers/usb.md#computer-meno-recenti) |
+| `usb1`, `chiavetta-usb1` | Le prove di `usb` e `chiavetta` con un controller USB 1.1 |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `schermo-blocco` | [Messaggi del kernel sullo schermo](../kernel/hal.md#messaggi-sullo-schermo), poi il motivo di un blocco, letti da due immagini dello schermo di QEMU |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
@@ -271,7 +272,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
 | `versione-nuova`, `versione-errata`, `versione-danneggiata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
-| `avvio-protetto` | [Avvio protetto](../boot/versioni-del-sistema.md#avvio-protetto): otto dischi alterati rifiutati con Secure Boot, poi quello intatto che si avvia fino in fondo |
+| `avvio-protetto` | [Avvio protetto](../boot/versioni-del-sistema.md#avvio-protetto): dieci dischi alterati rifiutati con Secure Boot, due per il volume del sistema, poi quello intatto che si avvia fino in fondo |
 | `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `aggiornamento-rete` | Ricerca, scaricamento e installazione di una nuova versione, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |

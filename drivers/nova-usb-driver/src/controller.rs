@@ -1,6 +1,6 @@
-//! I due tipi di controller, usati allo stesso modo dal resto del driver.
+//! I tre tipi di controller, usati allo stesso modo dal resto del driver.
 //!
-//! Un controller EHCI non legge le code: lo fa [`nova_ehci::Engine`] al suo posto, a ogni aggiornamento del driver.
+//! I controller EHCI e OHCI non leggono le code: lo fa [`nova_usb_engine::Engine`] al loro posto, a ogni aggiornamento del driver.
 
 use core::time::Duration;
 
@@ -8,6 +8,7 @@ use nova_driver::Error;
 use nova_registers::Registers;
 use nova_rt::device::Control;
 use nova_rt::ipc::Event as Signal;
+use nova_usb_engine::{Area, Engine, Host};
 use nova_xhci::{Contexts, Event, EventRing, Port, Ring, Structures};
 
 use crate::host::{
@@ -20,6 +21,7 @@ use crate::host::{
 pub(crate) enum Controller {
     Xhci(nova_xhci::Controller),
     Ehci(nova_ehci::Controller),
+    Ohci(nova_ohci::Controller),
 }
 
 impl Controller {
@@ -40,6 +42,7 @@ impl Controller {
         match self {
             Self::Xhci(controller) => controller.check(),
             Self::Ehci(controller) => controller.check(),
+            Self::Ohci(controller) => controller.check(),
         }
         .map_err(unusable)
     }
@@ -48,6 +51,7 @@ impl Controller {
         match self {
             Self::Xhci(controller) => controller.ports(),
             Self::Ehci(controller) => controller.ports(),
+            Self::Ohci(controller) => controller.ports(),
         }
     }
 
@@ -55,6 +59,7 @@ impl Controller {
         match self {
             Self::Xhci(controller) => controller.port(port),
             Self::Ehci(controller) => controller.port(port),
+            Self::Ohci(controller) => controller.port(port),
         }
     }
 
@@ -62,6 +67,7 @@ impl Controller {
         match self {
             Self::Xhci(controller) => controller.power_port(port),
             Self::Ehci(controller) => controller.power_port(port),
+            Self::Ohci(controller) => controller.power_port(port),
         }
     }
 
@@ -69,6 +75,7 @@ impl Controller {
         match self {
             Self::Xhci(controller) => controller.reset_port(port),
             Self::Ehci(controller) => controller.reset_port(port),
+            Self::Ohci(controller) => controller.reset_port(port),
         }
     }
 
@@ -76,6 +83,7 @@ impl Controller {
         match self {
             Self::Xhci(controller) => controller.acknowledge_port(port),
             Self::Ehci(controller) => controller.acknowledge_port(port),
+            Self::Ohci(controller) => controller.acknowledge_port(port),
         }
     }
 
@@ -84,6 +92,7 @@ impl Controller {
         match self {
             Self::Xhci(_) => "velocità sconosciuta",
             Self::Ehci(_) => "dispositivo lento, da collegare a un'altra porta",
+            Self::Ohci(_) => "la porta non si attiva",
         }
     }
 
@@ -96,7 +105,8 @@ impl Controller {
 /// Da dove arrivano gli avvisi.
 pub(crate) enum Events {
     Ring(nova_xhci::Controller, EventRing),
-    Engine(&'static mut nova_ehci::Engine),
+    Ehci(&'static mut nova_ehci::Engine),
+    Ohci(&'static mut nova_ohci::Engine),
 }
 
 /// Controller avviato.
@@ -113,7 +123,8 @@ impl Events {
     pub(crate) fn start(&mut self) {
         match self {
             Self::Ring(controller, _) => controller.start_events(),
-            Self::Engine(engine) => engine.update(nova_rt::now()),
+            Self::Ehci(engine) => engine.update(nova_rt::now()),
+            Self::Ohci(engine) => engine.update(nova_rt::now()),
         }
     }
 
@@ -126,8 +137,10 @@ impl Events {
 
     /// Fa partire subito i lavori appena aggiunti.
     pub(crate) fn push(&mut self) {
-        if let Self::Engine(engine) = self {
-            engine.update(nova_rt::now());
+        match self {
+            Self::Ring(..) => {}
+            Self::Ehci(engine) => engine.update(nova_rt::now()),
+            Self::Ohci(engine) => engine.update(nova_rt::now()),
         }
     }
 
@@ -135,7 +148,8 @@ impl Events {
     pub(crate) fn deadline(&self) -> Option<Duration> {
         match self {
             Self::Ring(..) => None,
-            Self::Engine(engine) => Some(engine.deadline(nova_rt::now())),
+            Self::Ehci(engine) => Some(engine.deadline(nova_rt::now())),
+            Self::Ohci(engine) => Some(engine.deadline(nova_rt::now())),
         }
     }
 }
@@ -146,7 +160,8 @@ impl Iterator for Events {
     fn next(&mut self) -> Option<Event> {
         match self {
             Self::Ring(_, events) => events.next(),
-            Self::Engine(engine) => engine.next_event(),
+            Self::Ehci(engine) => engine.next_event(),
+            Self::Ohci(engine) => engine.next_event(),
         }
     }
 }
@@ -204,13 +219,60 @@ pub(crate) fn start_ehci(
     controller.reset();
     wait_until(START_TIMEOUT, || controller.is_ready())?;
 
-    let memory = control.map_memory(nova_ehci::MEMORY.next_multiple_of(nova_xhci::PAGE))?;
+    let memory = engine_memory(control, nova_ehci::MEMORY)?;
+    let host = nova_ehci::Ehci::start(controller, memory).map_err(unusable)?;
+    start_engine(
+        shared,
+        host,
+        memory,
+        Controller::Ehci(controller),
+        Events::Ehci,
+    )
+}
+
+/// Avvia un controller OHCI.
+pub(crate) fn start_ohci(
+    control: &Control,
+    shared: &Shared,
+    registers: Registers,
+) -> Result<Started, Error> {
+    let controller = nova_ohci::Controller::new(registers).map_err(unusable)?;
+    controller.request_ownership();
+    // Un firmware che non risponde non deve impedire l'uso dell'USB.
+    let _ = wait_until(FIRMWARE_TIMEOUT, || controller.is_owned());
+    let memory = engine_memory(control, nova_ohci::MEMORY)?;
+    controller.stop();
+    controller.reset();
+    wait_until(START_TIMEOUT, || controller.is_ready())?;
+    let host = nova_ohci::Ohci::start(controller, memory).map_err(unusable)?;
+    start_engine(
+        shared,
+        host,
+        memory,
+        Controller::Ohci(controller),
+        Events::Ohci,
+    )
+}
+
+fn engine_memory(control: &Control, length: usize) -> Result<Area, Error> {
+    let memory = control.map_memory(length.next_multiple_of(nova_xhci::PAGE))?;
+    Ok(Shared::new(memory).area())
+}
+
+/// Affida un controller avviato a un esecutore, che legge le code al suo posto.
+fn start_engine<H: Host + 'static>(
+    shared: &Shared,
+    host: H,
+    memory: Area,
+    controller: Controller,
+    events: fn(&'static mut Engine<H>) -> Events,
+) -> Result<Started, Error> {
     let commands = commands(shared)?;
     let contexts = Contexts::for_program(shared.page(CONTEXTS)?.0);
     let [engine] = allocate()?;
-    let started = nova_ehci::Engine::start(
-        controller,
-        Shared::new(memory).area(),
+    let started = Engine::new(
+        host,
+        memory,
         shared.area(),
         &commands,
         contexts,
@@ -220,9 +282,9 @@ pub(crate) fn start_ehci(
     let engine = engine.insert(started.map_err(unusable)?);
     wait_until(START_TIMEOUT, || controller.check().is_ok())?;
     Ok(Started {
-        controller: Controller::Ehci(controller),
+        controller,
         commands,
-        events: Events::Engine(engine),
+        events: events(engine),
         contexts,
         // Quasi nessuno di questi controller può inviare gli interrupt usati da NOVA OS: nessuno la segnala.
         interrupt: Signal::new()?,
