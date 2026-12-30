@@ -618,7 +618,22 @@ impl Linux {
                 self.thread.is_exact = true;
             }
             number::SIGALTSTACK => registers.value = encode(self.set_stack(registers)),
-            call => registers.value = encode(self.answer(call, registers.arguments)),
+            call => {
+                let waits_apart = self.waits_apart(call, registers.arguments);
+                if waits_apart {
+                    core::mem::swap(&mut *self.files.turn.borrow_mut(), &mut self.thread.turn);
+                    self.files.turn.borrow_mut().begin();
+                }
+                let result = self.answer(call, registers.arguments);
+                if waits_apart {
+                    core::mem::swap(&mut *self.files.turn.borrow_mut(), &mut self.thread.turn);
+                    if let Some(expected) = self.thread.turn.end() {
+                        // I registri sono ancora quelli della chiamata, che va ripetuta.
+                        return Next::Wait(Pause::new(Event::Disk(expected), None));
+                    }
+                }
+                registers.value = encode(result);
+            }
         }
         if let Some(status) = self.ending.take() {
             self.end(status, registers);
@@ -663,6 +678,62 @@ impl Linux {
             None if self.is_stopped => self.rest(registers, true),
             None => Next::Resume,
         }
+    }
+
+    /// La chiamata può attendere il servizio dei file senza fermare gli altri thread, vedere [`crate::disk`]: ripeterla
+    /// dall'inizio dà lo stesso risultato. Con un thread solo non serve.
+    fn waits_apart(&self, call: u64, arguments: [u64; 6]) -> bool {
+        const LOCKS: [u64; 6] = [5, 6, 7, 36, 37, 38];
+        // Una chiamata già cominciata finisce nello stesso modo, anche se intanto gli altri thread sono finiti.
+        if self.thread.turn.has_begun() {
+            return true;
+        }
+        if self.threads == 1 || self.original.is_some() {
+            return false;
+        }
+        match call {
+            number::OPEN
+            | number::OPENAT
+            | number::CREAT
+            | number::STAT
+            | number::LSTAT
+            | number::NEWFSTATAT
+            | number::STATX
+            | number::ACCESS
+            | number::FACCESSAT
+            | number::FACCESSAT2
+            | number::MKDIR
+            | number::MKDIRAT
+            | number::RMDIR
+            | number::UNLINK
+            | number::UNLINKAT
+            | number::RENAME
+            | number::RENAMEAT
+            | number::RENAMEAT2 => return true,
+            number::FCNTL if !LOCKS.contains(&arguments[1]) => return false,
+            number::READ
+            | number::WRITE
+            | number::READV
+            | number::WRITEV
+            | number::PREAD64
+            | number::PWRITE64
+            | number::PREADV
+            | number::PREADV2
+            | number::PWRITEV
+            | number::PWRITEV2
+            | number::CLOSE
+            | number::FSTAT
+            | number::FSYNC
+            | number::FDATASYNC
+            | number::FTRUNCATE
+            | number::GETDENTS64
+            | number::FCNTL
+            | number::FLOCK => {}
+            _ => return false,
+        }
+        self.files
+            .get(arguments[0])
+            .is_ok_and(|open| matches!(open.source, Source::File { .. } | Source::Directory { .. }))
     }
 
     /// Il processo è sospeso, o lo era: attende un segnale che lo riprenda.

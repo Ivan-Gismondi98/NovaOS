@@ -351,11 +351,8 @@ impl<'a> ExtentTree<'a> {
             // Never release a block while durable extent metadata still refers
             // to it. A later bitmap failure may leak an unreachable block, but
             // it cannot turn a referenced block into free space.
-            for offset in 0..u64::from(cut_len) {
-                let block = physical_start
-                    .checked_add(offset)
-                    .ok_or_else(Ext4Error::overflow)?;
-                fs.free_block(dev, AbsoluteBN::new(block))?;
+            fs.free_blocks(dev, AbsoluteBN::new(physical_start), cut_len)?;
+            for _ in 0..cut_len {
                 tree.sub_inode_sectors_for_block(fs)?;
             }
 
