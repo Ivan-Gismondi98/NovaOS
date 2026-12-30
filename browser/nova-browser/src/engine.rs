@@ -110,13 +110,14 @@ pub fn start(
 #[cfg(target_os = "linux")]
 pub fn start_local<S: System>(
     program: &std::path::Path,
+    zone: &str,
     size: Size,
     system: S,
     authorities: &[&[u8]],
     speakers: Open,
 ) -> io::Result<Box<dyn Motor>> {
     connect(system, authorities, speakers, |connect| {
-        Engine::start(program, size, connect)
+        Engine::start(program, zone, size, connect)
     })
 }
 
