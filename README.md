@@ -46,7 +46,7 @@ Su 357 voci, 8 sono complete, 281 funzionano solo in QEMU e 68 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 36% | 0 | 16 | 6 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 36% | 0 | 17 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
@@ -145,7 +145,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 <!-- area: file -->
 ### File e copie di sicurezza
 
-- Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
+- Legge e scrive partizioni ext4, anche su dischi grandi: in QEMU, copie di sicurezza su un disco USB da 140 GiB preparato da Linux. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
 - Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate. Su quelle FAT ed exFAT i programmi del sistema possono anche scrivere, e lo fanno in un ordine che protegge gli altri file se la chiavetta viene tolta a metà. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Prepara da capo un disco esterno vuoto o danneggiato: exFAT per scambiare file, ext4 per le copie di sicurezza. Se il disco viene sostituito prima della conferma, non lo tocca.
 - Se il servizio che usa il disco si interrompe, riparte da solo e le applicazioni ritrovano i file aperti. Si perde solo ciò che non era ancora salvato.
@@ -182,9 +182,9 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. Ogni rete vede un indirizzo diverso, così chi ne gestisce più d'una non riconosce il computer; per una singola rete si può scegliere quello della scheda. La scheda è simulata.
+**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. Ogni rete vede un indirizzo diverso, così chi ne gestisce più d'una non riconosce il computer; per una singola rete si può scegliere quello della scheda. Con le reti 802.11n riceve i messaggi a gruppi e li rimette in ordine: nella prova il router Linux trasmette a 65 Mbit/s, velocità fissata dalla prova stessa. La scheda è simulata, quindi quella reale [non è ancora misurata](docs/network/wifi.md#prova-di-80211n).
 
-Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/wifi.md#scheda-realtek), scritto in Rust e **non ancora provato su quella scheda**, che nessuna macchina virtuale simula. Finora ha superato le prove con una scheda simulata, e scrive nei registri gli stessi valori del driver di Linux, tranne che per le parti che non usa. Dentro la scheda lavora un piccolo programma di Realtek, senza sorgente: non è nel repository, si scarica a parte e se ne controlla l'impronta.
+Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/wifi.md#scheda-realtek), scritto in Rust e **non ancora provato su quella scheda**, che nessuna macchina virtuale simula. Finora ha superato le prove con una scheda simulata, e scrive nei registri gli stessi valori del driver di Linux, tranne che per le parti che non usa. Si ferma a 54 Mbit/s. Dentro la scheda lavora un piccolo programma di Realtek, senza sorgente: non è nel repository, si scarica a parte e se ne controlla l'impronta.
 
 ![Il Wi-Fi in NOVA OS: a sinistra la rete accesa dai Controlli rapidi, a destra la pagina con le reti vicine](docs/design/prototipo/nova-os-wifi.jpg)
 
@@ -743,7 +743,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** i file dell'utente non sono cifrati. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
+**Limiti:** i file dell'utente non sono cifrati. Il sistema sa usare una [partizione cifrata](docs/storage/volumi-cifrati.md) nel formato di Linux, ma **solo nelle prove in QEMU**: l'installazione non la crea e all'avvio nessuno chiede la frase. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
 
 **Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [RustySecurity](docs/apps/rustysecurity.md) · [avvio protetto](docs/boot/versioni-del-sistema.md#avvio-protetto) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->

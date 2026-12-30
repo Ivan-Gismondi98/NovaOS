@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use nova_radio::Envelope;
 
-use crate::netlink::{Air, load_module, terminate, wait};
+use crate::netlink::{Air, fix_rate, load_module, terminate, wait};
 
 /// Nell'ordine in cui servono.
 const MODULES: [(&str, &CStr); 6] = [
@@ -40,6 +40,10 @@ const CONTROL: u16 = 11;
 const CABLE: u16 = 12;
 /// Porta che chiede a `cargo nova` di inviare al computer una falsa chiusura del collegamento.
 const GOODBYE: u16 = 13;
+/// Velocità di 802.11n con cui trasmette: 65 Mbit/s, la più alta con un flusso solo.
+const RATE: u8 = 7;
+/// Una delle velocità di base.
+const BASIC: u8 = 0xff;
 const PAUSE: Duration = Duration::from_secs(3);
 /// Forza del router per NOVA OS.
 const STRENGTH: i8 = -45;
@@ -143,8 +147,8 @@ pub(crate) fn run() -> Result<()> {
             stream.read_exact(&mut [0])?;
             // Un messaggio senza contenuto. Breve com'è, non si mescola a quelli della radio.
             let envelope = Envelope { channel: 0, signal };
-            let length = (Envelope::LENGTH as u16).to_be_bytes();
-            (&*requests).write_all(&[&length[..], &envelope.encode()].concat())
+            let length = (Envelope::LENGTH as u16 + 1).to_be_bytes();
+            (&*requests).write_all(&[&length[..], &[BASIC], &envelope.encode()].concat())
         })?;
     }
     offer(&paused)
@@ -172,7 +176,8 @@ fn open_port() -> Result<File> {
     Err("porta seriale assente".into())
 }
 
-/// Porta i messaggi tra la radio e la porta seriale. Su quella ogni messaggio segue la propria lunghezza.
+/// Porta i messaggi tra la radio e la porta seriale. Su quella ogni messaggio segue la propria lunghezza; quelli del
+/// router anche la velocità: il numero di 802.11n, con il bit alto se la pausa tra i simboli è breve, oppure [`BASIC`].
 fn relay(mut air: Air, mut port: File) -> Result<()> {
     let mut buffer = vec![0; 1 << 16];
     println!("Router: radio pronta");
@@ -183,8 +188,11 @@ fn relay(mut air: Air, mut port: File) -> Result<()> {
                 channel: sent.channel,
                 signal: STRENGTH,
             };
-            let length = (Envelope::LENGTH + sent.frame.len()) as u16;
-            let start = [&length.to_be_bytes()[..], &envelope.encode()].concat();
+            let rate = sent
+                .rate
+                .map_or(BASIC, |(index, is_short)| index | u8::from(is_short) << 7);
+            let length = (1 + Envelope::LENGTH + sent.frame.len()) as u16;
+            let start = [&length.to_be_bytes()[..], &[rate], &envelope.encode()].concat();
             port.write_all(&[&start, &sent.frame[..]].concat())?;
         }
         if has_arrived {
@@ -219,6 +227,21 @@ fn serve(
     Ok(())
 }
 
+/// Quanti dati di TCP Linux ha dovuto ripetere: se NOVA OS non rimettesse in ordine i gruppi, ne perderebbe.
+fn repeated_segments() -> String {
+    let text = fs::read_to_string("/proc/net/snmp").unwrap_or_default();
+    let mut lines = text.lines().filter(|line| line.starts_with("Tcp:"));
+    let (Some(names), Some(values)) = (lines.next(), lines.next()) else {
+        return String::new();
+    };
+    let mut pairs = names.split(' ').zip(values.split(' '));
+    let mut find = |wanted| pairs.find_map(|(name, value)| (name == wanted).then_some(value));
+    let [sent, repeated] = ["OutSegs", "RetransSegs"]
+        .map(&mut find)
+        .map(Option::unwrap_or_default);
+    format!("TCP: {sent} segmenti, {repeated} ripetuti")
+}
+
 /// Tiene accese le reti, tranne quando qualcuno chiede una pausa.
 fn offer(paused: &Receiver<()>) -> Result<()> {
     loop {
@@ -233,6 +256,9 @@ fn offer(paused: &Receiver<()>) -> Result<()> {
             let address = format!("{network}.1/24");
             let _ = busybox(&["ip", "addr", "add", &address, "dev", interface]);
         }
+        for interface in ["wlan0", "wlan0_0", "wlan0_1", "wlan0_2", "wlan0_3"] {
+            fix_rate(interface, RATE).map_err(|error| format!("{interface}: {error}"))?;
+        }
         // Le altre interfacce sono nuove a ogni accensione, e così chi vi assegna gli indirizzi.
         let mut addresses = Vec::new();
         for (interface, _) in INTERFACES {
@@ -242,7 +268,7 @@ fn offer(paused: &Receiver<()>) -> Result<()> {
         }
         println!("Router: reti accese");
         paused.recv()?;
-        println!("Router: pausa");
+        println!("Router: pausa. {}", repeated_segments());
         terminate(&networks)?;
         networks.wait()?;
         for mut program in addresses {

@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5241_0002;
+pub const PROTOCOL: u32 = 0x5241_0003;
 
 /// Chiede le caratteristiche della scheda, senza dati. Risposta: [`reply::DESCRIPTION`].
 pub const DESCRIBE: u32 = 1;
@@ -43,39 +43,91 @@ pub fn is_card(address: [u8; 6]) -> bool {
     address[0] & 1 == 0 && address != [0; 6]
 }
 
+/// Ciò che una scheda sa usare di 802.11n su canali da 20 MHz. Chi lo dichiara si impegna a ricevere messaggi a gruppi e a
+/// confermarli: la loro ricomposizione spetta al servizio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HighRates {
+    /// Da 1 a 4.
+    pub streams: u8,
+    /// Pausa più breve tra un simbolo e l'altro.
+    pub has_short_interval: bool,
+    /// Limiti dei gruppi, nella forma di 802.11, capitolo 9.4.2.55.3.
+    pub aggregation: u8,
+}
+
+impl HighRates {
+    const LENGTH: usize = 2;
+    const SHORT: u8 = 0x80;
+
+    /// Due zeri se la scheda si ferma alle velocità di base.
+    fn encode(rates: Option<Self>) -> [u8; Self::LENGTH] {
+        rates.map_or([0; 2], |it| {
+            let short = if it.has_short_interval {
+                Self::SHORT
+            } else {
+                0
+            };
+            [it.streams | short, it.aggregation]
+        })
+    }
+
+    fn decode(data: [u8; Self::LENGTH]) -> Option<Option<Self>> {
+        match data {
+            [0, 0] => Some(None),
+            [first, aggregation @ ..=0x1f] => {
+                let streams = first & !Self::SHORT;
+                (1..=4).contains(&streams).then_some(Some(Self {
+                    streams,
+                    has_short_interval: first & Self::SHORT != 0,
+                    aggregation,
+                }))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Caratteristiche di una scheda.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Description<'a> {
     /// Assegnato dal costruttore: chi lo sente riconosce il computer ovunque.
     pub address: [u8; 6],
+    /// `None` se la scheda, o il suo driver, usa solo le velocità di base.
+    pub high_rates: Option<HighRates>,
     /// Canali su cui può trasmettere.
     pub channels: &'a [u8],
 }
 
 impl<'a> Description<'a> {
-    pub const MAX_LENGTH: usize = 6 + MAX_CHANNELS;
+    const FIXED: usize = 6 + HighRates::LENGTH;
+    pub const MAX_LENGTH: usize = Self::FIXED + MAX_CHANNELS;
 
     /// Ne restituisce la lunghezza, o `None` se i canali sono troppi.
     pub fn encode(&self, buffer: &mut [u8]) -> Option<usize> {
-        let length = 6 + self.channels.len();
+        let length = Self::FIXED + self.channels.len();
         let buffer = buffer.get_mut(..length.min(Self::MAX_LENGTH + 1))?;
         if self.channels.len() > MAX_CHANNELS {
             return None;
         }
-        let (address, channels) = buffer.split_at_mut(6);
+        let (address, rest) = buffer.split_at_mut(6);
+        let (rates, channels) = rest.split_at_mut(HighRates::LENGTH);
         address.copy_from_slice(&self.address);
+        rates.copy_from_slice(&HighRates::encode(self.high_rates));
         channels.copy_from_slice(self.channels);
         Some(length)
     }
 
     #[must_use]
     pub fn decode(data: &'a [u8]) -> Option<Self> {
-        let (address, channels) = data.split_first_chunk()?;
+        let (address, rest) = data.split_first_chunk()?;
+        let (rates, channels) = rest.split_first_chunk()?;
+        let high_rates = HighRates::decode(*rates)?;
         let is_valid = is_card(*address)
             && (1..=MAX_CHANNELS).contains(&channels.len())
             && !channels.contains(&0);
         is_valid.then_some(Self {
             address: *address,
+            high_rates,
             channels,
         })
     }
@@ -213,10 +265,22 @@ mod tests {
     #[test]
     fn descriptions_survive_the_round_trip() {
         let address = [0x52, 0x54, 0, 1, 2, 3];
-        for count in [1, 13, MAX_CHANNELS] {
+        let fast = |streams, has_short_interval| {
+            Some(HighRates {
+                streams,
+                has_short_interval,
+                aggregation: 0x17,
+            })
+        };
+        for (count, high_rates) in [
+            (1, None),
+            (13, fast(1, true)),
+            (MAX_CHANNELS, fast(4, false)),
+        ] {
             let channels = vec![7; count];
             let description = Description {
                 address,
+                high_rates,
                 channels: &channels,
             };
             let mut data = [0; 100];
@@ -226,14 +290,20 @@ mod tests {
         let channels = [1; MAX_CHANNELS + 1];
         let description = Description {
             address,
+            high_rates: None,
             channels: &channels,
         };
         assert_eq!(description.encode(&mut [0; 100]), None);
         for wrong in [
             &[2, 0, 0, 0, 0, 1][..],
-            &[2, 0, 0, 0, 0, 1, 0],
-            &[3, 0, 0, 0, 0, 1, 1],
-            &[0, 0, 0, 0, 0, 0, 1],
+            &[2, 0, 0, 0, 0, 1, 0, 0],
+            &[2, 0, 0, 0, 0, 1, 0, 0, 0],
+            &[3, 0, 0, 0, 0, 1, 0, 0, 1],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 1],
+            // Nessun flusso, cinque flussi, limiti sconosciuti.
+            &[2, 0, 0, 0, 0, 1, 0x80, 0, 1],
+            &[2, 0, 0, 0, 0, 1, 5, 0, 1],
+            &[2, 0, 0, 0, 0, 1, 1, 0x20, 1],
         ] {
             assert_eq!(Description::decode(wrong), None);
         }
