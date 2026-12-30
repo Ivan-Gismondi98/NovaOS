@@ -28,7 +28,9 @@ pub use change::Replaced;
 pub use disk::EncryptedDisk;
 pub use header::{Header, LENGTH, format, is_encrypted, looks_encrypted};
 pub use keys::{Cost, KEY as KEY_LENGTH, VolumeKey};
-pub use recovery::{new_recovery_key, read_recovery_key};
+pub use recovery::{
+    WeakPhrase, check_phrase, is_recovery_key, new_recovery_key, read_recovery_key,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

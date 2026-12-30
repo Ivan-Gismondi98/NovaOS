@@ -273,7 +273,9 @@ const NEW: &[u8] = b"sette gatti sul tetto";
 
 fn replace(disk: &mut Memory, current: &[u8], replaced: Replaced) -> Result<(), Error> {
     let mut header = Header::read(disk)?;
-    header.replace(disk, current, NEW, replaced, COST, noise(7))
+    let key = header.replace(disk, current, NEW, replaced, COST.memory, noise(7))?;
+    assert!(header.accepts(&key)?);
+    Ok(())
 }
 
 #[test]
@@ -307,7 +309,14 @@ fn many_changes_find_room_for_the_next_one() {
         let new = format!("frase numero {round}").into_bytes();
         let mut header = Header::read(&mut disk).unwrap();
         let seed = u64::from(round) + 100;
-        let result = header.replace(&mut disk, &current, &new, Replaced::Same, COST, noise(seed));
+        let result = header.replace(
+            &mut disk,
+            &current,
+            &new,
+            Replaced::Same,
+            COST.memory,
+            noise(seed),
+        );
         result.unwrap();
         current = new;
     }
@@ -355,8 +364,15 @@ fn a_refused_change_writes_nothing() {
         Err(Error::WrongSecret)
     );
     let mut header = Header::read(&mut disk).unwrap();
-    let empty = header.replace(&mut disk, PHRASE, b"", Replaced::Same, COST, noise(7));
-    assert_eq!(empty, Err(Error::Unsupported));
+    let empty = header.replace(
+        &mut disk,
+        PHRASE,
+        b"",
+        Replaced::Same,
+        COST.memory,
+        noise(7),
+    );
+    assert_eq!(error(empty), Error::Unsupported);
     assert!(disk.data == made.data);
 }
 

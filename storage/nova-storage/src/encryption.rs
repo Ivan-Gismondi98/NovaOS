@@ -10,7 +10,8 @@ use nova_block_client::RemoteDisk;
 use nova_disk_server::{Data, Memory, Operation, Server, Step};
 use nova_driver::{Error, MAX_CLIENTS, MAX_MESSAGE, Reply, Request};
 use nova_encrypted_volume::{
-    EncryptedDisk, Error as VolumeError, Header, VolumeKey, read_recovery_key,
+    EncryptedDisk, Error as VolumeError, Header, Replaced, VolumeKey, is_recovery_key,
+    read_recovery_key,
 };
 use nova_file_protocol::owner::{self, Locked};
 use nova_rt::CallError;
@@ -44,9 +45,17 @@ pub(crate) fn run(owner: &Channel, disk: Channel, content: &[u8]) -> ! {
 
 /// Ricava la chiave dei dati e la consegna al proprietario. `content` è quello di [`owner::DERIVE`].
 pub(crate) fn derive(owner: &Channel, disk: Channel, content: &[u8]) -> ! {
-    let result = open(disk, content);
-    let code = match result {
-        Ok((_, _, key)) => {
+    deliver(owner, open(disk, content).map(|(_, _, key)| key))
+}
+
+/// Cambia la frase, e poi consegna la chiave dei dati come [`derive`]. `content` è quello di [`owner::CHANGE`].
+pub(crate) fn change(owner: &Channel, disk: Channel, content: &[u8]) -> ! {
+    deliver(owner, replace(disk, content))
+}
+
+fn deliver(owner: &Channel, key: Result<VolumeKey, VolumeError>) -> ! {
+    let code = match key {
+        Ok(key) => {
             let mut message = Message {
                 protocol: owner::PROTOCOL,
                 kind: owner::READY,
@@ -91,6 +100,38 @@ fn open(disk: Channel, content: &[u8]) -> Result<(RemoteDisk, Header, VolumeKey)
         }
     };
     Ok((disk, header, key))
+}
+
+fn replace(disk: Channel, content: &[u8]) -> Result<VolumeKey, VolumeError> {
+    let (memory, content) = content
+        .split_first_chunk()
+        .ok_or(VolumeError::WrongSecret)?;
+    let memory = u32::from_le_bytes(*memory);
+    let (length, secrets) = content.split_first().ok_or(VolumeError::WrongSecret)?;
+    let (current, new) = secrets
+        .split_at_checked((*length).into())
+        .ok_or(VolumeError::WrongSecret)?;
+    let mut disk = RemoteDisk::new(disk).map_err(|_| VolumeError::Device)?;
+    let mut header = Header::read(&mut disk)?;
+    let mut change = |current: &[u8], replaced| {
+        let random = |data: &mut [u8]| nova_rt::random(data).map_err(|_| DiskError);
+        header.replace(&mut disk, current, new, replaced, memory, random)
+    };
+    // Con la chiave di recupero si toglie la frase dimenticata. Una frase non può essere scritta come una chiave.
+    let text = str::from_utf8(current).ok();
+    let typed = if text.is_some_and(is_recovery_key) {
+        change(current, Replaced::Others)
+    } else {
+        change(current, Replaced::Same)
+    };
+    let key = match (typed, text.and_then(read_recovery_key)) {
+        (Err(VolumeError::WrongSecret), Some(recovery)) if recovery.as_bytes() != current => {
+            change(recovery.as_bytes(), Replaced::Others)?
+        }
+        (result, _) => result?,
+    };
+    let _ = nova_rt::log("Frase dei dati cambiata");
+    Ok(key)
 }
 
 fn reason(error: VolumeError) -> Locked {

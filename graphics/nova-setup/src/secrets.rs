@@ -3,7 +3,7 @@
 //! Si sceglie dopo la conferma del riepilogo. **Il disco non cambia finché la chiave non è stata riscritta:** chi perde
 //! tutte e due perde i dati, e nessuno può aiutarlo.
 
-use nova_encrypted_volume::read_recovery_key;
+use nova_encrypted_volume::{check_phrase, read_recovery_key};
 use nova_ui::core::{ButtonStyle, EditCommand, Length, Node, TextEdit, TextRole, WidgetId};
 use nova_ui::theme::base;
 use zeroize::Zeroizing;
@@ -15,9 +15,6 @@ pub(crate) const PHRASE: WidgetId = WidgetId::new("frase");
 pub(crate) const AGAIN: WidgetId = WidgetId::new("ripeti-frase");
 pub(crate) const COPY: WidgetId = WidgetId::new("chiave-copiata");
 
-const MIN_LETTERS: usize = 12;
-/// Una frase di una sola lettera ripetuta è lunga, ma si indovina subito.
-const MIN_DIFFERENT: usize = 5;
 /// Byte, lasciando posto all'ultimo carattere: gli stessi della schermata che la chiede all'accensione.
 const MAX_LENGTH: usize = 124;
 /// Gruppi della chiave su una riga.
@@ -62,15 +59,7 @@ impl Choice {
 
     fn check_phrase(&self) -> Result<(), (WidgetId, &'static str)> {
         let phrase = self.phrase.text();
-        let mut letters: Vec<_> = phrase.chars().collect();
-        if letters.len() < MIN_LETTERS {
-            return Err((PHRASE, "Servono almeno 12 caratteri"));
-        }
-        letters.sort_unstable();
-        letters.dedup();
-        if letters.len() < MIN_DIFFERENT {
-            return Err((PHRASE, "Usa caratteri più vari"));
-        }
+        check_phrase(phrase).map_err(|weak| (PHRASE, weak.text()))?;
         if self.again.text() != phrase {
             return Err((AGAIN, "Le due frasi sono diverse"));
         }

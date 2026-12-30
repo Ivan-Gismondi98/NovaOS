@@ -106,6 +106,18 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     volume::expect_managed(&path)
 }
 
+/// Vero se la partizione si apre con questo segreto.
+pub(crate) fn is_opened_by(path: &Path, secret: &str) -> Result<bool, Error> {
+    let mut disk = RawFile(File::open(path)?);
+    let name = |error| format!("dati cifrati: {error:?}");
+    let header = Header::read(&mut disk).map_err(name)?;
+    match header.unlock(&mut disk, secret.as_bytes(), MAX_MEMORY) {
+        Ok(_) => Ok(true),
+        Err(nova_encrypted_volume::Error::WrongSecret) => Ok(false),
+        Err(error) => Err(name(error).into()),
+    }
+}
+
 /// Decifra una partizione in un file, che resta con lo stesso nome. Prima controlla che non vi si legga nessuno di questi
 /// testi, e dopo che ci siano tutti.
 pub(crate) fn reveal(path: &Path, secret: &str, texts: &[&str]) -> Result<(), Error> {

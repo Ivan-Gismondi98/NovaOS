@@ -10,7 +10,7 @@ use crate::Error;
 use crate::header::{
     AREA, BINARY, CHECKSUM, EPOCH_AT, Header, LENGTH, SMALLEST, epoch, write_copy,
 };
-use crate::keys::{Cost, Derivation, SALT, lock, split_area, unlock};
+use crate::keys::{Cost, Derivation, SALT, VolumeKey, lock, split_area, unlock};
 use crate::metadata::Slot;
 
 /// Quali segreti smettono di aprire il volume.
@@ -23,33 +23,42 @@ pub enum Replaced {
 }
 
 impl Header {
-    /// Aggiunge `new` e toglie i segreti indicati da `replaced`. `current` deve aprire il volume.
+    /// Aggiunge `new` e toglie i segreti indicati da `replaced`. `current` deve aprire il volume. Restituisce la chiave dei
+    /// dati, che non cambia.
     ///
     /// Fino all'ultimo resta valido ciò che valeva prima: chi si interrompe trova un volume che si apre con i segreti di
     /// prima, oppure con quelli di dopo. Riguarda solo i volumi creati da [`crate::format`]: di quelli preparati da altri
     /// si potrebbe perdere qualcosa.
+    ///
+    /// Provare `new` costerà quanto provare `current`: al massimo `max_memory` KiB.
     pub fn replace<D: Disk>(
         &mut self,
         disk: &mut D,
         current: &[u8],
         new: &[u8],
         replaced: Replaced,
-        cost: Cost,
+        max_memory: u32,
         mut random: impl FnMut(&mut [u8]) -> Result<(), DiskError>,
-    ) -> Result<(), Error> {
+    ) -> Result<VolumeKey, Error> {
         if disk.is_read_only() {
             return Err(Error::ReadOnly);
         }
         if new.is_empty() || !self.is_own() {
             return Err(Error::Unsupported);
         }
-        let (current, key) = self.open_slot(disk, current, cost.memory)?;
+        let (current, key) = self.open_slot(disk, current, max_memory)?;
+        let mut opened = self.metadata.slots.iter();
+        let opened = opened.find(|slot| slot.number == current);
+        let Some(Derivation::Argon2 { cost, .. }) = opened.map(|slot| &slot.derivation) else {
+            return Err(Error::Unsupported);
+        };
+        let cost = *cost;
         if self.needs_repair() {
             self.repair(disk, &mut random)?;
         }
 
         let slot = self.free_slot(cost, &mut random)?;
-        let with = slot.derivation.derive(new, cost.memory)?;
+        let with = slot.derivation.derive(new, max_memory)?;
         let mut split = Zeroizing::new(split_area());
         random(&mut split)?;
         lock(&key.0, &with, &mut split);
@@ -92,7 +101,8 @@ impl Header {
             random(&mut noise)?;
             disk.write(slot.offset / SECTOR as u64, &noise)?;
         }
-        Ok(disk.flush()?)
+        disk.flush()?;
+        Ok(key)
     }
 
     /// Vero se l'intestazione contiene solo ciò che scrive [`crate::format`].

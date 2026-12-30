@@ -52,6 +52,7 @@ const FREE: u64 = STICK - (200 << 10);
 const LETTER: u64 = 700_001;
 /// Frase dei dati cifrati, e chiave di recupero: la stessa di `nova-setup-test` e di `tools/nova-dev`.
 const PHRASE: &str = "otto gatti sul tetto";
+const NEW_PHRASE: &str = "nove cani al sole";
 const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
 /// Password del primo utente: `prova-scrivania` si aspetta questa.
 const PASSWORD: &str = "cavallo batteria graffetta";
@@ -467,8 +468,16 @@ pub(crate) fn install_encrypted(output: &Path) -> Outcome<String> {
     session.key(ENTER)?;
     session.line("attendi-con-calma Frase non accettata");
     session.look("errata")?;
+    session.click_guard("Cambia la frase")?;
+    session.look("cambia")?;
     session.write(PHRASE)?;
     session.key(ENTER)?;
+    session.write(NEW_PHRASE)?;
+    session.key(ENTER)?;
+    session.write(NEW_PHRASE)?;
+    session.look("cambia-scritta")?;
+    session.key(ENTER)?;
+    session.line("attendi-con-calma Frase dei dati cambiata");
     session.line("attendi-con-calma Dati cifrati aperti");
     // Con i dati aperti il sistema ricomincia, e con esso lo schermo.
     actions += &locked.end_at_phrase()?;

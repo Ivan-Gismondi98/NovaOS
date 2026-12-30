@@ -50,7 +50,9 @@ const RESCUED: [&str; 2] = ["prova del recupero", "lettera.txt"];
 /// File di cui si perde il contenuto.
 const DAMAGED: &str = "rovinato.txt";
 const VERSION: [u32; 3] = [1, 0, 0];
-/// Chiave di recupero e utente dello scenario `installazione-cifrata`: gli stessi di `graphics/nova-desktop-test`.
+/// Frasi, prima e dopo il cambio, chiave di recupero e utente dello scenario `installazione-cifrata`: gli stessi di `graphics/nova-desktop-test`.
+const OLD_PHRASE: &str = "otto gatti sul tetto";
+const NEW_PHRASE: &str = "nove cani al sole";
 const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
 const USER: &str = "mario";
 
@@ -561,6 +563,11 @@ pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
 /// ha fatto.
 pub(crate) fn check_encrypted(directory: &Path) -> Result<(), Error> {
     let data = check_system(directory, false)?;
+    for (phrase, is_valid) in [(OLD_PHRASE, false), (NEW_PHRASE, true)] {
+        if encrypted::is_opened_by(&data, phrase)? != is_valid {
+            return Err(format!("la frase «{phrase}» doveva essere valida: {is_valid}").into());
+        }
+    }
     encrypted::reveal(
         &data,
         RECOVERY,

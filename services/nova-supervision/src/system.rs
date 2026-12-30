@@ -51,7 +51,10 @@ pub const PHRASE: u32 = 14;
 /// Dati: un byte, zero se i dati sono aperti e il programma deve terminare, altrimenti
 /// `nova_file_protocol::owner::Locked`.
 pub const PHRASE_CHECKED: u32 = 15;
-/// Byte della frase in [`PHRASE`], al massimo.
+/// Al posto di [`PHRASE`], per cambiare la frase e aprire i dati. Dati: i byte della frase attuale, o della chiave di
+/// recupero, su uno; poi quella e la frase nuova, al massimo [`MAX_PHRASE`] byte in tutto. Risposta: [`PHRASE_CHECKED`].
+pub const CHANGE_PHRASE: u32 = 16;
+/// Byte dei dati di [`PHRASE`], al massimo.
 pub const MAX_PHRASE: usize = 256;
 /// Nome del canale verso il programma iniziale.
 pub const SERVICE: &str = "sistema";

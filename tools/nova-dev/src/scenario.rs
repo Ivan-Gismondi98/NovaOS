@@ -2504,7 +2504,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "installazione-cifrata",
-        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase",
+        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase, e la frase si cambia",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2520,6 +2520,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Dati cifrati: in attesa della frase",
             "Frase non accettata",
+            "Frase dei dati cambiata",
             "Dati cifrati aperti",
             "Schermata di accesso pronta",
             "Sistema chiuso",
