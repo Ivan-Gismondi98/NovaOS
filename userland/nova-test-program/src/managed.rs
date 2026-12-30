@@ -11,6 +11,7 @@ use nova_supervision::{
     UNAVAILABLE,
 };
 
+use crate::arch;
 use crate::behavior::Behavior;
 use crate::ipc::{NOW, PROTOCOL as TEST, REPLY, REQUEST, channel, fail, ok, one_handle};
 
@@ -257,7 +258,7 @@ fn abandon_services(manager: Manager<'_>) {
     manager.define(&faulty("bloccato", Role::Stuck, 200));
     manager.define(&faulty("fuggitivo", Role::Runaway, 200));
     manager.expect_ends(&[
-        ("difettoso", Outcome::Failed(13)),
+        ("difettoso", Outcome::Failed(arch::HALT_ERROR)),
         ("orfano", Outcome::Stopped),
         ("muto", Outcome::Stopped),
         ("bloccato", Outcome::Stopped),
@@ -397,8 +398,7 @@ pub(crate) fn play(handle: u64, role: u64) -> ! {
     };
     match role {
         Role::Crash => {
-            // SAFETY: l'istruzione è vietata, quindi il processo termina qui.
-            unsafe { core::arch::asm!("hlt") };
+            arch::halt();
             nova_rt::exit(1)
         }
         Role::Mute => {

@@ -1,8 +1,9 @@
-//! Chiamate al firmware con l'interfaccia PSCI: avvio dei processori, riavvio e spegnimento.
+//! Chiamate al firmware: avvio dei processori, riavvio e spegnimento con l'interfaccia PSCI, difese con SMCCC.
 
 use core::arch::asm;
 use core::sync::atomic::{AtomicU8, Ordering};
 
+use crate::speculation::Procedure;
 use crate::{ControllerId, FirmwareCalls, PowerRegisters};
 
 mod function {
@@ -11,7 +12,15 @@ mod function {
     pub(super) const PROCESSOR_STATE: u32 = 0xc400_0004;
     pub(super) const POWER_OFF: u32 = 0x8400_0008;
     pub(super) const RESTART: u32 = 0x8400_0009;
+    pub(super) const FEATURES: u32 = 0x8400_000a;
+    pub(super) const INTERFACE_VERSION: u32 = 0x8000_0000;
+    pub(super) const INTERFACE_FEATURES: u32 = 0x8000_0001;
 }
+
+/// Procedura `SMCCC_ARCH_WORKAROUND_1`, che scarta le previsioni dei salti.
+pub(super) const FORGET_PREDICTIONS: u32 = 0x8000_8000;
+/// Procedura `SMCCC_ARCH_WORKAROUND_3`, che ne cancella anche la cronologia.
+pub(super) const FORGET_HISTORY: u32 = 0x8000_3fff;
 
 /// Bit `E2H` e `TGE` di `HCR_EL2`: il kernel usa il livello di eccezione 2 come se fosse l'1.
 pub(super) const VHE: u64 = 1 << 34 | 1 << 27;
@@ -111,4 +120,34 @@ pub unsafe fn power_off(_registers: Option<PowerRegisters>) {
         super::stop_other_processors();
         let _ = call(function::POWER_OFF, [0; 3]);
     }
+}
+
+/// Chiede al firmware se il processore corrente ha bisogno di una delle sue procedure.
+pub(super) fn procedure(function: u32) -> Procedure {
+    /// Le versioni precedenti non prevedono domande.
+    const FIRST_VERSION: i32 = 1 << 16;
+    const FIRST_INTERFACE: i32 = 1 << 16 | 1;
+    let at_least = |minimum| move |version: &i32| *version >= minimum;
+    let answer = call(function::VERSION, [0; 3])
+        .filter(at_least(FIRST_VERSION))
+        .and_then(|_| {
+            call(
+                function::FEATURES,
+                [function::INTERFACE_VERSION.into(), 0, 0],
+            )
+        })
+        .filter(at_least(0))
+        .and_then(|_| call(function::INTERFACE_VERSION, [0; 3]))
+        .filter(at_least(FIRST_INTERFACE))
+        .and_then(|_| call(function::INTERFACE_FEATURES, [function.into(), 0, 0]));
+    Procedure::from_answer(answer)
+}
+
+pub(super) fn is_hypervisor() -> bool {
+    CALLS.load(Ordering::Relaxed) == HYPERVISOR
+}
+
+/// Scarta le previsioni dei salti del processore corrente, se [`procedure`] ne ha indicato la necessità.
+pub(super) fn forget_predictions() {
+    let _ = call(FORGET_PREDICTIONS, [0; 3]);
 }

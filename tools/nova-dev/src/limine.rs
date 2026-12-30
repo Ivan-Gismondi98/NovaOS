@@ -162,16 +162,18 @@ fn bytes(text: &str) -> Option<Vec<u8>> {
 /// Secondi in cui si può scegliere una voce del menu.
 const MENU_SECONDS: u32 = 3;
 
-/// Traduce la configurazione di `boot/nova-boot-loader` in quella di Limine. Con `has_menu` si può scegliere, per pochi
-/// secondi, di vedere sullo schermo i messaggi del kernel.
-pub(crate) fn config(content: &str, has_menu: bool) -> String {
+/// Traduce la configurazione di `boot/nova-boot-loader` in quella di Limine. Con `tests`, che è un'altra configurazione,
+/// compare per pochi secondi un menu: si può scegliere di vedere i messaggi del kernel, oppure di provare il computer.
+pub(crate) fn config(content: &str, tests: Option<&str>) -> String {
     // Senza menu l'avvio è immediato.
-    let seconds = if has_menu { MENU_SECONDS } else { 0 };
+    let seconds = tests.map_or(0, |_| MENU_SECONDS);
     let mut text = format!("timeout: {seconds}\neditor_enabled: no\n");
     text.push_str(&entry("NOVA OS", content, ""));
-    if has_menu {
+    if let Some(tests) = tests {
+        let on_screen = " messaggi=schermo";
         let name = "NOVA OS, con i messaggi sullo schermo";
-        text.push_str(&entry(name, content, " messaggi=schermo"));
+        text.push_str(&entry(name, content, on_screen));
+        text.push_str(&entry("Prove di questo computer", tests, on_screen));
     }
     text
 }
@@ -253,7 +255,7 @@ mod tests {
     fn configurations_are_translated() {
         let text = config(
             "kernel = /k.elf\nparametri = prova=a volume=b\nmodulo = nome /m.elf\nposizione = fissa\n",
-            false,
+            None,
         );
         assert!(text.contains("\nkaslr: no\npath: boot():/k.elf\ncmdline: prova=a volume=b\n"));
         assert!(text.ends_with("module_path: boot():/m.elf\nmodule_string: nome\n"));
@@ -261,11 +263,16 @@ mod tests {
 
     #[test]
     fn the_menu_can_show_kernel_messages() {
-        let text = config("kernel = /k.elf\nparametri =\nmodulo = nome /m.elf\n", true);
+        let text = config(
+            "kernel = /k.elf\nparametri =\nmodulo = nome /m.elf\n",
+            Some("kernel = /k.elf\nparametri = prova=a\nmodulo = altro /a.elf\n"),
+        );
         assert!(text.starts_with("timeout: 3\n"));
         assert_eq!(text.matches("module_string: nome\n").count(), 2);
         assert_eq!(text.matches("cmdline: \n").count(), 1);
         assert_eq!(text.matches("cmdline: messaggi=schermo\n").count(), 1);
+        assert!(text.contains("cmdline: prova=a messaggi=schermo\n"));
+        assert_eq!(text.matches("module_string: altro\n").count(), 1);
     }
 
     #[test]

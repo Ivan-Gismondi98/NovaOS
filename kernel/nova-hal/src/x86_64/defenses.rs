@@ -260,6 +260,14 @@ pub fn has_separate_tables() -> bool {
     TABLES.load(Ordering::Relaxed) == SEPARATE
 }
 
+/// Riceve lo spazio che contiene solo ciò che serve a entrare nel kernel. Qui non serve: ogni processo ne ripete le voci
+/// nelle proprie tabelle.
+///
+/// # Safety
+///
+/// Nessuna condizione su x86-64.
+pub unsafe fn use_entry_space(_space: &super::AddressSpace) {}
+
 /// Attiva le difese sul processore corrente.
 ///
 /// # Safety

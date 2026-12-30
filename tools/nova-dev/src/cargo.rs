@@ -278,11 +278,15 @@ pub(crate) const BUILD_KERNEL: CargoArgs = &[
     "x86_64-unknown-none",
     "--locked",
 ];
-/// Il kernel per ARM64. I programmi del sistema non sono ancora disponibili per questa architettura.
+/// Il kernel per ARM64, con i programmi per le sue prove. Gli altri non sono ancora disponibili per questa architettura.
 pub(crate) const BUILD_ARM64: CargoArgs = &[
     "build",
     "--package",
     "nova-kernel",
+    "--package",
+    "nova-test-program",
+    "--package",
+    "nova-service-manager",
     "--target",
     "aarch64-unknown-none-softfloat",
     "--locked",
@@ -605,6 +609,14 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "nova-hal",
         "--package",
         "nova-speculation",
+        "--package",
+        "nova-elf",
+        "--package",
+        "nova-rt",
+        "--package",
+        "nova-test-program",
+        "--package",
+        "nova-service-manager",
         "--target",
         "aarch64-unknown-none-softfloat",
         "--locked",

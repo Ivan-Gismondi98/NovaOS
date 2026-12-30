@@ -13,6 +13,7 @@ nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-device-access-protocol = { path = "../../services/nova-device-access-protocol" }
+nova-intelligence-protocol = { path = "../../intelligence/nova-intelligence-protocol" }
 nova-interaction = { path = "../nova-interaction" }
 nova-clock-protocol = { path = "../../services/nova-clock-protocol" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
@@ -36,6 +37,7 @@ nova-clock-client = { path = "../../services/nova-clock-client" }
 nova-device-access-client = { path = "../../services/nova-device-access-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-intelligence = { path = "../../intelligence/nova-intelligence" }
 nova-package-client = { path = "../../applications/nova-package-client" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
@@ -47,6 +49,7 @@ nova-vpn-client = { path = "../../network/nova-vpn-client" }
 nova-wifi-client = { path = "../../network/nova-wifi-client" }
 
 [dev-dependencies]
+nova-intelligence = { path = "../../intelligence/nova-intelligence" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 
 [lints]

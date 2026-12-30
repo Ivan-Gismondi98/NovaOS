@@ -28,7 +28,7 @@ use nova_program::files::{
 use nova_program::startup;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::{Outcome as ProcessOutcome, Priority};
-use nova_rt::{CallError, MAX_HANDLES};
+use nova_rt::{CallError, MAX_HANDLES, Rights};
 use nova_secrets_client::{Error as SecretError, Secrets};
 use nova_service_declaration::{Declaration, Device, FILE, MAX_LENGTH, PROGRAM, select};
 use nova_supervision::{
@@ -475,8 +475,9 @@ impl Remote for Guard {
 pub(crate) enum Choices<'a> {
     Style(&'a str),
     Gestures(&'a str),
-    /// Blocca lo schermo, o mostra le finestre con l'avviso da segnalare quando l'utente lo blocca.
-    Lock(bool, Option<&'a Handle>),
+    /// Blocca lo schermo, o mostra le finestre con l'avviso da segnalare quando l'utente lo blocca, e con il computer a cui
+    /// indicare l'applicazione in uso.
+    Lock(bool, Option<&'a Handle>, Option<&'a Handle>),
 }
 
 /// Il servizio grafico, per applicare le scelte dell'utente.
@@ -500,9 +501,12 @@ impl Remote for Style {
         let sent = match choices {
             Choices::Style(text) => self.0.request_style(text, NOW),
             Choices::Gestures(text) => self.0.request_gestures(text, NOW),
-            Choices::Lock(is_locked, news) => {
+            Choices::Lock(is_locked, news, machine) => {
                 let news = news.map(for_service).transpose()?;
-                self.0.request_lock(*is_locked, news, NOW)
+                let rights = Rights::FOCUS | Rights::TRANSFER;
+                let machine = machine.map(|machine| machine.duplicate(rights));
+                let machine = machine.transpose()?;
+                self.0.request_lock(*is_locked, news, machine, NOW)
             }
         };
         Ok(sent?)
@@ -1063,7 +1067,9 @@ impl Services {
         is_locked: bool,
         news: Option<&Handle>,
     ) -> Result<(), Problem> {
-        let choices = Choices::Lock(is_locked, news);
+        // A schermo bloccato nessuna applicazione è in uso.
+        let machine = base.clock.as_ref().filter(|_| !is_locked);
+        let choices = Choices::Lock(is_locked, news, machine);
         self.ask::<Style>(base, &choices).map(drop)
     }
 

@@ -96,10 +96,10 @@ impl Settings {
         found.map_or_else(|| name.into(), |entry| entry.title.clone())
     }
 
-    /// Il file scelto contiene caratteri, non un'applicazione.
-    fn has_fonts(&self) -> bool {
+    /// Che cosa contiene il file scelto.
+    fn file_kind(&self) -> Kind {
         let file = self.packages.file.as_ref();
-        file.is_some_and(|file| file.manifest.kind == Kind::Fonts)
+        file.map_or(Kind::Application, |file| file.manifest.kind)
     }
 
     fn explain_package(&self, error: PackageError) -> String {
@@ -110,8 +110,12 @@ impl Settings {
             PackageError::Refused(Refusal::System(version)) => {
                 format!("Questa applicazione richiede NOVA OS {version} o successivo.")
             }
-            PackageError::Refused(Refusal::Publisher) if self.has_fonts() => {
+            PackageError::Refused(Refusal::Publisher) if self.file_kind() == Kind::Fonts => {
                 "Questi caratteri non vengono dal progetto NOVA OS, il solo che li può pubblicare. Non si possono installare."
+                    .into()
+            }
+            PackageError::Refused(Refusal::Publisher) if self.file_kind() == Kind::Model => {
+                "Questo modello non viene dal progetto NOVA OS, il solo che ne può pubblicare. Non si può installare."
                     .into()
             }
             PackageError::Refused(Refusal::Publisher) => {
@@ -240,8 +244,11 @@ impl Settings {
         if let Some(installed) = installed {
             nodes.push(caption(format!("Versione {}", installed.version)));
         }
-        if installed.is_some_and(|installed| installed.kind == Kind::Fonts) {
+        let kind = installed.map(|installed| installed.kind);
+        if kind == Some(Kind::Fonts) {
             nodes.push(caption("Caratteri per tutte le applicazioni."));
+        } else if kind == Some(Kind::Model) {
+            nodes.push(caption("Modello per l'intelligenza artificiale."));
         } else if entry.permissions.is_empty() {
             nodes.push(caption("Non chiede permessi."));
         }
@@ -287,10 +294,10 @@ impl Settings {
         let mut facts = vec![heading("Controlla prima di installare")];
         facts.extend([
             fact(
-                if self.has_fonts() {
-                    "Caratteri"
-                } else {
-                    "Applicazione"
+                match manifest.kind {
+                    Kind::Application => "Applicazione",
+                    Kind::Fonts => "Caratteri",
+                    Kind::Model => "Modello",
                 },
                 &manifest.title,
             ),
@@ -318,12 +325,17 @@ impl Settings {
         }
         let is_possible = change.is_ok();
         facts.push(caption(match change {
-            Ok(Change::First) if self.has_fonts() => {
+            Ok(Change::First) if manifest.kind == Kind::Model => {
+                "Contiene solo dati, e nessun programma. Lo può usare ogni utente che accende l'intelligenza artificiale. \
+                 Lo pubblica solo il progetto NOVA OS: la firma si controlla prima di installarlo."
+                    .into()
+            }
+            Ok(Change::First) if manifest.kind == Kind::Fonts => {
                 "Li ricevono tutte le applicazioni, per tutti gli utenti. Li pubblica solo il progetto NOVA OS: la firma \
                  si controlla prima di installarli."
                     .into()
             }
-            Ok(Change::Replaces(_)) if self.has_fonts() => {
+            Ok(Change::Replaces(_)) if manifest.kind != Kind::Application => {
                 "La firma è la stessa della versione installata.".into()
             }
             Ok(Change::First) => {
@@ -341,12 +353,15 @@ impl Settings {
         }));
         let mut nodes = vec![group(facts)];
         if is_possible {
-            if self.has_fonts() {
-                nodes.extend(self.show_unlock(theme, "installare questi caratteri"));
-            } else {
+            if manifest.kind == Kind::Application {
                 nodes.push(self.show_requests(manifest));
-                nodes.extend(self.show_unlock(theme, "installare un'applicazione"));
             }
+            let purpose = match manifest.kind {
+                Kind::Application => "installare un'applicazione",
+                Kind::Fonts => "installare questi caratteri",
+                Kind::Model => "installare questo modello",
+            };
+            nodes.extend(self.show_unlock(theme, purpose));
         }
         nodes.push(
             Node::row([
@@ -398,27 +413,32 @@ impl Settings {
         group(nodes)
     }
 
-    /// Caratteri già installati.
-    fn is_font(&self, name: &str) -> bool {
+    fn installed_kind(&self, name: &str) -> Kind {
         let mut installed = self.packages.installed.iter().flatten();
-        installed.any(|known| known.name == name && known.kind == Kind::Fonts)
+        let known = installed.find(|known| known.name == name);
+        known.map_or(Kind::Application, |known| known.kind)
     }
 
     fn show_removal(&self, name: &str, theme: &ResolvedTheme) -> Vec<Node> {
-        let is_font = self.is_font(name);
+        let kind = self.installed_kind(name);
         let mut nodes = vec![group([
             heading(&format!("Rimuovere «{}»?", self.entry_title(name))),
-            caption(if is_font {
-                "Le applicazioni già aperte li conservano finché non le chiudi."
-            } else {
-                "Nessun utente di questo computer potrà più aprirla. I documenti e i dati dell'applicazione restano: se la \
-                 installi di nuovo li ritrova."
+            caption(match kind {
+                Kind::Application => {
+                    "Nessun utente di questo computer potrà più aprirla. I documenti e i dati dell'applicazione restano: \
+                     se la installi di nuovo li ritrova."
+                }
+                Kind::Fonts => "Le applicazioni già aperte li conservano finché non le chiudi.",
+                Kind::Model => {
+                    "Lo spazio sul disco torna libero. Nessun utente di questo computer potrà più usarlo, finché non lo \
+                     installi di nuovo."
+                }
             }),
         ])];
-        let purpose = if is_font {
-            "rimuovere questi caratteri"
-        } else {
-            "rimuovere un'applicazione"
+        let purpose = match kind {
+            Kind::Application => "rimuovere un'applicazione",
+            Kind::Fonts => "rimuovere questi caratteri",
+            Kind::Model => "rimuovere questo modello",
         };
         nodes.extend(self.show_unlock(theme, purpose));
         nodes.push(
@@ -492,10 +512,19 @@ impl Settings {
         self.read_packages();
         self.packages.done = file.filter(|_| problem.is_none()).map(|file| {
             let Manifest { title, version, .. } = &file.manifest;
-            if file.manifest.kind == Kind::Fonts {
-                return format!(
-                    "I caratteri «{title}» {version} sono installati. Li ricevono le applicazioni aperte da ora."
-                );
+            match file.manifest.kind {
+                Kind::Application => {}
+                Kind::Fonts => {
+                    return format!(
+                        "I caratteri «{title}» {version} sono installati. Li ricevono le applicazioni aperte da ora."
+                    );
+                }
+                Kind::Model => {
+                    return format!(
+                        "Il modello «{title}» {version} è installato. Si usa dalla pagina «{}».",
+                        Page::Intelligence.title()
+                    );
+                }
             }
             let place = if file.manifest.has_window() {
                 " Si apre dal launcher."
@@ -517,10 +546,13 @@ impl Settings {
         let title = self.entry_title(&name);
         self.problem = None;
         match self.services.remove_package(&name) {
-            Ok(()) if self.is_font(&name) => {
-                self.packages.done = Some(format!("I caratteri «{title}» sono stati rimossi."));
+            Ok(()) => {
+                self.packages.done = Some(match self.installed_kind(&name) {
+                    Kind::Application => format!("«{title}» è stata rimossa."),
+                    Kind::Fonts => format!("I caratteri «{title}» sono stati rimossi."),
+                    Kind::Model => format!("Il modello «{title}» è stato rimosso."),
+                });
             }
-            Ok(()) => self.packages.done = Some(format!("«{title}» è stata rimossa.")),
             Err(PackageError::Expired) => {
                 self.lock_again();
                 return;

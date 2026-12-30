@@ -14,7 +14,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_service::{Manager, Resources};
 use nova_theme::{MinuteOfDay, ThemeError};
-use nova_window_manager::{Style, WindowManager};
+use nova_window_manager::{ClientId, Style, WindowManager};
 
 use crate::host::Host;
 use crate::inputs::Inputs;
@@ -92,6 +92,55 @@ struct Control {
     is_system: bool,
 }
 
+/// Applicazione in uso, che il kernel può favorire secondo il profilo di sistema.
+#[derive(Default)]
+struct Focus {
+    /// Il computer a cui indicarla. Assente a schermo bloccato, o se chi avvia il sistema non l'ha consegnato.
+    machine: Option<Handle>,
+    /// L'ultima indicata.
+    client: Option<ClientId>,
+    is_announced: bool,
+}
+
+impl Focus {
+    fn update(&mut self, focused: Option<(ClientId, &Handle)>) {
+        let Some(machine) = &self.machine else {
+            return;
+        };
+        let client = focused.map(|(client, _)| client);
+        if client == self.client {
+            return;
+        }
+        self.client = client;
+        let process = focused.map(|(_, process)| process);
+        match nova_rt::set_focus(machine, process) {
+            // tools/nova-dev cerca questa riga. Una volta sola: dopo direbbe soltanto che cosa fa l'utente.
+            Ok(true) if !self.is_announced => {
+                self.is_announced = true;
+                log!("Applicazione in uso indicata al kernel");
+            }
+            Ok(_) => {}
+            Err(error) => {
+                log!("Applicazione in uso non indicata: {error:?}");
+            }
+        }
+    }
+
+    fn set_machine(&mut self, machine: Option<Handle>) {
+        // Finché le finestre non si vedono nessuna è in uso. Il kernel può ricordare quella indicata da questo servizio
+        // prima di un'interruzione.
+        self.update(None);
+        self.client = None;
+        if let Some(Err(error)) = machine
+            .as_ref()
+            .map(|machine| nova_rt::set_focus(machine, None))
+        {
+            log!("Applicazione in uso non indicata: {error:?}");
+        }
+        self.machine = machine;
+    }
+}
+
 struct Server {
     manager: Manager,
     windows: WindowManager,
@@ -113,6 +162,7 @@ struct Server {
     reader_choice: Option<bool>,
     /// Da segnalare quando l'utente blocca lo schermo. Assente se non può farlo.
     lock_news: Option<Event>,
+    focus: Focus,
     painter: VelloEngine,
     /// Qualcosa può essere cambiato dall'ultima immagine.
     is_stale: bool,
@@ -151,6 +201,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         host: Host::default(),
         reader_choice: None,
         lock_news: None,
+        focus: Focus::default(),
         painter: VelloEngine::new(true),
         is_stale: true,
         next_image: Duration::ZERO,
@@ -265,6 +316,8 @@ impl Server {
         self.is_stale |= self.windows.show_edges(now);
         self.is_stale |= self.screens.set_asleep(self.windows.is_asleep());
         self.report_lock();
+        self.focus
+            .update(self.programs.focused_process(&self.windows));
         self.programs
             .describe_screens(&mut self.windows, &mut self.screens);
         // Un programma può averne cambiato la forma, o la finestra sotto può essere un'altra.
@@ -367,9 +420,10 @@ impl Server {
     }
 
     /// Mostra le finestre o le nasconde, per chi avvia il sistema.
-    fn set_locked(&mut self, is_locked: bool, news: Option<Handle>) {
+    fn set_locked(&mut self, is_locked: bool, news: Option<Handle>, machine: Option<Handle>) {
         // Ciò che si stava leggendo non si vede più.
         self.reader.stop();
+        self.focus.set_machine(machine.filter(|_| !is_locked));
         if is_locked {
             self.windows.lock();
         } else {
@@ -478,6 +532,7 @@ impl Server {
         while let Some(control) = self.controls.get(index) {
             let is_system = control.is_system;
             let mut data = [0; control::MAX_STYLE];
+            let mut process = None;
             let access = match control.channel.receive(&mut data, NOW) {
                 Err(CallError::TimedOut) => {
                     index += 1;
@@ -541,8 +596,10 @@ impl Server {
                         && received.length == 0
                         && is_system =>
                 {
-                    let [news, ..] = received.handles;
-                    self.set_locked(received.kind == control::LOCK, news);
+                    let mut handles = received.handles;
+                    let [news, machine] =
+                        [control::LOCK_NEWS, control::MACHINE].map(|index| handles[index].take());
+                    self.set_locked(received.kind == control::LOCK, news, machine);
                     let mut message = Message {
                         protocol: control::PROTOCOL,
                         kind: reply::STYLED,
@@ -566,6 +623,7 @@ impl Server {
                     continue;
                 }
                 Ok(received) if received.protocol == control::PROTOCOL => {
+                    [process, ..] = received.handles;
                     Access::decode(received.kind, &data[..received.length])
                 }
                 _ => None,
@@ -580,7 +638,7 @@ impl Server {
             let shared = match access {
                 // La schermata di accesso la mostra solo chi avvia il sistema.
                 Access::Windows(program) if program.rights.is_guard && !is_system => None,
-                Access::Windows(program) => self.programs.add(&mut self.windows, program),
+                Access::Windows(program) => self.programs.add(&mut self.windows, program, process),
                 Access::Control => self.add_control(),
             };
             let kind = if shared.is_some() {

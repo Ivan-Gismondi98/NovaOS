@@ -160,6 +160,7 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::Stop | Call::GetOutcome => [Of(Class::Process), Any, Any],
         Call::GetUsage => [Of(Class::Process), Address, Any],
         Call::CorrectDate | Call::SetProfile | Call::Suspend => [Handle, Number, Any],
+        Call::SetFocus => [Handle, Of(Class::Process), Any],
         Call::OpenDevice => [Of(Class::Device), Any, Any],
         Call::Duplicate => [Handle, Rights, Any],
         Call::Wait => [Handles, Small, Time],

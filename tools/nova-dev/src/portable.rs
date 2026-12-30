@@ -4,14 +4,15 @@
 
 use std::fs::{self, File};
 use std::io::Read;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
 use nova_filesystem::Disk;
-use nova_install_plan::{Mode, Plan, Sizes};
+use nova_install_plan::{Mode, Plan, Role, Sizes};
 use nova_package::PublicKey;
-use nova_partition::{Guid, SECTOR};
+use nova_partition::{Guid, Partition, SECTOR};
 
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::cli::UsbOptions;
@@ -19,7 +20,7 @@ use crate::desktop::{self, Script};
 use crate::installation::{Release, create_empty, open};
 use crate::interaction::User;
 use crate::screen::{Place, save};
-use crate::{Error, disk, image, limine, scenario, std_library, usb, volume};
+use crate::{Error, disk, image, limine, linux, scenario, std_library, usb, volume};
 
 const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
@@ -69,7 +70,7 @@ pub(crate) fn run(options: &UsbOptions) -> Result<(), Error> {
     let mut partial = options.output.clone().into_os_string();
     partial.push(".parziale");
     let partial = PathBuf::from(partial);
-    create(&partial, options.gib, &work, &boot_image)?;
+    create(&partial, options.gib, &work, &boot_image, Content::Complete)?;
     fs::rename(&partial, &options.output)?;
     fs::remove_dir_all(&work)?;
     println!(
@@ -87,8 +88,27 @@ pub(crate) fn recreate(directory: &Path) -> Result<(), Error> {
     Ok(fs::create_dir_all(directory)?)
 }
 
+/// Che cosa mettere nella chiavetta.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Content {
+    /// Il solo sistema, come lo prova `portatile`.
+    System,
+    /// Anche ciò che serve ai programmi per Linux e, se questo computer lo ha preparato, NOVA Browser.
+    Complete,
+}
+
 /// `work` è una cartella vuota, da eliminare alla fine.
-pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) -> Result<(), Error> {
+pub(crate) fn create(
+    output: &Path,
+    gib: u64,
+    work: &Path,
+    boot_image: &Path,
+    content: Content,
+) -> Result<(), Error> {
+    if content == Content::Complete {
+        // Anche senza il browser: serve alle applicazioni per Linux di RustyStore.
+        volume::add_translator(work, &linux::translator()?)?;
+    }
     let (system_volume, data) = system_volume(work, &volume::system_key().public())?;
     let boot = work.join("avvio.img");
     image::seal(boot_image, &system_volume, &boot)?;
@@ -115,8 +135,42 @@ pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) ->
     let plan = Plan::new(found, Mode::WholeDisk, &sizes, id)
         .map_err(|refusal| format!("piano rifiutato: {refusal:?}"))?;
     release.install(&mut disk, &plan)?;
+    if content == Content::Complete && volume::add_browser(work, &std_library::programs()?)? {
+        // È già nel volume del sistema.
+        fs::remove_dir_all(data.join("programmi/compatibilita"))?;
+        let mut partitions = plan.partitions();
+        let found = partitions.find(|(role, _)| *role == Role::Data);
+        let (_, partition) = found.ok_or("volume dei dati assente")?;
+        fill(output, partition, &data, &work.join("dati.img"))?;
+    }
     let output_dir = boot_image.parent().ok_or("percorso non valido")?;
     limine::add_old_start(output_dir, output)
+}
+
+/// Sostituisce il volume dei dati, dove l'installazione crea solo cartelle, con uno che contiene anche `files`.
+fn fill(output: &Path, partition: Partition, files: &Path, volume: &Path) -> Result<(), Error> {
+    let sector = SECTOR as u64;
+    let size = partition.sectors * sector;
+    volume::format(files, volume, size)?;
+    volume::check_filesystem(volume)?;
+    let source = File::open(volume)?;
+    let target = File::options().read(true).write(true).open(output)?;
+    copy(&source, &target, partition.first * sector, size)
+}
+
+/// Copia `size` byte a partire da `start`, senza scrivere dove il contenuto è già uguale: i due file sono quasi vuoti.
+fn copy(source: &File, target: &File, start: u64, size: u64) -> Result<(), Error> {
+    let mut new = vec![0; MIB as usize];
+    let mut old = new.clone();
+    for position in (0..size).step_by(new.len()) {
+        let length = (size - position).min(MIB) as usize;
+        source.read_exact_at(&mut new[..length], position)?;
+        target.read_exact_at(&mut old[..length], start + position)?;
+        if new[..length] != old[..length] {
+            target.write_all_at(&new[..length], start + position)?;
+        }
+    }
+    Ok(())
 }
 
 /// Crea in `work`, che deve essere vuota, il volume di un sistema che accetta solo versioni firmate da `key`.
@@ -156,10 +210,15 @@ fn size(folder: &Path) -> Result<u64, Error> {
 }
 
 /// Crea la chiavetta di una macchina virtuale.
-pub(crate) fn prepare(directory: &Path, boot_image: &Path, gib: u64) -> Result<(), Error> {
+pub(crate) fn prepare(
+    directory: &Path,
+    boot_image: &Path,
+    gib: u64,
+    content: Content,
+) -> Result<(), Error> {
     let work = directory.join("preparazione");
     recreate(&work)?;
-    create(&disk::path(directory, 0), gib, &work, boot_image)?;
+    create(&disk::path(directory, 0), gib, &work, boot_image, content)?;
     Ok(fs::remove_dir_all(work)?)
 }
 
@@ -241,4 +300,40 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
         return Err(format!("operazioni inattese: {operations:#?}").into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copied_volume_replaces_what_was_there() {
+        let folder = std::env::temp_dir().join(format!("nova-chiavetta-{}", std::process::id()));
+        recreate(&folder).unwrap();
+        let [source, target] = ["nuovo", "vecchio"].map(|name| folder.join(name));
+        let size = MIB as usize + 4096;
+        let mut new = vec![0; size];
+        new[size - 1] = 7;
+        fs::write(&source, &new).unwrap();
+        // Prima e dopo il volume ci sono altri dati, che non devono cambiare.
+        fs::write(&target, vec![1; size + 1024]).unwrap();
+
+        let source = File::open(source).unwrap();
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .open(&target)
+            .unwrap();
+        copy(&source, &file, 512, size as u64).unwrap();
+
+        let found = fs::read(&target).unwrap();
+        fs::remove_dir_all(folder).unwrap();
+        assert!(
+            found[..512]
+                .iter()
+                .chain(&found[512 + size..])
+                .all(|byte| *byte == 1)
+        );
+        assert!(found[512..512 + size] == new[..]);
+    }
 }

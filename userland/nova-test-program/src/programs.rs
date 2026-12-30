@@ -11,6 +11,7 @@ use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader};
 use nova_rt::process::{Launch, Outcome, Priority, Program};
 
+use crate::arch::MEMORY_ERROR;
 use crate::drivers::Session;
 use crate::files::{Service, VOLUME, partition};
 use crate::ipc::{channel, ok};
@@ -94,7 +95,7 @@ pub(crate) fn run_linux(handle: u64) {
         start(program, &["interrompi"], Outcome::Exited(256 + 6));
         // Accesso vietato, segnalato dal processore.
         for misuse in ["accesso", "stack"] {
-            start(program, &[misuse], Outcome::Failed(PAGE_FAULT));
+            start(program, &[misuse], Outcome::Failed(MEMORY_ERROR));
         }
         start("/programmi/assente", &[], Outcome::Exited(127));
         start("/altrove/prova", &[], Outcome::Exited(127));
@@ -229,7 +230,6 @@ pub(crate) fn run_linux_dynamic(handle: u64) {
 }
 
 const DONE: Outcome = Outcome::Exited(0);
-const PAGE_FAULT: u8 = 14;
 
 fn launch(pages: u64) -> Launch {
     Launch {
