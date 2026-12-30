@@ -143,6 +143,8 @@ behaviors! {
     UseFiles,
     /// Usa le partizioni di un disco tramite il gestore dei volumi.
     UseVolumes,
+    /// Apre un volume cifrato da Linux tramite il gestore dei volumi, e lo blocca.
+    UseEncryptedVolume,
     /// Servizio dei file che si interrompe al primo client.
     FaultyStorage,
     /// Avvia programmi letti da un disco, scritti con la libreria standard di Rust.

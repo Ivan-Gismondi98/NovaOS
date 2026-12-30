@@ -1,0 +1,23 @@
+[package]
+name = "nova-encrypted-volume"
+description = "Volumi cifrati nel formato LUKS2 di Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["zeroize"] }
+base64ct = { version = "1.8.3", default-features = false, features = ["alloc"] }
+hmac = { version = "0.13.0", default-features = false }
+nova-processor-aes = { path = "../../userland/nova-processor-aes" }
+nova-vfs = { path = "../nova-vfs" }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
+serde_json = { version = "1.0.158", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.11.3", default-features = false }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

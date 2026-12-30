@@ -24,6 +24,7 @@ nova-host-text = { path = "../../drivers/nova-host-text" }
 nova-elf = { path = "../../kernel/nova-elf" }
 nova-fat = { path = "../../storage/nova-fat" }
 nova-vfs = { path = "../../storage/nova-vfs" }
+nova-encrypted-volume = { path = "../../storage/nova-encrypted-volume" }
 nova-exfat-image = { path = "../nova-exfat-image" }
 nova-ntfs-image = { path = "../nova-ntfs-image" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }

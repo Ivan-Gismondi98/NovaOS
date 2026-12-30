@@ -14,6 +14,7 @@ mod confined;
 mod devices;
 mod disks;
 mod drivers;
+mod encrypted;
 mod external;
 mod files;
 mod input;
@@ -142,6 +143,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
             nova_rt::exit(if must_return { 0 } else { NOT_STOPPED });
         }
         Behavior::UseFiles => succeed(|| files::use_files(handle)),
+        Behavior::UseEncryptedVolume => succeed(|| encrypted::use_encrypted_volume(handle)),
         Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),
         Behavior::FaultyStorage => volumes::fail_at_first_client(handle),
         Behavior::UsePrograms => succeed(|| programs::use_programs(handle)),

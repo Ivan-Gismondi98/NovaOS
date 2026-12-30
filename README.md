@@ -742,7 +742,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** i file dell'utente non sono cifrati. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
+**Limiti:** i file dell'utente non sono cifrati. Il sistema sa usare una [partizione cifrata](docs/storage/volumi-cifrati.md) nel formato di Linux, ma **solo nelle prove in QEMU**: l'installazione non la crea e all'avvio nessuno chiede la frase. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
 
 **Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [RustySecurity](docs/apps/rustysecurity.md) · [avvio protetto](docs/boot/versioni-del-sistema.md#avvio-protetto) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->

@@ -5,6 +5,7 @@ nova = "run --quiet --locked --package nova-dev --"
 # istruzioni ordinarie.
 [target.x86_64-unknown-none]
 rustflags = [
+    "--cfg", "aes_backend=\"soft\"",
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "poly1305_backend=\"soft\"",
     "--cfg", "sha2_backend=\"soft\"",
@@ -18,6 +19,7 @@ rustflags = [
 rustflags = [
     "-C", "relocation-model=pic",
     "-C", "link-args=-pie --no-dynamic-linker -znotext",
+    "--cfg", "aes_backend=\"soft\"",
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "poly1305_backend=\"soft\"",
     "--cfg", "sha2_backend=\"soft\"",
