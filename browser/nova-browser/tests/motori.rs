@@ -416,7 +416,7 @@ fn a_file_of_another_site_leaves_the_page_with_the_link() {
 fn the_user_can_keep_sites_together() {
     assert_eq!(engines_for(700 << 20), 1);
     assert_eq!(engines_for(5 << 30), 5);
-    assert_eq!(engines_for(64 << 30), 8);
+    assert_eq!(engines_for(64 << 30), 5);
     let test = Test::new(1);
     assert_eq!(test.count(), 1);
     let mut test = Test::new(3);
@@ -453,4 +453,22 @@ fn a_tab_opened_only_for_a_file_closes() {
     assert_eq!(test.window.address(), SHOP);
     test.window.click(nova_browser::CANCEL);
     assert_eq!(test.window.nodes().len(), count);
+}
+
+#[test]
+fn a_full_computer_closes_only_the_engines_nobody_uses() {
+    let mut test = Test::new(3);
+    test.window.visit(SHOP);
+    test.arrive(0, SHOP, false);
+    test.window.visit(BANK);
+    test.arrive(1, BANK, false);
+    test.window.browser.free_memory();
+    assert!(test.commands(0).contains(&Command::Finish));
+    assert!(!test.commands(1).contains(&Command::Finish));
+    // La pagina di prima si ricarica.
+    let count = test.count();
+    test.window.click(BACK);
+    assert_eq!(test.count(), count + 1);
+    test.arrive(count, SHOP, false);
+    assert_eq!(test.window.address(), SHOP);
 }

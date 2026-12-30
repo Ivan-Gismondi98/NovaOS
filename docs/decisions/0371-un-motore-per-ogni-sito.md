@@ -16,7 +16,9 @@ Il motore di NOVA Browser è un programma isolato: non ha rete, file né permess
 | Che cos'è un sito | Il nome registrato: `posta.esempio.it` ed `esempio.it` sono lo stesso, `uno.github.io` e `due.github.io` no. L'elenco è la Public Suffix List, dentro alla libreria `psl` | È la regola degli altri browser: i server di uno stesso sito si parlano |
 | Quando si cambia motore | Prima che parta la richiesta di una pagina intera di un altro sito: il motore la annuncia e attende. Il browser la apre nel motore di quel sito, oppure la lascia proseguire | Un motore non riceve mai la risposta di un sito non suo |
 | Che cosa riceve un motore | Solo i cookie del suo sito | È ciò che un motore ingannato non deve trovare |
-| Quanti motori | Uno per ogni GiB di memoria della sessione, da 1 a 8 | Ognuno occupa da 440 a 590 MiB |
+| Quanti motori | Uno per ogni GiB di memoria della sessione, da 1 a 5 | Ognuno occupa da 300 a 590 MiB e circa 40 thread |
+| Thread e memoria del browser | Fino a 384 thread, come i grandi programmi per Linux ([decisione 0330](0330-programmi-con-molti-thread.md)), e 6 GiB. Prima 112 e 2,7 GiB | Con 112 il terzo motore non partiva. Sono limiti, non riserve |
+| Memoria del computer quasi finita | Si chiudono i motori che nessuna scheda sta usando | Un sito lasciato si può ricaricare |
 | Quando sono troppi | Si chiude quello usato da più tempo che nessuna scheda sta mostrando. Le sue pagine si ricaricano quando servono | La memoria è limitata |
 | Indietro e avanti | Ogni scheda ricorda le pagine rimaste negli altri motori, e ci torna senza ricaricarle | È ciò che ci si aspetta |
 | Moduli inviati a un altro sito, e finestre che parlano con la pagina che le ha aperte | Restano nel motore di partenza, che riceve i cookie di quel sito | I pagamenti e gli accessi con un altro servizio hanno bisogno di entrambe le pagine insieme |

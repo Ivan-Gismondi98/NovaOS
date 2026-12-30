@@ -17,8 +17,9 @@ use crate::programs::Programs;
 
 /// Memoria da cui conviene avviare un motore in più: ne usa circa la metà per un sito comune.
 const ENOUGH: u64 = 1 << 30;
-/// Ogni motore occupa anche dei thread, che il sistema limita.
-const MOST: u64 = 8;
+/// Ogni motore occupa anche circa 40 thread, e di più mentre cambia pagina: l'applicazione ne ha 384, vedere
+/// `userland/nova-launcher`.
+const MOST: u64 = 5;
 /// Pagine lasciate in altri motori, per ogni scheda e per ogni verso.
 const MAX_VIEWS: usize = 6;
 /// Una scheda che non c'è: il motore non mostra nulla.
@@ -458,9 +459,27 @@ impl Browser {
         }
     }
 
+    /// La memoria del computer sta finendo: si chiudono i motori che nessuna scheda sta usando.
+    pub(crate) fn close_idle_engines(&mut self) {
+        let downloading = self.downloads.engine();
+        let idle: Vec<_> = self
+            .all_engines()
+            .filter(|one| one.motor.is_some() && one.duty != Duty::Everything)
+            .map(|one| one.number)
+            .filter(|number| Some(*number) != downloading)
+            .filter(|number| self.tabs().all(|tab| tab.engine != Some(*number)))
+            .collect();
+        let current = self.engine.number;
+        for number in idle {
+            self.board(number);
+            self.put_to_sleep();
+        }
+        self.board(current);
+    }
+
     /// Chiude il motore corrente. Le schede che mostrava si ricaricano quando l'utente le sceglie.
     fn put_to_sleep(&mut self) {
-        println!("Motore chiuso per fare posto a un altro sito");
+        println!("Motore chiuso per fare posto");
         self.leave_engine(|browser| {
             let tab = &mut browser.tab;
             tab.is_asleep = true;

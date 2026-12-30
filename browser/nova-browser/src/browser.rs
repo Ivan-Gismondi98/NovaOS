@@ -2151,6 +2151,10 @@ impl Application for Browser {
         true
     }
 
+    fn free_memory(&mut self) {
+        self.close_idle_engines();
+    }
+
     fn zoned(&mut self, utc_quarters: i8) {
         self.history.utc_quarters = utc_quarters;
     }
