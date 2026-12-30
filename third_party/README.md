@@ -219,6 +219,8 @@ Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Se
 
 `performance.timeOrigin` e `performance.timing` danno alla pagina la data vera: Servo dava il tempo dall'accensione del computer, e zero per l'inizio della navigazione. I momenti che Servo non registra, come l'invio della richiesta, prendono il più vicino tra quelli noti.
 
+I programmi che il browser aggiunge a ogni pagina partono solo nei documenti mostrati. Servo li faceva ripartire, nella finestra della pagina, per ogni documento preparato con `DOMParser` e simili: in una pagina di Wikimedia 98 volte.
+
 Un disegno SVG si ridisegna anche quando cambia qualcosa al suo interno: Servo se ne accorgeva solo se cambiava l'elemento `svg` o un suo figlio diretto. Il pulsante di YouTube restava per questo sempre su ▶.
 
 `nova.rs` permette al motore di aggiungere funzioni proprie alla pagina, prima dei suoi programmi: così i siti possono [consegnare un film a tratti](../docs/decisions/0325-film-a-tratti.md). Per questo il motore si compila solo con la modifica, cioè con `cargo nova engine`.

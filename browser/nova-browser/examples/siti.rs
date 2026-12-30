@@ -418,7 +418,7 @@ fn check_controls(test: &mut Test) {
 /// quando tutto è riuscito.
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
-    test.open("negozio.prova/funzioni", "abcdefghijk");
+    test.open("negozio.prova/funzioni", "abcdefghijkl");
     test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 
