@@ -123,7 +123,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 52] = [
+const SETTINGS: [(&str, &str, Page); 53] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -255,6 +255,11 @@ const SETTINGS: [(&str, &str, Page); 52] = [
     (
         "Modello dell'intelligenza artificiale",
         "ai linguistico scegli installa rimuovi",
+        Page::Intelligence,
+    ),
+    (
+        "Permessi dell'intelligenza artificiale",
+        "ai privacy leggere documenti contesto memoria ricordi dimentica",
         Page::Intelligence,
     ),
     (

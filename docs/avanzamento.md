@@ -447,11 +447,11 @@ Peso 8, in corso.
 
 Peso 6, non iniziata.
 
-- da fare: NOVA Intelligence Core e Context Engine
+- QEMU, `intelligenza`: NOVA Intelligence Core e Context Engine
 - QEMU, `intelligenza`: AI locale
 - da fare: assistente
 - da fare: consigli su risorse e sicurezza
-- da fare: permessi e riservatezza dell'AI
+- QEMU, `intelligenza`: permessi e riservatezza dell'AI
 - da fare: automazioni
 - da fare: AI nel cloud, facoltativa
 - da fare: strumenti per sviluppatori

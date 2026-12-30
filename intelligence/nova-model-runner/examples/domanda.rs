@@ -1,4 +1,5 @@
 //! Fa alcune domande a un modello su questo computer, e misura tempi e memoria: `domanda <cartella> <domanda>…`.
+//! La variabile `CONTESTO` indica un file con ciò che il modello deve sapere.
 
 use std::error::Error;
 use std::fs::{self, File};
@@ -17,11 +18,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut file = BufReader::new(File::open(folder.join("modello.gguf"))?);
     let model = Model::read(&mut file)?;
     println!("Caricato in {:.1} s", start.elapsed().as_secs_f32());
+    let context = std::env::var_os("CONTESTO").map(fs::read_to_string);
+    let context = context.transpose()?.unwrap_or_default();
     for question in arguments {
         let question = question.into_string().map_err(|_| "domanda non valida")?;
         println!("\n> {question}");
         let (start, mut first, mut count) = (Instant::now(), None, 0);
-        let ending = answer(&model, &words, &question, |part| {
+        let ending = answer(&model, &words, &question, &context, |part| {
             first.get_or_insert_with(|| start.elapsed());
             count += 1;
             print!("{part}");

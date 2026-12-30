@@ -1,12 +1,12 @@
 //! Modelli della famiglia Qwen3 in formato GGUF, con i pesi sempre compressi.
 //!
 //! La versione di `candle-transformers` occupa oltre quattro volte la grandezza del file: espande l'intero vocabolario e
-//! riserva subito la memoria per conversazioni lunghissime. Qui si espandono solo le righe usate, e la memoria della
-//! conversazione cresce con le parole.
+//! riserva subito la memoria per conversazioni lunghissime. Qui si espandono solo le righe usate, la conversazione occupa
+//! solo ciò che le serve, e la domanda si legge un pezzo alla volta.
 
 use std::io::{Read, Seek};
 
-use candle::quantized::{QMatMul, QTensor, gguf_file};
+use candle::quantized::{GgmlDType, QMatMul, QTensor, gguf_file};
 use candle::{Device, IndexOp, Module, Result, Tensor, bail};
 use candle_nn::attention::cpu_flash::causal::causal_decode_f32_interleaved;
 use candle_nn::attention::{AttnMask, flash_attn};
@@ -15,8 +15,9 @@ use candle_nn::{ops, rotary_emb};
 
 /// Parole, o parti di parole, tra domanda e risposta.
 pub const MAX_CONTEXT: usize = 1536;
-/// Parti per cui si prepara la memoria all'inizio di ogni risposta. Oltre, raddoppia.
-const FIRST_CONTEXT: usize = 256;
+/// Parti della domanda lette insieme. Con di più i calcoli intermedi occupano centinaia di MB, con meno si legge più
+/// lentamente.
+const READ_TOGETHER: usize = 128;
 const CPU: Device = Device::Cpu;
 
 struct Source<'a, R> {
@@ -29,8 +30,13 @@ impl<R: Read + Seek> Source<'_, R> {
         self.content.tensor(self.reader, name, &CPU)
     }
 
-    fn matrix(&mut self, name: &str) -> Result<QMatMul> {
-        QMatMul::from_qtensor(self.tensor(name)?)
+    fn matrix(&mut self, name: &str) -> Result<Matrix> {
+        let weights = self.tensor(name)?;
+        let one_row = weights.dtype() == GgmlDType::Q6K;
+        Ok(Matrix {
+            weights: QMatMul::from_qtensor(weights)?,
+            one_row,
+        })
     }
 
     fn norm(&mut self, name: &str, epsilon: f32) -> Result<Norm> {
@@ -52,6 +58,29 @@ impl<R: Read + Seek> Source<'_, R> {
             bail!("«{name}» non valido: {count}");
         }
         Ok(count)
+    }
+}
+
+struct Matrix {
+    weights: QMatMul,
+    /// Se la domanda va letta una parola alla volta: con più parole insieme Candle tiene anche una copia espansa di
+    /// questi pesi, che dopo la domanda non serve più.
+    one_row: bool,
+}
+
+impl Module for Matrix {
+    fn forward(&self, x: &Tensor) -> Result<Tensor> {
+        let (_, length, _) = x.dims3()?;
+        if !self.one_row || length == 1 {
+            return self.weights.forward(x);
+        }
+        let rows = (0..length)
+            .map(|index| {
+                self.weights
+                    .forward(&x.i((.., index..index + 1))?.contiguous()?)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Tensor::cat(&rows, 1)
     }
 }
 
@@ -78,16 +107,16 @@ struct Heads {
 
 struct Layer {
     before_attention: Norm,
-    query: QMatMul,
-    key: QMatMul,
-    value: QMatMul,
+    query: Matrix,
+    key: Matrix,
+    value: Matrix,
     query_norm: Norm,
     key_norm: Norm,
-    output: QMatMul,
+    output: Matrix,
     before_network: Norm,
-    gate: QMatMul,
-    up: QMatMul,
-    down: QMatMul,
+    gate: Matrix,
+    up: Matrix,
+    down: Matrix,
 }
 
 impl Layer {
@@ -146,7 +175,7 @@ impl Layer {
         let query = position.turn(&query)?;
         let key = position.turn(&key)?;
 
-        let is_first = memory.is_empty();
+        let before = memory.len();
         memory.write_kv_batch(&numbers(&key)?, &numbers(&value)?, length);
         let scale = 1.0 / (heads.size as f32).sqrt();
         let found = if length == 1 {
@@ -159,18 +188,38 @@ impl Layer {
                 memory.len(),
                 scale,
             )?
-        } else if is_first {
-            // Tutta la domanda insieme: ogni parola guarda solo le precedenti.
-            let mask = AttnMask::causal_with_offset(0);
+        } else {
+            // Ogni parola guarda solo le precedenti, comprese quelle dei pezzi già letti.
+            let (key, value) = if before == 0 {
+                (key, value)
+            } else {
+                separate(memory, heads)?
+            };
+            let mask = AttnMask::causal_with_offset(before);
             flash_attn::<f32>(&query, &key, &value, scale, mask, None, None)?
                 .transpose(1, 2)?
                 .contiguous()?
-        } else {
-            bail!("dopo la domanda si procede una parola alla volta");
         };
         self.output
             .forward(&found.reshape((1, length, heads.query * heads.size))?)
     }
+}
+
+/// Chiavi e valori di tutta la conversazione, che in memoria si alternano testa per testa.
+fn separate(memory: &RawInterleavedKvCache, heads: Heads) -> Result<(Tensor, Tensor)> {
+    let numbers = memory.data();
+    let mut keys = Vec::with_capacity(numbers.len() / 2);
+    let mut values = Vec::with_capacity(numbers.len() / 2);
+    for pair in numbers.chunks_exact(2 * heads.size) {
+        let (key, value) = pair.split_at(heads.size);
+        keys.extend_from_slice(key);
+        values.extend_from_slice(value);
+    }
+    let shape = (1, memory.len(), heads.key, heads.size);
+    Ok((
+        Tensor::from_vec(keys, shape, &CPU)?,
+        Tensor::from_vec(values, shape, &CPU)?,
+    ))
 }
 
 fn numbers(tensor: &Tensor) -> Result<Vec<f32>> {
@@ -219,7 +268,7 @@ pub struct Model {
     layers: Vec<Layer>,
     norm: Norm,
     /// Assente se per scegliere la parola si usa [`Self::words`].
-    output: Option<QMatMul>,
+    output: Option<Matrix>,
     heads: Heads,
     position: Position,
 }
@@ -229,6 +278,8 @@ pub struct Conversation<'a> {
     model: &'a Model,
     memory: Vec<RawInterleavedKvCache>,
     length: usize,
+    /// Quante parole ci stanno.
+    room: usize,
 }
 
 impl Model {
@@ -265,14 +316,17 @@ impl Model {
         })
     }
 
-    pub fn begin(&self) -> Conversation<'_> {
+    /// Comincia una conversazione di al massimo `room` parole, e mai più di [`MAX_CONTEXT`].
+    pub fn begin(&self, room: usize) -> Conversation<'_> {
+        let room = room.min(MAX_CONTEXT);
         let Heads { key, size, .. } = self.heads;
         Conversation {
             model: self,
             memory: (self.layers.iter())
-                .map(|_| RawInterleavedKvCache::new(key, size, FIRST_CONTEXT))
+                .map(|_| RawInterleavedKvCache::new(key, size, room))
                 .collect(),
             length: 0,
+            room,
         }
     }
 }
@@ -280,16 +334,33 @@ impl Model {
 impl Conversation<'_> {
     /// Quante parole si possono ancora leggere o scrivere.
     pub fn left(&self) -> usize {
-        MAX_CONTEXT - self.length
+        self.room - self.length
     }
 
-    /// Legge altre parole e restituisce quanto ognuna del vocabolario è adatta a proseguire. Dopo la domanda si procede
-    /// una parola alla volta.
+    /// Legge altre parole e restituisce quanto ognuna del vocabolario è adatta a proseguire.
     pub fn read(&mut self, words: &[u32]) -> Result<Vec<f32>> {
-        let model = self.model;
         if words.is_empty() || words.len() > self.left() {
             bail!("testo vuoto o troppo lungo");
         }
+        let model = self.model;
+        let mut last = None;
+        for part in words.chunks(READ_TOGETHER) {
+            let x = self.advance(part)?;
+            last = Some(x.i((.., part.len() - 1..))?.contiguous()?);
+        }
+        let Some(last) = last else {
+            bail!("testo vuoto");
+        };
+        let last = model.norm.forward(&last)?;
+        let scores = match &model.output {
+            Some(output) => output.forward(&last)?,
+            None => last.apply_op1_no_bwd(&model.words)?,
+        };
+        numbers(&scores)
+    }
+
+    fn advance(&mut self, words: &[u32]) -> Result<Tensor> {
+        let model = self.model;
         let position = model.position.slice(self.length, words.len())?;
         let mut x = model
             .words
@@ -299,13 +370,6 @@ impl Conversation<'_> {
             x = layer.forward(&x, model.heads, &position, memory)?;
         }
         self.length += words.len();
-        let last = model
-            .norm
-            .forward(&x.i((.., words.len() - 1..))?.contiguous()?)?;
-        let scores = match &model.output {
-            Some(output) => output.forward(&last)?,
-            None => last.apply_op1_no_bwd(&model.words)?,
-        };
-        numbers(&scores)
+        Ok(x)
     }
 }

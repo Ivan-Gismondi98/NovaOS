@@ -450,7 +450,10 @@ pub(crate) fn install_encrypted(output: &Path) -> Outcome<String> {
     }
     // La frase e la chiave si preparano e si provano con un calcolo reso lento apposta.
     room.line("attendi-con-calma NOVA OS installato: 1.0.0");
-    room.world.borrow_mut().news.push_back(News::Installed([1, 0, 0]));
+    room.world
+        .borrow_mut()
+        .news
+        .push_back(News::Installed([1, 0, 0]));
     room.look("installato")?;
     room.click("Riavvia")?;
     let mut actions = room.actions;

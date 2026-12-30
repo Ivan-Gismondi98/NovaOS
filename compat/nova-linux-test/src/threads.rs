@@ -1,7 +1,9 @@
 //! Thread della libreria standard, che usa blocchi e attese di Linux.
 
 use std::ffi::{c_int, c_long};
-use std::io::{Read, Write};
+use std::fs::{self, File};
+use std::io::{Read, Seek, Write};
+use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -24,6 +26,8 @@ pub(crate) fn check() -> io::Result<()> {
     share_a_lock()?;
     exchange()?;
     use_calls_together()?;
+    use_files_together()?;
+    go_on_while_writing()?;
     wake_and_change()?;
 
     // Un errore di un thread non coinvolge gli altri.
@@ -150,11 +154,11 @@ fn use_calls_together() -> io::Result<()> {
             let mut rounds = 0;
             while rounds == 0 || running.load(Ordering::Relaxed) != 0 {
                 let content = vec![index as u8; 200_000 + rounds];
-                std::fs::write(&name, &content).unwrap();
-                assert!(std::fs::read(&name).unwrap() == content);
+                fs::write(&name, &content).unwrap();
+                assert!(fs::read(&name).unwrap() == content);
                 rounds += 1;
             }
-            std::fs::remove_file(&name).unwrap();
+            fs::remove_file(&name).unwrap();
         })?);
     }
     for _ in 0..3 {
@@ -167,5 +171,106 @@ fn use_calls_together() -> io::Result<()> {
     for thread in threads {
         thread.join().unwrap();
     }
+    Ok(())
+}
+
+/// Più thread usano file propri e uno in comune, con tutte le operazioni che attendono il disco.
+fn use_files_together() -> io::Result<()> {
+    const ROUNDS: usize = 12;
+    const RECORDS: usize = 40;
+    let shared = File::create("in-comune")?;
+    let mut threads = Vec::new();
+    for index in 0..THREADS {
+        let mut shared = shared.try_clone()?;
+        threads.push(builder().spawn(move || -> io::Result<()> {
+            let folder = format!("cartella-{index}");
+            fs::create_dir(&folder)?;
+            for round in 0..ROUNDS {
+                let name = format!("{folder}/file");
+                let content: Vec<u8> = (0..150_000 + round * 1000)
+                    .map(|position| (position * 7 + index + round) as u8)
+                    .collect();
+                let mut file = File::options()
+                    .read(true)
+                    .write(true)
+                    .create_new(true)
+                    .open(&name)?;
+                file.write_all(&content[..100_000])?;
+                file.write_all_at(&content[100_000..], 100_000)?;
+                assert_eq!(file.stream_position()?, 100_000);
+                let mut part = [0; 5000];
+                file.read_exact_at(&mut part, 98_000)?;
+                assert!(part == content[98_000..103_000]);
+                file.rewind()?;
+                let mut all = Vec::new();
+                file.read_to_end(&mut all)?;
+                assert!(all == content);
+                file.set_len(1000)?;
+                let mut end = File::options().append(true).open(&name)?;
+                end.write_all(b"in fondo")?;
+                assert_eq!(end.stream_position()?, 1008);
+                assert_eq!(file.metadata()?.len(), 1008);
+                if round == 0 {
+                    file.sync_all()?;
+                }
+                drop((file, end));
+                let other = format!("{folder}/altro");
+                fs::rename(&name, &other)?;
+                assert!(!fs::exists(&name)?);
+                let names: Vec<_> = fs::read_dir(&folder)?.collect::<io::Result<_>>()?;
+                assert_eq!(names.len(), 1);
+                assert_eq!(names[0].file_name(), "altro");
+                fs::remove_file(&other)?;
+            }
+            fs::remove_dir(&folder)?;
+            // Ognuna comincia dove finisce quella precedente, di qualsiasi thread sia.
+            for record in 0..RECORDS {
+                shared.write_all(format!("{index:03} {record:03}\n").as_bytes())?;
+            }
+            Ok(())
+        })?);
+    }
+    drop(shared);
+    for thread in threads {
+        thread.join().unwrap()?;
+    }
+    let text = fs::read_to_string("in-comune")?;
+    let mut lines: Vec<_> = text.lines().collect();
+    lines.sort_unstable();
+    let expected: Vec<_> = (0..THREADS)
+        .flat_map(|index| (0..RECORDS).map(move |record| format!("{index:03} {record:03}")))
+        .collect();
+    assert_eq!(lines, expected);
+    fs::remove_file("in-comune")
+}
+
+/// Mentre un thread attende il disco gli altri proseguono.
+fn go_on_while_writing() -> io::Result<()> {
+    const PARENT: c_long = 110;
+    const STEPS: usize = 40;
+    let state = Arc::new([const { AtomicUsize::new(0) }; 2]);
+    let shared = Arc::clone(&state);
+    let other = builder().spawn(move || {
+        let [is_over, count] = &*shared;
+        while is_over.load(Ordering::Acquire) == 0 {
+            // SAFETY: la chiamata non ha argomenti.
+            unsafe { syscall(PARENT) };
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    })?;
+    let content = vec![1; 1 << 20];
+    let file = File::create("grande")?;
+    let mut steps = Vec::new();
+    for _ in 0..4 {
+        let before = state[1].load(Ordering::Relaxed);
+        // Una chiamata sola, che per il servizio dei file sono molte richieste.
+        assert_eq!(file.write_at(&content, 0)?, content.len());
+        steps.push(state[1].load(Ordering::Relaxed) - before);
+    }
+    state[0].store(1, Ordering::Release);
+    other.join().unwrap();
+    fs::remove_file("grande")?;
+    assert!(steps.iter().all(|count| *count > STEPS), "{steps:?}");
+    println!("Il disco non ferma gli altri thread: {steps:?}");
     Ok(())
 }
