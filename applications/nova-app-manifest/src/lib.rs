@@ -89,6 +89,16 @@ pub enum Kind {
     Fonts,
     /// Modello linguistico per l'intelligenza artificiale locale, senza programmi.
     Model,
+    /// Programma senza finestra, che lavora per le applicazioni che lo richiedono. Si avvia con loro, e non si può aprire.
+    Service,
+}
+
+impl Kind {
+    /// Contiene un programma da eseguire.
+    #[must_use]
+    pub fn is_program(self) -> bool {
+        matches!(self, Self::Application | Self::Service)
+    }
 }
 
 /// Sistema per cui è scritta l'applicazione.
@@ -186,6 +196,7 @@ impl Manifest {
                     let value = match value {
                         "caratteri" => Kind::Fonts,
                         "modello" => Kind::Model,
+                        "servizio" => Kind::Service,
                         _ => return Err(error),
                     };
                     kind.replace(value).is_some()
@@ -248,8 +259,15 @@ impl Manifest {
         if memory.is_some() && (terminal.is_none() || platform.is_none()) {
             return Err(Error::Conflict("memoria"));
         }
+        // Un servizio non ha una finestra: né la propria, né quella del terminale o del motore.
+        if kind == Some(Kind::Service) && (platform.is_some() || terminal.is_some()) {
+            return Err(Error::Conflict("tipo"));
+        }
+        if kind == Some(Kind::Service) && engine.is_some() {
+            return Err(Error::Conflict("motore"));
+        }
         // Caratteri e modelli non si avviano: ciò che riguarda un programma sarebbe un errore.
-        if kind.is_some()
+        if kind.is_some_and(|kind| !kind.is_program())
             && (platform.is_some()
                 || engine.is_some()
                 || !requirements.is_empty()
@@ -287,7 +305,7 @@ impl Manifest {
     #[must_use]
     pub fn satisfies(&self, other: &Self, required: &Requirement) -> bool {
         self.name == required.name
-            && self.kind == Kind::Application
+            && self.kind.is_program()
             && self.platform == other.platform
             && self.version.satisfies(required.version)
     }
@@ -395,6 +413,33 @@ mod tests {
         assert!(!model.has_window());
         let repeated = format!("{text}tipo = caratteri\n");
         assert_eq!(Manifest::parse(&repeated), Err(Error::Repeated(6)));
+    }
+
+    #[test]
+    fn a_service_works_for_other_applications() {
+        let text = format!(
+            "{BASE}tipo = servizio\nrichiede = dizionari 1.0.0\npermesso = rete: Aggiornarsi\n"
+        );
+        let service = Manifest::parse(&text).unwrap();
+        assert!(service.kind == Kind::Service && !service.has_window());
+        assert_eq!(service.permissions.len(), 1);
+        let required = Requirement {
+            name: "editor".into(),
+            version: service.version,
+        };
+        let other = Manifest::parse(BASE).unwrap();
+        assert!(service.satisfies(&other, &required));
+        // Un programma per Linux non saprebbe come chiedergli qualcosa.
+        let linux = Manifest::parse(&format!("{BASE}ambiente = linux\n")).unwrap();
+        assert!(!service.satisfies(&linux, &required));
+        for (more, key) in [
+            ("ambiente = linux", "tipo"),
+            ("terminale = sì", "tipo"),
+            ("motore = sì", "motore"),
+        ] {
+            let result = Manifest::parse(&format!("{text}{more}\n"));
+            assert_eq!(result, Err(Error::Conflict(key)), "{more}");
+        }
     }
 
     #[test]

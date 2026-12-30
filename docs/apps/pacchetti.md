@@ -1,6 +1,6 @@
 # Pacchetti
 
-Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione, o dei [caratteri](#caratteri), o un [modello linguistico](#modelli-linguistici), ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
+Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione, o dei [caratteri](#caratteri), o un [modello linguistico](#modelli-linguistici), o un [servizio](#servizi), ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
 
 | Parte | Compito |
 |---|---|
@@ -58,9 +58,9 @@ permesso = documenti: Aprire i tuoi file
 | `versione` | `MAGGIORE.MINORE.CORREZIONE` |
 | `descrizione` | Facoltativa |
 | `sistema` | Versione minima di NOVA OS, facoltativa |
-| `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri), `modello` per un [modello linguistico](#modelli-linguistici). Assente per un'applicazione |
+| `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri), `modello` per un [modello linguistico](#modelli-linguistici), `servizio` per un [servizio](#servizi). Assente per un'applicazione |
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
-| `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
+| `richiede` | Altra applicazione necessaria, o un [servizio](#servizi), in una versione compatibile. Si può ripetere |
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
 | `terminale` | `sì` se l'applicazione si usa da riga di comando: si apre in [RustyTerminal](rustyterminal.md). Vale solo con `ambiente = linux` |
 | `finestre` | `sì` se l'applicazione apre [finestre proprie](../compat/programmi-linux.md#finestre). Vale solo con `ambiente = linux`, e mai insieme a `terminale` |
@@ -112,6 +112,12 @@ Con `tipo = modello` il pacchetto contiene un modello per l'[intelligenza artifi
 | `modello.gguf` | I pesi, in formato GGUF |
 | `vocabolario.json` | Come dividere il testo nelle parti che il modello conosce |
 | `licenza.txt` | Licenza del modello |
+
+## Servizi
+
+Con `tipo = servizio` il pacchetto contiene un programma senza finestra, che lavora per le applicazioni che lo scrivono in `richiede`. Si avvia con la prima e finisce dopo l'ultima: non si può aprire da solo. Ha una cartella `/dati` e permessi propri, che si concedono nelle Impostazioni. Può pubblicarlo chiunque, come un'applicazione, ma solo per NOVA OS.
+
+Come si scrive è nella [guida del kit](../development/kit-applicazioni.md#servizi); i motivi sono nella [decisione 0363](../decisions/0363-servizi-delle-applicazioni.md).
 
 ## Formato
 

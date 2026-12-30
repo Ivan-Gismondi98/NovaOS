@@ -65,7 +65,10 @@ impl Application for Colors {
         if let (Some(preview), Some(color)) = (&self.preview, &self.color) {
             let limit = (PREVIEW.into(), PREVIEW.into());
             nodes.push(Node::image(preview.clone(), "Schermo letto", limit));
-            nodes.push(Node::text(format!("Colore medio: {color}"), TextRole::Title));
+            nodes.push(Node::text(
+                format!("Colore medio: {color}"),
+                TextRole::Title,
+            ));
         }
         nodes.push(
             Node::row([

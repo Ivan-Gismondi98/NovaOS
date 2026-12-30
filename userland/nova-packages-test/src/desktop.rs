@@ -23,6 +23,8 @@ use crate::session::{TIMEOUT, administer, install, service};
 const COUNTER: &str = "contatore";
 const RECORDER: &str = "registratore";
 const COLORS: &str = "colori";
+const WORDS: &str = "conta-parole";
+const TEXT: &str = "parole";
 /// Applicazione che usa la rete.
 const CONNECTED: &str = "collegata";
 /// Codice con cui finisce l'applicazione `breve`.
@@ -207,7 +209,7 @@ fn run_kit() {
     let packages = Packages(service(nova_package_client::SERVICE));
     let administrator = administer(&identity, &packages);
     let installer = administrator.installer(TIMEOUT).unwrap();
-    for name in [COUNTER, RECORDER, COLORS] {
+    for name in [COUNTER, RECORDER, COLORS, WORDS, TEXT] {
         install(&administrator, &installer, name).unwrap();
     }
     println!("Pacchetti del kit installati");
@@ -228,6 +230,45 @@ fn run_kit() {
         println!("Applicazione del kit avviata");
         let outcome = Outcome::Exited(0);
         assert_eq!(wait_ended(&mut applications, None), Ended { id, outcome });
+        println!("Applicazione del kit chiusa");
+    }
+    run_service(&mut applications);
+}
+
+/// Un'applicazione che ne richiede un'altra senza finestra: si avviano e finiscono insieme.
+fn run_service(applications: &mut Applications) {
+    check_refusal(applications.launch(WORDS, TIMEOUT), Refusal::Application);
+    println!("Un servizio non si apre da solo");
+    for _ in 0..2 {
+        let id = applications.launch(TEXT, TIMEOUT).unwrap();
+        let running = |applications: &mut Applications| -> Vec<(u32, String)> {
+            (0..)
+                .map_while(|index| applications.running(index, TIMEOUT).unwrap())
+                .map(|(id, name)| (id, name.into()))
+                .collect()
+        };
+        let first = running(applications);
+        assert_eq!(first.len(), 2);
+        assert_eq!((&*first[0].1, &first[1]), (WORDS, &(id, TEXT.into())));
+        // Una seconda finestra usa lo stesso servizio.
+        let second = applications.launch(TEXT, TIMEOUT).unwrap();
+        let both = running(applications);
+        assert_eq!(both, [&first[..], &[(second, TEXT.into())]].concat());
+        applications
+            .perform(&Request::Stop(second), TIMEOUT)
+            .unwrap();
+        let outcome = Outcome::Stopped;
+        let ended = Ended {
+            id: second,
+            outcome,
+        };
+        assert_eq!(wait_ended(applications, None), ended);
+        assert_eq!(running(applications), first);
+        println!("Applicazione del kit avviata");
+        for (id, _) in first.iter().rev() {
+            let outcome = Outcome::Exited(0);
+            assert_eq!(wait_ended(applications, None), Ended { id: *id, outcome });
+        }
         println!("Applicazione del kit chiusa");
     }
 }

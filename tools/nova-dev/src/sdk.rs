@@ -171,10 +171,14 @@ fn vendor(kit: &Kit) -> Result<(), Error> {
 pub(crate) const COUNTER: &str = "contatore";
 pub(crate) const RECORDER: &str = "registratore";
 const COLORS: &str = "colori";
-const EXAMPLES: [(&str, &str); 3] = [
+const WORDS: &str = "conta-parole";
+const TEXT: &str = "parole";
+const EXAMPLES: [(&str, &str); 5] = [
     (COUNTER, "finestra"),
     (RECORDER, "suono"),
     (COLORS, "schermo"),
+    (WORDS, "servizio"),
+    (TEXT, "cliente"),
 ];
 
 /// Fa ciò che farebbe chi riceve il kit: crea dei progetti dai modelli, ne esegue le prove e li impacchetta in `output`,
@@ -275,7 +279,19 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
         }
         thread::sleep(Duration::from_millis(50));
     }
-    close(&mut user, 6)
+    close(&mut user, 6)?;
+    // Un testo contato dal servizio. Il numero dei testi cambia ogni volta: un errore invece resterebbe uguale.
+    for number in [7, 8] {
+        open(&mut user, number)?;
+        for key in ["n", "spc", "o", "tab"] {
+            change(&mut user, key)?;
+        }
+        for _ in 0..number - 5 {
+            change(&mut user, "spc")?;
+        }
+        close(&mut user, number)?;
+    }
+    Ok(())
 }
 
 /// Attende una finestra e ne sceglie il primo pulsante.
@@ -303,7 +319,7 @@ fn close(user: &mut User<'_>, number: usize) -> Result<(), Error> {
     save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
     let closed = user.keys(&["alt", "f4"]);
     // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
-    if number < 6 {
+    if number < 8 {
         closed?;
     }
     user.wait_count("Applicazione del kit chiusa", number)

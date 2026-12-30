@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
 
-Su 364 voci, 8 sono complete, 289 funzionano solo in QEMU e 67 sono da fare.
+Su 364 voci, 8 sono complete, 290 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 364 voci, 8 sono complete, 289 funzionano solo in QEMU e 67 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
@@ -608,6 +608,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
 - Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.
 - Un'applicazione copia un testo negli appunti e, se l'utente lo consente, legge lo schermo. Il sistema avvisa ogni volta che succede.
+- Un'applicazione può usare un servizio, cioè un altro pacchetto senza finestra. Parte con la prima che lo richiede, finisce dopo l'ultima e sa sempre chi gli sta chiedendo qualcosa. Il kit contiene un modello per il servizio e uno per chi lo usa.
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
 
 ![Finestra «Contatore» su NOVA OS, con i pulsanti Aggiungi e Azzera](docs/development/kit-contatore.jpg)
@@ -621,6 +622,10 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 ![Finestra «Colori dello schermo» su NOVA OS, prima senza il permesso e poi con l'immagine dello schermo e il colore incollato](docs/development/kit-colori.jpg)
 
 *Schermata reale in QEMU: il modello `schermo` del kit. A sinistra senza il permesso, a destra dopo aver letto lo schermo, copiato il colore con il pulsante e incollato con Ctrl+V.*
+
+![Finestra «Parole» su NOVA OS, con un testo scritto e «Parole: 2. Testi contati finora: 2.»](docs/development/kit-servizio.jpg)
+
+*Schermata reale in QEMU: il modello `cliente` del kit. Le parole le conta un altro pacchetto, il servizio, che ricorda quanti testi ha ricevuto.*
 
 **Limiti:** NOVA OS non ha ancora un proprio archivio di applicazioni. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. RustyStore non controlla se il certificato di un archivio è stato revocato.
 

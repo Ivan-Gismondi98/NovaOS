@@ -355,7 +355,7 @@ Peso 3, conclusa.
 - QEMU, `kit`: applicazione creata, provata, compilata e firmata senza rete con il kit per gli sviluppatori, poi installata e usata
 - QEMU, `kit`: suono e microfono per chi scrive applicazioni
 - QEMU, `kit`: appunti e immagini dello schermo per chi scrive applicazioni
-- da fare: altre interfacce per gli sviluppatori: servizi
+- QEMU, `kit`: servizi per chi scrive applicazioni
 - QEMU, `impostazioni-applicazioni`: applicazioni installate, aggiornate e rimosse dalle Impostazioni con un file
 - QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
 - QEMU, `aggiornamento-rete`: ricerca giornaliera delle nuove versioni, solo con il consenso dell'utente
