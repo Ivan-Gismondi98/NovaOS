@@ -20,7 +20,7 @@ programma iniziale ── gestore dei volumi ─┬─ servizio dei file ── 
 | Elenca | Descrive un volume: identificatore, tipo, dimensione, disco e stato |
 | Apri | Restituisce un canale verso una cartella, con i diritti indicati. Se il volume non era in uso avvia il servizio |
 | Chiudi | Rende permanenti le modifiche, scollega chi usa il volume e avvisa quando ha finito |
-| Proteggi | Da ora il volume si può solo leggere: ogni scrittura è rifiutata dal driver del disco. Va chiesto prima di aprirlo |
+| Proteggi | Da ora il volume si può solo leggere: ogni scrittura è rifiutata dal driver del disco. Va chiesto prima di aprirlo. Con le [impronte](../decisions/0331-volume-del-sistema-controllato.md) il servizio dei file controlla anche ciò che legge |
 
 I [dischi esterni](dischi-esterni.md) hanno un gestore tutto loro, che li apre in sola lettura.
 

@@ -32,7 +32,7 @@ fn boot(secure_boot: Option<bool>) -> Protection {
     let (state, text) = match secure_boot {
         Some(true) => (
             "Protetto",
-            "Secure Boot è attivo: il computer avvia solo programmi firmati. All'accensione nessuno controlla ancora i servizi e le applicazioni sul disco.",
+            "Secure Boot è attivo: il computer avvia solo programmi firmati. Anche i servizi e i programmi del sistema si controllano prima di usarli.",
         ),
         Some(false) => (
             "Non protetto",

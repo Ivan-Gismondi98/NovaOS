@@ -25,7 +25,8 @@ pub const MAX_PATH: usize = 960;
 pub mod owner {
     pub const PROTOCOL: u32 = 0x464f_0001;
     /// Inizia a usare un filesystem. Handle: un canale verso la sua partizione, che il servizio usa
-    /// per intero.
+    /// per intero. Dati: nessuno, oppure `nova_sealed_volume::Seal::encode`: allora il volume è in sola lettura, e ciò che
+    /// non corrisponde alle impronte non si può leggere.
     pub const MOUNT: u32 = 1;
     /// Risposta a [`MOUNT`]. Dati: uno se il filesystem è in sola lettura, zero altrimenti.
     pub const READY: u32 = 2;
