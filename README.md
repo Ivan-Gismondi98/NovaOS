@@ -811,7 +811,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 
 *Schermata reale in QEMU, senza rete. Risponde Qwen3 1.7B, un modello vero usato per lo sviluppo.*
 
-**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,5 a 3,1 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Non ricorda le domande precedenti e serve un processore con AVX2.
+**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,3 a 2,5 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Non ricorda le domande precedenti e serve un processore con AVX2.
 
 **Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md)
 <!-- fine area: intelligenza -->

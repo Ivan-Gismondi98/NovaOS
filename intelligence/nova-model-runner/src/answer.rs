@@ -23,7 +23,7 @@ pub fn answer(
     mut write: impl FnMut(&str) -> ControlFlow<()>,
 ) -> Result<Ending, Box<dyn Error>> {
     let mut next = words.question(question)?;
-    let mut conversation = model.begin();
+    let mut conversation = model.begin(next.len() + MAX_ANSWER);
     let mut text = words.tokenizer.decode_stream(true);
     let mut written = Vec::new();
     while written.len() < MAX_ANSWER && next.len() <= conversation.left() {

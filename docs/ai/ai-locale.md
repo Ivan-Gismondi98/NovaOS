@@ -28,7 +28,7 @@ Il programma che lo esegue rinuncia a ogni permesso prima della prima risposta, 
 
 ## Memoria
 
-Qwen3 1.7B occupa 2,5 GB mentre risponde, e fino a 3,1 con una domanda molto lunga. Il modello è in memoria solo mentre serve: dalla prima domanda fino a due minuti dopo l'ultima, allo spegnimento o alla chiusura delle Impostazioni. Se la memoria libera non basta, la pagina lo dice e il modello non parte.
+Qwen3 1.7B occupa 2,3 GB mentre risponde, e fino a 2,5 con una domanda molto lunga. Il modello è in memoria solo mentre serve: dalla prima domanda fino a due minuti dopo l'ultima, allo spegnimento o alla chiusura delle Impostazioni. Se la memoria libera non basta, la pagina lo dice e il modello non parte.
 
 ## Provare un modello vero
 

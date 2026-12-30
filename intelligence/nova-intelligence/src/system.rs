@@ -25,7 +25,7 @@ const NEW_CHOICE: &str = "/stato/scelta.nuova";
 /// Dove quel programma vede il modello.
 const DATA: &str = "/modello";
 /// Oltre ai pesi e alla loro copia riordinata per il calcolo, che è un po' più grande. Basta alla domanda più lunga.
-const MORE_MEMORY: u64 = 768 << 20;
+const MORE_MEMORY: u64 = 512 << 20;
 /// Con di più la velocità non cresce: il limite diventa la memoria.
 const MAX_WORKERS: u64 = 8;
 

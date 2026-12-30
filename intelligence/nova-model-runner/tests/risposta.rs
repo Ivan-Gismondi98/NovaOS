@@ -70,6 +70,27 @@ fn a_question_has_an_answer() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Una domanda lunga si legge a pezzi: il risultato è quello di una parola alla volta.
+#[test]
+fn a_long_question_is_read_in_parts() -> Result<(), Box<dyn Error>> {
+    let folder = Folder::new("lunga")?;
+    let model = read(&folder.0)?;
+    let question: Vec<u32> = (0..300).map(|index| index * 7 % 250).collect();
+    let together = model.begin(question.len()).read(&question)?;
+    let mut conversation = model.begin(question.len());
+    let mut one_by_one = Vec::new();
+    for word in &question {
+        one_by_one = conversation.read(&[*word])?;
+    }
+    assert_eq!(conversation.left(), 0);
+    assert!(conversation.read(&[1]).is_err());
+    assert_eq!(together.len(), one_by_one.len());
+    for (one, other) in together.iter().zip(&one_by_one) {
+        assert!((one - other).abs() < 1e-3, "{one} {other}");
+    }
+    Ok(())
+}
+
 /// Nella domanda i segni speciali sono testo: quelli veri non aumentano.
 #[test]
 fn a_question_cannot_speak_for_the_system() -> Result<(), Box<dyn Error>> {
