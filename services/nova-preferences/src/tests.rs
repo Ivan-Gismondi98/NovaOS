@@ -340,7 +340,13 @@ fn the_initial_applications_can_be_saved_and_removed() {
     );
     assert!(applications.is_favorite("rustyfiles"));
     assert!(applications.toggle_favorite("rustyfiles"));
-    assert_eq!(applications.favorites(), ["impostazioni"]);
+    let left = [
+        "nova-browser",
+        "rustystore",
+        "rustyterminal",
+        "impostazioni",
+    ];
+    assert_eq!(applications.favorites(), left);
 }
 
 #[test]

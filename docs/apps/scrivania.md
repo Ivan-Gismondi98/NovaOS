@@ -122,7 +122,7 @@ Tutto resta nel computer: non usa la rete e non conserva ciò che si cerca.
 
 Si scrive subito: la ricerca guarda nome e descrizione delle applicazioni, senza badare ad accenti e maiuscole, e Invio apre il primo risultato. Sotto le applicazioni ci sono le singole impostazioni, per esempio «fuso orario» o «colore»: sceglierne una apre le Impostazioni sulla sua pagina, o ce le porta se sono già aperte. I motivi sono nella decisione [0248](../decisions/0248-impostazioni-nel-launcher.md). Resta nel computer: non usa la rete.
 
-La puntina accanto a un'applicazione la aggiunge al dock o la toglie. Le preferite sono al massimo dodici, le recenti sei; «Cancella recenti» le dimentica. Ogni utente ritrova le proprie dopo il riavvio. Le conserva il [servizio delle preferenze](../services/preferenze.md#applicazioni-preferite-e-recenti), e le conosce solo la scrivania.
+La puntina accanto a un'applicazione la aggiunge al dock o la toglie. Le preferite sono al massimo dodici, le recenti sei; «Cancella recenti» le dimentica. All'inizio sono NOVA Browser, RustyFiles, RustyStore, RustyTerminal e Impostazioni, se installate. Ogni utente ritrova le proprie dopo il riavvio. Le conserva il [servizio delle preferenze](../services/preferenze.md#applicazioni-preferite-e-recenti), e le conosce solo la scrivania.
 
 ## Permessi al primo avvio
 

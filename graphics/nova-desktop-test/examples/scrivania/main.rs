@@ -4516,9 +4516,9 @@ fn accesso(output: &Path) -> Outcome<String> {
     let session = &mut guest;
     session.look("accesso")?;
     session.click_guard("Ospite")?;
-    // Su questo disco RustyFiles non è installata.
+    // Su questo disco delle iniziali c'è solo Impostazioni.
     let mut applications = Applications::initial();
-    applications.toggle_favorite(FILES);
+    applications.arrange(&["impostazioni".into()]);
     session.enter(GUEST, None, "", applications)?;
     session.look("vuota")?;
     session.click(Part::Bar, session.name)?;
