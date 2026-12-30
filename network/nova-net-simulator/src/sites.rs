@@ -436,6 +436,8 @@ fn respond(request: &Request) -> Response {
             page("Severo", include_str!("../siti/severo.html")).strict("permesso")
         }
         (SHOP, _, "/severo.css") => file("text/css", b"p { color: rgb(1, 2, 3); }"),
+        (SHOP, _, "/film") => page("Film", include_str!("../siti/film.html")),
+        (SHOP, _, "/film.webm") => file("video/webm", include_bytes!("../siti/film.webm")),
         (SHOP, _, "/scarica") => page("Scarica", include_str!("../siti/scarica.html")),
         // Il nome vero è il secondo, e il contenuto è una pagina che non va mostrata.
         (SHOP, _, "/ricevuta") => file("text/html", RECEIPT).header(
