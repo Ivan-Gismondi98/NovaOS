@@ -5,9 +5,10 @@ use alloc::string::String;
 use nova_app_manifest::{FILE, SEAL};
 use nova_package::{Fingerprint, Package};
 
-use crate::{NEW, Storage, join};
+use crate::{Storage, join};
 
 pub(crate) struct Incoming {
+    folder: String,
     package: Package,
     /// File che si sta ricevendo.
     file: usize,
@@ -19,28 +20,29 @@ pub(crate) struct Incoming {
 impl Incoming {
     pub(crate) fn start<S: Storage>(
         storage: &mut S,
+        folder: String,
         package: Package,
         head: &[u8],
     ) -> Result<Self, S::Error> {
-        storage.remove(NEW)?;
-        storage.create_directory(NEW)?;
-        storage.append(&join(NEW, FILE), package.manifest_text.as_bytes())?;
-        storage.append(&join(NEW, SEAL), head)?;
+        storage.remove(&folder)?;
+        storage.create_directory(&folder)?;
+        storage.append(&join(&folder, FILE), package.manifest_text.as_bytes())?;
+        storage.append(&join(&folder, SEAL), head)?;
         let mut previous = "";
         for file in &package.files {
             // L'elenco è in ordine: basta confrontare con il file precedente.
             for (at, _) in file.path.match_indices('/') {
-                let folder = &file.path[..=at];
-                if !previous.starts_with(folder) {
-                    storage.create_directory(&join(NEW, &file.path[..at]))?;
+                if !previous.starts_with(&file.path[..=at]) {
+                    storage.create_directory(&join(&folder, &file.path[..at]))?;
                 }
             }
             previous = &file.path;
             if file.length == 0 {
-                storage.append(&join(NEW, &file.path), &[])?;
+                storage.append(&join(&folder, &file.path), &[])?;
             }
         }
         Ok(Self {
+            folder,
             package,
             file: 0,
             received: 0,
@@ -65,7 +67,7 @@ impl Incoming {
             let (part, rest) = data.split_at(length);
             if !part.is_empty() {
                 self.fingerprint.update(part);
-                let path: String = join(NEW, &file.path);
+                let path: String = join(&self.folder, &file.path);
                 storage.append(&path, part)?;
                 self.received += length as u64;
                 data = rest;

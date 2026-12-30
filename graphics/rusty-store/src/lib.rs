@@ -14,6 +14,6 @@ mod text;
 mod view;
 
 pub use archive::{Archive, read_archives, write_archives};
-pub use store::{Failure, Installation, Job, MINIMUM, SIZE, Services, Store, TITLE};
+pub use store::{Event, Failure, Job, MINIMUM, SIZE, Services, Store, TITLE};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
