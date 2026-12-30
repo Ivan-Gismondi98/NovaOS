@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-30 22:45:25.990776262 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-30 22:45:26.042659339 +0000
+--- a/css/stylesheet_loader.rs
++++ b/css/stylesheet_loader.rs
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-30 22:45:25.997881730 +0000
-+++ b/dom/document/document.rs	2026-12-30 22:45:26.043146212 +0000
+--- a/dom/document/document.rs
++++ b/dom/document/document.rs
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -58,8 +58,8 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
 diff -ruN a/dom/document/editing.rs b/dom/document/editing.rs
---- a/dom/document/editing.rs	2026-12-30 22:45:25.998334143 +0000
-+++ b/dom/document/editing.rs	2026-12-30 22:45:26.043745266 +0000
+--- a/dom/document/editing.rs
++++ b/dom/document/editing.rs
 @@ -191,6 +191,16 @@
                          event.mark_as_handled();
                      }
@@ -78,8 +78,8 @@ diff -ruN a/dom/document/editing.rs b/dom/document/editing.rs
                      if editing_context.has_selection_or_cursor() &&
                          editing_context.pasting_enabled() &&
 diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
---- a/dom/event/mouseevent.rs	2026-12-30 22:45:25.999210244 +0000
-+++ b/dom/event/mouseevent.rs	2026-12-30 22:45:26.043874662 +0000
+--- a/dom/event/mouseevent.rs
++++ b/dom/event/mouseevent.rs
 @@ -586,7 +586,9 @@
              let Some(node) = target.downcast::<Node>() else {
                  return 0;
@@ -103,8 +103,8 @@ diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
  
          // 2. Return the value of the event’s pageY attribute.
 diff -ruN a/dom/html/document_structure/htmlheadelement.rs b/dom/html/document_structure/htmlheadelement.rs
---- a/dom/html/document_structure/htmlheadelement.rs	2026-12-30 22:45:26.001376318 +0000
-+++ b/dom/html/document_structure/htmlheadelement.rs	2026-12-30 22:45:26.043997328 +0000
+--- a/dom/html/document_structure/htmlheadelement.rs
++++ b/dom/html/document_structure/htmlheadelement.rs
 @@ -14,7 +14,7 @@
  use crate::dom::document::Document;
  use crate::dom::html::htmlelement::HTMLElement;
@@ -127,8 +127,8 @@ diff -ruN a/dom/html/document_structure/htmlheadelement.rs b/dom/html/document_s
      }
  }
 diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
---- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-30 22:45:26.001648309 +0000
-+++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-30 22:45:26.044223354 +0000
+--- a/dom/html/embedded_content/htmlmediaelement.rs
++++ b/dom/html/embedded_content/htmlmediaelement.rs
 @@ -483,6 +483,10 @@
              .as_ref()
              .is_some_and(|player| !player.lock().unwrap().paused());
@@ -241,8 +241,8 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
          // Step 2. If the media element's error attribute is not null and its code is
          // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
 diff -ruN a/dom/performance/performance.rs b/dom/performance/performance.rs
---- a/dom/performance/performance.rs	2026-12-30 22:45:26.004915416 +0000
-+++ b/dom/performance/performance.rs	2026-12-30 22:45:26.044642913 +0000
+--- a/dom/performance/performance.rs
++++ b/dom/performance/performance.rs
 @@ -624,7 +624,7 @@
  
      /// <https://www.w3.org/TR/hr-time-2/#dom-performance-timeorigin>
@@ -253,8 +253,8 @@ diff -ruN a/dom/performance/performance.rs b/dom/performance/performance.rs
  
      /// <https://www.w3.org/TR/performance-timeline-2/#dom-performance-getentries>
 diff -ruN a/dom/performance/performancetiming.rs b/dom/performance/performancetiming.rs
---- a/dom/performance/performancetiming.rs	2026-12-30 22:45:26.005131406 +0000
-+++ b/dom/performance/performancetiming.rs	2026-12-30 22:45:26.044760467 +0000
+--- a/dom/performance/performancetiming.rs
++++ b/dom/performance/performancetiming.rs
 @@ -4,6 +4,7 @@
  
  use std::cell::Cell;
@@ -460,8 +460,8 @@ diff -ruN a/dom/performance/performancetiming.rs b/dom/performance/performanceti
                  .and_then(|timing| timing.load_event_end.get()),
          )
 diff -ruN a/dom/serviceworker/serviceworkerglobalscope.rs b/dom/serviceworker/serviceworkerglobalscope.rs
---- a/dom/serviceworker/serviceworkerglobalscope.rs	2026-12-30 22:45:26.006006865 +0000
-+++ b/dom/serviceworker/serviceworkerglobalscope.rs	2026-12-30 22:45:26.044907797 +0000
+--- a/dom/serviceworker/serviceworkerglobalscope.rs
++++ b/dom/serviceworker/serviceworkerglobalscope.rs
 @@ -309,6 +309,7 @@
              &scope.origin(),
              scope,
@@ -472,7 +472,7 @@ diff -ruN a/dom/serviceworker/serviceworkerglobalscope.rs b/dom/serviceworker/se
              .upcast::<WorkerGlobalScope>()
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-30 22:45:26.045102189 +0000
++++ b/dom/svg/external_use.rs
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -824,8 +824,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-30 22:45:26.006952041 +0000
-+++ b/dom/svg/mod.rs	2026-12-30 22:45:26.045163500 +0000
+--- a/dom/svg/mod.rs
++++ b/dom/svg/mod.rs
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -835,8 +835,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
---- a/dom/svg/svgelement.rs	2026-12-30 22:45:26.007011314 +0000
-+++ b/dom/svg/svgelement.rs	2026-12-30 22:45:26.045261237 +0000
+--- a/dom/svg/svgelement.rs
++++ b/dom/svg/svgelement.rs
 @@ -34,7 +34,7 @@
  use crate::dom::element::{AttributeMutation, Element};
  use crate::dom::node::focus::FocusTrigger;
@@ -887,8 +887,8 @@ diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
          matches!(
              attr.local_name(),
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-30 22:45:26.007204041 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-30 22:45:26.045377011 +0000
+--- a/dom/svg/svgsvgelement.rs
++++ b/dom/svg/svgsvgelement.rs
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -1023,8 +1023,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2026-12-30 22:45:26.007831155 +0000
-+++ b/dom/userscripts.rs	2026-12-30 22:45:26.045528195 +0000
+--- a/dom/userscripts.rs
++++ b/dom/userscripts.rs
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -1105,8 +1105,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-30 22:45:26.010280724 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-30 22:45:26.111450843 +0000
+--- a/dom/window/windowproxy.rs
++++ b/dom/window/windowproxy.rs
 @@ -406,6 +406,7 @@
          // Step 2. If opener is null, then set document to the second return value
          // of creating a new top-level browsing context and document.
@@ -1127,8 +1127,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/dom/workers/dedicatedworkerglobalscope.rs b/dom/workers/dedicatedworkerglobalscope.rs
---- a/dom/workers/dedicatedworkerglobalscope.rs	2026-12-30 22:45:26.010389875 +0000
-+++ b/dom/workers/dedicatedworkerglobalscope.rs	2026-12-30 22:45:26.045892928 +0000
+--- a/dom/workers/dedicatedworkerglobalscope.rs
++++ b/dom/workers/dedicatedworkerglobalscope.rs
 @@ -401,6 +401,7 @@
              &scope.origin(),
              scope,
@@ -1138,8 +1138,8 @@ diff -ruN a/dom/workers/dedicatedworkerglobalscope.rs b/dom/workers/dedicatedwor
          scope
              .upcast::<WorkerGlobalScope>()
 diff -ruN a/dom/workers/sharedworkerglobalscope.rs b/dom/workers/sharedworkerglobalscope.rs
---- a/dom/workers/sharedworkerglobalscope.rs	2026-12-30 22:45:26.010498904 +0000
-+++ b/dom/workers/sharedworkerglobalscope.rs	2026-12-30 22:45:26.046052355 +0000
+--- a/dom/workers/sharedworkerglobalscope.rs
++++ b/dom/workers/sharedworkerglobalscope.rs
 @@ -352,7 +352,10 @@
              extended_lifetime,
              registration_id,
@@ -1153,8 +1153,8 @@ diff -ruN a/dom/workers/sharedworkerglobalscope.rs b/dom/workers/sharedworkerglo
  
      /// <https://html.spec.whatwg.org/multipage/#run-a-worker>
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-30 22:45:26.011194583 +0000
-+++ b/event_loop/script_thread.rs	2026-12-30 22:45:26.046307465 +0000
+--- a/event_loop/script_thread.rs
++++ b/event_loop/script_thread.rs
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -1252,8 +1252,8 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          let mut random_bytes = [0u8; 16];
          SysRng
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-30 22:45:26.011660990 +0000
-+++ b/lib.rs	2026-12-30 22:45:26.046732340 +0000
+--- a/lib.rs
++++ b/lib.rs
 @@ -39,6 +39,8 @@
  pub(crate) mod messaging;
  pub(crate) mod mime;
@@ -1265,7 +1265,7 @@ diff -ruN a/lib.rs b/lib.rs
  mod runtime;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-30 22:45:26.111775219 +0000
++++ b/nova.rs
 @@ -0,0 +1,55 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -1323,8 +1323,8 @@ diff -ruN a/nova.rs b/nova.rs
 +    global.call_on_csp_list(|list| list.is_wasm_evaluation_allowed(cx, &global))
 +}
 diff -ruN a/resources/media-controls.js b/resources/media-controls.js
---- a/resources/media-controls.js	2026-12-30 22:45:26.012347946 +0000
-+++ b/resources/media-controls.js	2026-12-30 22:45:26.046845583 +0000
+--- a/resources/media-controls.js
++++ b/resources/media-controls.js
 @@ -57,7 +57,6 @@
        </span>
        <button id="mute-button" class="button muteButton"></button>

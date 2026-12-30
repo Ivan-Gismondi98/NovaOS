@@ -1364,6 +1364,9 @@ impl Browser {
                 if let Some(start) = self.engine.started {
                     println!("Motore pronto in {:?}", start.elapsed());
                 }
+                if let Duty::Site(site) = &self.engine.duty {
+                    println!("Motore solo per {site}");
+                }
                 self.give_all_cookies();
                 self.send(self.choices.shield.command());
                 let trusted = self.choices.trusted();

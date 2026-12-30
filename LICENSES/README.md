@@ -198,6 +198,16 @@ La macchina usa anche OpenSSL (Apache-2.0) e glibc (LGPL-2.1-or-later) del siste
 | Noto Sans Mono, sottoinsieme | 2.015 | OFL-1.1 | https://github.com/notofonts/notofonts.github.io | Testo di RustyTerminal e, convertito in punti, messaggi del kernel sullo schermo; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Meno caratteri](../graphics/rusty-terminal/assets/README.md); per il kernel, [immagini di 191 caratteri](../docs/design/prototipo/README.md#avvio) | 27 dicembre 2026 |
 | Noto Sans Symbols e Symbols 2, circa 1200 simboli | 2.003 e 2.008 | OFL-1.1 | https://github.com/notofonts/symbols | Simboli aggiunti al carattere di RustyTerminal; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Ridotti a una casella](../graphics/rusty-terminal/assets/README.md#simboli-aggiunti) | 29 dicembre 2026 |
 
+### Nomi dei siti
+
+La finestra di NOVA Browser riconosce quali server appartengono allo stesso sito con l'elenco pubblico dei suffissi.
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
+|---|---|---|---|---|---|---|
+| `psl` | 2.1.284 | MIT OR Apache-2.0 | https://github.com/addr-rs/psl | Regole dei suffissi, già compilate | Nessuna | 30 dicembre 2026 |
+| `psl-types` | 2.0.11 | MIT OR Apache-2.0 | https://github.com/addr-rs/psl-types | Collegato tramite `psl` | Nessuna | 30 dicembre 2026 |
+| Public Suffix List | quella contenuta in `psl` 2.1.284 | **MPL-2.0** | https://publicsuffix.org | Dati di `psl` | Nessuna | 30 dicembre 2026 |
+
 ### Suoni di sistema
 
 I 40 file in `assets/audio/` non sono di terze parti: sono stati creati per NOVA OS, come dichiarato dal responsabile del progetto il 26 dicembre 2026. Il pacchetto ricevuto non indica autore, strumento o licenza. Seguono la licenza del progetto, ancora da scegliere (A-01). Prima di una distribuzione pubblica conviene registrare anche lo strumento usato e le sue condizioni.

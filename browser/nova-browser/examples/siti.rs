@@ -19,9 +19,9 @@ use std::{env, fs, thread};
 
 use comune::{Window, safe};
 use nova_browser::{
-    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE,
-    PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SHIELD, SOUND_PERIOD,
-    STOP, TAB, start_local,
+    BACK, Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, Horn, NEW_TAB,
+    Open, PAGE, PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SHIELD,
+    SOUND_PERIOD, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
@@ -32,6 +32,8 @@ use nova_net_simulator::sites::{
 use nova_net_simulator::tls;
 use nova_ui::Application as _;
 
+/// Quanti motori può tenere il browser: meno dei siti visitati, così qualcuno si chiude.
+const ENGINES: usize = 3;
 const LIMIT: Duration = Duration::from_secs(20);
 
 struct Test {
@@ -206,7 +208,7 @@ fn main() {
                 speakers,
             )
         }));
-        Window::with(browser.with_cookies(safe(&own)))
+        Window::with(browser.with_cookies(safe(&own)).with_engines(ENGINES))
     };
     let window = open();
     let mut test = Test {
@@ -222,6 +224,7 @@ fn main() {
         check_pieces(&mut test);
         check_controls(&mut test);
         check_big_file(&mut test);
+        check_engines(&mut test, &sites.seen);
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);
         println!("Tutto come previsto");
@@ -443,8 +446,13 @@ fn check_functions(test: &mut Test) {
     test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 
-/// Memoria del motore, in megabyte.
+/// Memoria dei motori, in megabyte.
 fn memory() -> u64 {
+    engines().into_iter().sum::<u64>() / 1024
+}
+
+/// Memoria di ogni motore, in kilobyte.
+fn engines() -> Vec<u64> {
     let own = std::process::id().to_string();
     let processes = fs::read_dir("/proc").unwrap().flatten();
     let status = processes.filter_map(|entry| fs::read_to_string(entry.path().join("status")).ok());
@@ -455,8 +463,39 @@ fn memory() -> u64 {
     let engine = status.filter(|text| value(text, "PPid:").as_ref() == Some(&own));
     engine
         .filter_map(|text| value(&text, "VmRSS:")?.parse::<u64>().ok())
-        .sum::<u64>()
-        / 1024
+        .collect()
+}
+
+/// Un altro sito, in un altro motore. Quello di prima resta com'era, anche tornando, e alla fine i motori non sono troppi.
+fn check_engines(test: &mut Test, seen: &Seen) {
+    test.open("negozio.prova/scarica", "Scarica");
+    assert_eq!(engines().len(), 1);
+    test.open("banca.prova", "Banca");
+    assert_eq!(engines().len(), 2);
+    let before = seen.all().len();
+    for (button, title) in [(BACK, "Scarica"), (FORWARD, "Banca"), (BACK, "Scarica")] {
+        test.window.click(button);
+        let title = format!("{title} - NOVA Browser");
+        test.wait("nell'altro motore", |window| {
+            window.browser.title() == Some(&title)
+        });
+        test.rest(10);
+    }
+    assert_eq!(seen.all()[before..], [""; 0], "le pagine erano rimaste lì");
+    // Altri due siti: uno dei motori si chiude, e la sua pagina si ricarica quando serve.
+    for address in ["vecchio.prova", "http://annunci.prova/punto.png"] {
+        test.window.visit(address);
+        test.wait(address, |window| window.has("Ricarica"));
+        test.rest(50);
+    }
+    let memory = engines();
+    println!("motori: memoria di ognuno in KB {memory:?}");
+    assert_eq!(memory.len(), ENGINES);
+    test.window.click(BACK);
+    test.window.click(BACK);
+    test.wait("motore chiuso", |window| {
+        window.browser.title() == Some("Scarica - NOVA Browser")
+    });
 }
 
 /// Un file aperto da solo si scarica a mano a mano: qui sono 183 MB, e un film ne ha anche di più.
@@ -746,8 +785,9 @@ fn check(test: &mut Test, seen: &Seen) {
     check_icons(test, seen);
     check_functions(test);
     check_find(test);
+    let before = seen.with(ADS).len();
     test.open("negozio.prova/annunci", "Annunci mostrati");
-    let ads = seen.with(ADS);
+    let ads = &seen.with(ADS)[before..];
     assert_eq!(ads.len(), 2);
     assert!(ads.iter().all(|line| line.contains("[]")), "{ads:?}");
     let before = seen.all().len();

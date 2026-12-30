@@ -66,7 +66,6 @@ Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
 - **Brave:** ciò che si scrive può comparire con molto ritardo. A computer tranquillo bastano 15-55 millisecondi; mentre un altro programma scrive molto sul disco le prime lettere arrivano dopo 2-3 secondi. Il sospetto, non ancora dimostrato, è che Brave attenda il servizio dei file, che serve una richiesta alla volta. JavaScript senza compilazione veloce non sembra la causa. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
 - **NOVA Browser, film:** in finestra da 6 a 24 immagini al secondo nei primi 80 secondi, con attese fino a 0,4 secondi. Senza finestra 30 stabili. La correzione della memoria (#379) va ancora provata con la finestra. Durante un film la memoria di QEMU cresce di circa 25 MB al minuto.
-- **NOVA Browser, ricerca:** di rado, circa una prova su cinque in emulazione, una ricerca scritta subito dopo «Torna indietro» da un sito non raggiunto non parte. Causa non trovata.
 - **NOVA Browser, funzioni assenti:** WebGL e IndexedDB, che mancano in Servo.
 - **Memoria frammentata** dopo molto uso: lo sfondo a 4K chiede 32 MB tutti di seguito e può non trovarli.
 - **AI locale:** il modello di prova sbaglia spesso, 3 risposte del tutto giuste su 8 in italiano.
@@ -84,7 +83,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 |---|---|---:|
 | Contesto dell'AI e permessi, assistente, automazioni, consigli, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
 | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux, sospensione | 18 | 0,31 ciascuna |
-| Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
+| Gli altri permessi per sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
 | Nome del sito nascosto, Network Performance Engine | 10 | 0,12 ciascuna |
 | Servizi per sviluppatori | 14 | 0,11 |

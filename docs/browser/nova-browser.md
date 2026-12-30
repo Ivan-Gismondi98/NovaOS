@@ -97,6 +97,7 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 - **Lingua e schermo:** se un sito non sceglie una lingua, date e numeri sono in italiano. Alla domanda su quanto è grande lo schermo, il browser risponde con la misura della pagina: quella vera aiuterebbe i siti a riconoscere il computer.
 - **Ora dei siti:** le pagine usano il fuso orario scelto nelle Impostazioni. Se lo cambi, il browser lo usa dalla prossima apertura.
 - **Restare nei siti:** i cookie con una scadenza restano dopo la chiusura, cifrati sul disco. Quelli senza finiscono con la finestra: molti siti danno una scadenza all'accesso solo se scegli «Ricordami». Si può spegnere, e allora si eliminano subito dal disco: vedere la [decisione 0309](../decisions/0309-conservare-i-cookie.md).
+- **Separazione dei siti:** ogni sito ha un motore isolato suo, che non riceve pagine e cookie degli altri. Il numero dipende dalla memoria, fino a otto; con poca memoria ce n'è uno. Si può spegnere se un sito non funziona, e vale dall'apertura seguente: vedere la [decisione 0371](../decisions/0371-un-motore-per-ogni-sito.md).
 - **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
 - **Notifiche:** i siti che hai accettato o rifiutato. Da qui si cambia idea.
 
@@ -287,7 +288,8 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 
 ## Limiti
 
-- **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Vale anche tra una scheda e l'altra. Un motore per ogni sito resta da fare.
+- **La separazione tra siti non è completa.** Ogni sito ha il suo motore, ma i riquadri (`iframe`) di altri siti restano in quello della pagina, e un modulo inviato a un altro sito ci porta i cookie di quel sito. Con poca memoria il motore è uno solo. Vedere la [decisione 0371](../decisions/0371-un-motore-per-ogni-sito.md).
+- **Un motore chiuso per fare posto** perde il testo scritto a metà e i suoni in sottofondo delle sue pagine, che si ricaricano quando servono.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
 - Al massimo 32 connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Se una non risponde, premere ancora Indietro la chiede da capo: per superarla si attende l'avviso, oppure si apre un'altra scheda. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.

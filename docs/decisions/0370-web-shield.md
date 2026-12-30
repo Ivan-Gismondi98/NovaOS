@@ -40,7 +40,7 @@ Le regole sono in `browser/nova-web-shield`, che non usa rete né file. Il motor
 - Non passano dal controllo i canali sempre aperti (WebSocket) e le richieste dei programmi in secondo piano che valgono per più pagine.
 - La pubblicità scelta dal sito e servita da lui resta, compresa quella dentro ai video.
 - Un sito può accorgersi che le richieste non partono, e chiedere di spegnere lo scudo.
-- Un sito che inganna con un nome qualsiasi non si riconosce, e una pagina raggiunta da un collegamento può aver già ricevuto la richiesta quando l'avviso compare. Un indirizzo scritto a mano si controlla prima.
+- Un sito che inganna con un nome qualsiasi non si riconosce. Il controllo avviene prima che la richiesta parta; con un solo motore, un collegamento può invece averla già mandata: vedere la [decisione 0371](0371-un-motore-per-ogni-sito.md).
 - Il controllo dei nomi usa la cronologia: senza, restano i preferiti e le aziende dell'elenco.
 - Il contenuto dei file non si esamina.
 - I siti con protezione spenta e i nomi accettati si scrivono in chiaro nella cartella del browser, come i preferiti.
