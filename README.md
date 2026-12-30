@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 37% fatto, 63% da fare.**
 
-Su 359 voci, 8 sono complete, 283 funzionano solo in QEMU e 68 sono da fare.
+Su 361 voci, 8 sono complete, 284 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 359 voci, 8 sono complete, 283 funzionano solo in QEMU e 68 sono da fare.
 | 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 44% | 0 | 16 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 36% | 0 | 17 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |

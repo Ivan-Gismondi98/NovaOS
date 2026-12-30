@@ -982,7 +982,10 @@ fn qemu_args(
             // Data verificata dallo scenario.
             args.extend(["-rtc", "base=2030-01-02T03:04:00"].map(OsString::from));
         }
-        if let Devices::Desktop(_) = scenario.devices {
+        if matches!(
+            scenario.devices,
+            Devices::Desktop(_) | Devices::Blank(Medium::Encrypted)
+        ) {
             // La barra mostra l'ora.
             args.extend(["-rtc", desktop::CLOCK].map(OsString::from));
         }

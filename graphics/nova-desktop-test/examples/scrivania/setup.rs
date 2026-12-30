@@ -53,8 +53,8 @@ const LETTER: u64 = 700_001;
 /// Frase dei dati cifrati, e chiave di recupero: la stessa di `nova-setup-test` e di `tools/nova-dev`.
 const PHRASE: &str = "otto gatti sul tetto";
 const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
-/// Password del primo utente.
-const PASSWORD: &str = "gelato";
+/// Password del primo utente: `prova-scrivania` si aspetta questa.
+const PASSWORD: &str = "cavallo batteria graffetta";
 
 #[derive(Default)]
 struct World {
@@ -448,8 +448,9 @@ pub(crate) fn install_encrypted(output: &Path) -> Outcome<String> {
     if (&**secrets.phrase, &**secrets.recovery) != (PHRASE, RECOVERY) {
         return Err("frase o chiave diverse da quelle scritte".into());
     }
-    room.line("con-calma");
-    room.tell(News::Installed([1, 0, 0]), "NOVA OS installato: 1.0.0")?;
+    // La frase e la chiave si preparano e si provano con un calcolo reso lento apposta.
+    room.line("attendi-con-calma NOVA OS installato: 1.0.0");
+    room.world.borrow_mut().news.push_back(News::Installed([1, 0, 0]));
     room.look("installato")?;
     room.click("Riavvia")?;
     let mut actions = room.actions;
@@ -461,9 +462,11 @@ pub(crate) fn install_encrypted(output: &Path) -> Outcome<String> {
     session.look("frase")?;
     session.write("sette gatti")?;
     session.key(ENTER)?;
+    session.line("attendi-con-calma Frase non accettata");
     session.look("errata")?;
     session.write(PHRASE)?;
     session.key(ENTER)?;
+    session.line("attendi-con-calma Dati cifrati aperti");
     // Con i dati aperti il sistema ricomincia, e con esso lo schermo.
     actions += &locked.end_at_phrase()?;
 
