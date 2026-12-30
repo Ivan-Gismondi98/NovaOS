@@ -19,6 +19,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra dodici, e scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
 | Applicazioni e permessi | Per ogni applicazione installata, la versione, i permessi che chiede, il motivo e un interruttore. Un amministratore [ne installa e ne rimuove](#installare-applicazioni) |
+| [Intelligenza artificiale](../ai/ai-locale.md) | Accensione, modello da usare e una domanda di prova |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | [Wi-Fi](#wi-fi) | Rete in uso, reti vicine, reti conservate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |

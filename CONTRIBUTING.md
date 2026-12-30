@@ -85,6 +85,7 @@ Ogni pull request aggiorna il [README](README.md), con un'immagine o una descriz
 | `installazione` | Installazione, aggiornamenti e riparazione |
 | `sicurezza` | Utenti, permessi, segreti e registro |
 | `browser` | NOVA Browser e RustyVault |
+| `intelligenza` | Intelligenza artificiale locale |
 
 ## Comandi
 

@@ -47,6 +47,7 @@ pub(crate) fn initial(page: Page) -> &'static str {
         | Page::Keyboard
         | Page::Sounds
         | Page::Applications
+        | Page::Intelligence
         | Page::Network
         | Page::Wifi
         | Page::Vpn
@@ -410,6 +411,7 @@ impl Settings {
             (Page::Keyboard, _) => self.show_shortcuts(theme, width),
             (Page::Sounds, _) => self.show_sounds(theme, width),
             (Page::Applications, _) => self.show_applications(theme),
+            (Page::Intelligence, _) => self.show_intelligence(),
             (Page::Backups, _) => self.show_backups(theme),
             (Page::Network, _) => self.show_network(theme, width),
             (Page::Wifi, _) => self.show_wifi(theme),

@@ -18,7 +18,7 @@ const TARGET: &str = "x86_64-unknown-nova";
 /// Comandi per i file della shell.
 const COMMANDS_DIRECTORY: &str = "terminal/nova-commands";
 
-const PROGRAMS: [(&str, &str, &str); 58] = [
+const PROGRAMS: [(&str, &str, &str); 59] = [
     ("browser/nova-browser", "nova-browser", "nova-browser"),
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
@@ -41,6 +41,11 @@ const PROGRAMS: [(&str, &str, &str); 58] = [
         "storage/nova-disk-repair",
         "nova-disk-repair",
         "riparazione-dischi",
+    ),
+    (
+        "intelligence/nova-intelligence",
+        "nova-intelligence",
+        "intelligenza",
     ),
     (
         "userland/nova-disk-repair-test",
@@ -183,6 +188,8 @@ const VPN: &str = "nova-vpn-service";
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
 const VOICE: &str = "nova-voice";
 const MEDIUM_VOICE: &str = "nova-voice-medium";
+const MODEL_RUNNER: &str = "nova-model-runner";
+pub(crate) const MODEL_RUNNER_DIRECTORY: &str = "intelligence/nova-model-runner";
 const NATURAL_VOICE: &str = "nova-natural-voice";
 pub(crate) const NATURAL_VOICE_DIRECTORY: &str = "voice/nova-natural-voice";
 /// Istruzioni di cui la voce naturale ha bisogno per stare al passo. Chi la avvia controlla che il processore le abbia.
@@ -270,6 +277,18 @@ pub(crate) fn natural_voice() -> Result<PathBuf, Error> {
         .current_dir(root.join(NATURAL_VOICE_DIRECTORY));
     image::execute(&mut compile)?;
     Ok(output.join(TARGET).join("release").join(NATURAL_VOICE))
+}
+
+/// Compila il programma che esegue i modelli linguistici, con le stesse istruzioni della voce naturale.
+pub(crate) fn model_runner() -> Result<PathBuf, Error> {
+    let root = root()?;
+    let output = root.join("target/nova/modello");
+    let mut compile = compiler_with(&root, &output, &[NATURAL_VOICE_PROCESSOR])?;
+    compile
+        .args(["--bin", MODEL_RUNNER])
+        .current_dir(root.join(MODEL_RUNNER_DIRECTORY));
+    image::execute(&mut compile)?;
+    Ok(output.join(TARGET).join("release").join(MODEL_RUNNER))
 }
 
 fn root() -> Result<PathBuf, Error> {

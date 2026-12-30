@@ -481,6 +481,24 @@ fn a_font_package_contains_nothing_else() {
 }
 
 #[test]
+fn only_the_project_publishes_models() {
+    let manifest =
+        "identificativo = qwen\nnome = X\nversione = 1.0.0\neditore = Y\ntipo = modello\n";
+    let contents: [(&str, &[u8]); 3] = [
+        ("licenza.txt", b"libera"),
+        ("modello.gguf", b"pesi"),
+        ("vocabolario.json", b"{}"),
+    ];
+    let mut packages = Packages::open(Memory::default(), SYSTEM, project()).unwrap();
+    let stranger = pack(manifest, &contents, 8).unwrap();
+    assert_eq!(
+        install(&mut packages, &stranger),
+        refused(Refusal::Publisher)
+    );
+    install(&mut packages, &pack(manifest, &contents, 9).unwrap()).unwrap();
+}
+
+#[test]
 fn a_damaged_font_is_not_lent() {
     let memory = Memory::default();
     let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();

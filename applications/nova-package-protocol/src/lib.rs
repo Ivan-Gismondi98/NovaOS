@@ -270,7 +270,11 @@ impl Reply {
                 writer.option(application.key, |writer, key| writer.bytes(&key.0))?;
                 writer.bytes(&[
                     u8::from(application.platform == Platform::Linux),
-                    u8::from(application.kind == Kind::Fonts),
+                    match application.kind {
+                        Kind::Application => 0,
+                        Kind::Fonts => 1,
+                        Kind::Model => 2,
+                    },
                 ])?;
                 writer.bytes(application.name.as_bytes())?;
                 103
@@ -312,10 +316,11 @@ impl Reply {
                 } else {
                     Platform::Nova
                 };
-                let kind = if reader.flag()? {
-                    Kind::Fonts
-                } else {
-                    Kind::Application
+                let kind = match reader.bytes()? {
+                    [0] => Kind::Application,
+                    [1] => Kind::Fonts,
+                    [2] => Kind::Model,
+                    _ => return None,
                 };
                 Self::Application(Application {
                     kind,
@@ -450,6 +455,10 @@ mod tests {
             platform: Platform::Nova,
             ..application.clone()
         };
+        let model = Application {
+            kind: Kind::Model,
+            ..unsigned.clone()
+        };
         let refusals = [
             Refusal::Denied,
             Refusal::Request,
@@ -471,6 +480,7 @@ mod tests {
             Reply::Memory,
             Reply::Application(application),
             Reply::Application(unsigned),
+            Reply::Application(model),
             Reply::Proposal(Proposal {
                 author: Author::New,
                 previous: None,

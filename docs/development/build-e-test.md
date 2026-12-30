@@ -53,6 +53,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-screen-reader`: [lettore dello schermo](../design/componenti.md#lettore-schermo), a cui si dà una voce;
 - `voice/nova-voice`: [voce italiana](../decisions/0172-voce-italiana.md) del lettore, con un workspace proprio e licenza GPL-3.0-or-later;
 - `voice/nova-natural-voice` e `voice/nova-voice-protocol`: [voce naturale](../decisions/0275-voce-naturale.md) e messaggi con cui `nova-voice` la usa. La prima ha un workspace proprio e richiede un processore con AVX2;
+- `intelligence/nova-intelligence`, `intelligence/nova-intelligence-protocol` e `intelligence/nova-model-runner`: [intelligenza artificiale locale](../ai/ai-locale.md). L'ultimo ha un workspace proprio e richiede un processore con AVX2;
 - `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio. `terminal/nova-line-editor`: la riga che si corregge. `terminal/nova-commands`: i comandi per i file;
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
 - `storage/nova-vfs`, `storage/nova-filesystem`, `storage/nova-fat` e `storage/nova-ntfs`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT, exFAT e NTFS;
@@ -113,6 +114,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova engine` | Compila Servo e prepara il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
 | `cargo nova craft` | Prepara il pacchetto di una delle [applicazioni di ArtCraft](../apps/artcraft.md), di [NotepadRR](../apps/notepadrr.md), di [RSCode](../apps/rscode.md), di [VSCodium](../apps/vscodium.md) o di [Brave](../apps/brave.md) |
 | `cargo nova claude-code` | Prepara il pacchetto di [Claude Code](../apps/claude-code.md) per questo computer |
+| `cargo nova model` | Scarica un [modello linguistico](../ai/ai-locale.md#provare-un-modello-vero), 1,1 GB, e ne prepara il pacchetto per questo computer |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
 | `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
@@ -157,7 +159,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 ### Usare NOVA OS
 
-`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Le applicazioni preparate con `cargo nova craft` e `cargo nova claude-code` si installano da [RustyStore](../apps/rustystore.md#applicazioni-preparate-su-questo-computer). Si chiude con Spegni, dal menu dell'utente. La macchina ha 15 GiB di memoria, che occupa man mano che servono. Se il computer, o Ubuntu in WSL, ne ha meno di 23, ne riceve 8 in meno di quelli presenti, e comunque almeno 4.
+`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Le applicazioni preparate con `cargo nova craft`, `cargo nova claude-code` e `cargo nova model` si installano da [RustyStore](../apps/rustystore.md#applicazioni-preparate-su-questo-computer). Si chiude con Spegni, dal menu dell'utente. La macchina ha 15 GiB di memoria, che occupa man mano che servono. Se il computer, o Ubuntu in WSL, ne ha meno di 23, ne riceve 8 in meno di quelli presenti, e comunque almeno 4.
 
 | Opzione | Effetto |
 |---|---|
@@ -294,6 +296,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
 | `impostazioni-wifi` | [Pagina Wi-Fi](../apps/impostazioni.md#wi-fi): password sbagliata e giusta, rete lasciata e ritrovata dai Controlli rapidi, un altro utente che non vede le reti conservate |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
+| `intelligenza` | [Intelligenza artificiale locale](../ai/ai-locale.md) accesa dalle Impostazioni: un modello minuscolo rinuncia a file, rete e programmi, risponde a una domanda e lascia la memoria quando si spegne |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |
@@ -475,7 +478,8 @@ Il repository è privato e ogni esecuzione su GitHub consuma una quota mensile. 
 - `cargo nova check` e `cargo nova scenarios --timeout 120`;
 - se cambia la grafica, anche i passaggi di `.github/workflows/grafica.yml`, dalla cartella `graphics/`;
 - se cambia la shell, dalla cartella `terminal/nova-brush/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --locked`;
-- se cambia la voce, dalla cartella `voice/nova-voice/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --locked --features supporto --lib --examples`; per quella naturale, da `voice/nova-natural-voice/`, gli stessi comandi senza `--features supporto`.
+- se cambia la voce, dalla cartella `voice/nova-voice/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --locked --features supporto --lib --examples`; per quella naturale, da `voice/nova-natural-voice/`, gli stessi comandi senza `--features supporto`;
+- se cambia il programma dei modelli linguistici, dalla cartella `intelligence/nova-model-runner/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --release --locked`.
 
 I risultati si riportano nella pull request.
 

@@ -3,6 +3,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use nova_app_manifest::Kind;
+
 /// File di un pacchetto.
 pub const MAX_FILES: usize = 16_384;
 /// Byte di tutti i contenuti: 16 GiB.
@@ -11,6 +13,14 @@ const MAX_CONTENT: u64 = 16 << 30;
 pub const FONT: &str = "caratteri.ttf";
 /// La loro licenza. Il pacchetto non contiene altro.
 pub const FONT_LICENSE: &str = "licenza.txt";
+/// Pesi di un pacchetto di [`nova_app_manifest::Kind::Model`], in formato GGUF.
+pub const MODEL: &str = "modello.gguf";
+/// Le parole che il modello conosce, nel formato di Hugging Face.
+pub const VOCABULARY: &str = "vocabolario.json";
+/// La licenza del modello. Il pacchetto non contiene altro.
+pub const MODEL_LICENSE: &str = "licenza.txt";
+/// Byte del vocabolario: chi lo usa lo tiene in memoria.
+pub const MAX_VOCABULARY: u64 = 64 << 20;
 /// Byte di un file di caratteri: restano tutti in memoria.
 pub const MAX_FONT: u64 = 32 << 20;
 /// Byte di un percorso e di ogni suo nome.
@@ -45,9 +55,26 @@ pub fn is_valid_path(path: &str) -> bool {
 }
 
 /// Un pacchetto di caratteri contiene solo quelli e la licenza: niente che si possa eseguire.
-pub(crate) fn are_fonts(files: &[File]) -> bool {
+fn are_fonts(files: &[File]) -> bool {
     let paths = files.iter().map(|file| &*file.path);
     paths.eq([FONT, FONT_LICENSE]) && (1..=MAX_FONT).contains(&files[0].length)
+}
+
+/// Come [`are_fonts`], per un modello.
+fn are_model(files: &[File]) -> bool {
+    let paths = files.iter().map(|file| &*file.path);
+    paths.eq([MODEL_LICENSE, MODEL, VOCABULARY])
+        && files[1].length > 0
+        && (1..=MAX_VOCABULARY).contains(&files[2].length)
+}
+
+/// Vero se un pacchetto di questo tipo può contenere questi file.
+pub(crate) fn fit(kind: Kind, files: &[File]) -> bool {
+    match kind {
+        Kind::Application => true,
+        Kind::Fonts => are_fonts(files),
+        Kind::Model => are_model(files),
+    }
 }
 
 /// Percorsi ammessi, in ordine e senza ripetizioni. Nessun file è anche una cartella.

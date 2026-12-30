@@ -22,6 +22,8 @@ use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Role as IdentityRole, User as Account,
 };
+use nova_intelligence::Intelligence;
+use nova_intelligence_protocol::{Reply as IntelligenceReply, Request as IntelligenceRequest};
 use nova_package_client::{
     Application, Packages, Refusal as PackageRefusal, Request as PackageRequest,
 };
@@ -122,6 +124,8 @@ pub struct System {
     file: Option<Pending>,
     /// Assente dopo un'interruzione del servizio, e sui dischi che non contengono due versioni.
     updates: Option<Updates>,
+    /// Assente dopo un'interruzione del servizio.
+    intelligence: Option<Intelligence>,
     /// Assente dopo un'interruzione del programma che cerca.
     search: Option<Search>,
     /// Versione che l'utente ha scelto, da installare.
@@ -161,6 +165,7 @@ impl System {
             file: None,
             updates: service(nova_update_client::SERVICE).map(Updates),
             search: service(nova_update_search_control::SERVICE).map(Search),
+            intelligence: service(nova_intelligence_protocol::SERVICE).map(Intelligence),
             update: None,
             installation: None,
             packages: service(nova_package_client::SERVICE).map(Packages),
@@ -1017,6 +1022,15 @@ impl Services for System {
     fn remove_package(&mut self, name: &str) -> Result<(), PackageError> {
         let administrator = self.open_packages()?;
         Ok(administrator.perform(&PackageRequest::Uninstall(name), TIMEOUT)?)
+    }
+
+    fn intelligence(&mut self, request: &IntelligenceRequest) -> Option<IntelligenceReply> {
+        let reply = self.intelligence.as_ref()?.ask(request);
+        if reply.is_none() {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.intelligence = None;
+        }
+        reply
     }
 
     fn cards(&mut self) -> Option<CardList> {

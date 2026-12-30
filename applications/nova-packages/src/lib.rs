@@ -101,7 +101,7 @@ pub struct Packages<S> {
     storage: S,
     /// Versione di NOVA OS.
     system: Version,
-    /// Chiave del progetto NOVA OS, il solo che pubblica caratteri. Se manca non se ne installano.
+    /// Chiave del progetto NOVA OS, il solo che pubblica caratteri e modelli. Se manca non se ne installano.
     project: Option<PublicKey>,
     /// In ordine di identificativo.
     installed: Vec<Installed>,
@@ -338,8 +338,9 @@ impl<S: Storage> Packages<S> {
         if new.system > self.system {
             return Err(Refusal::System(new.system));
         }
-        // Ogni applicazione li interpreta, anche quelle del sistema: non basta che l'utente accetti chi li pubblica.
-        if new.kind == Kind::Fonts && self.project != Some(package.key) {
+        // I caratteri li interpreta ogni applicazione, anche quelle del sistema, e un modello risponde a nome di NOVA OS:
+        // non basta che l'utente accetti chi li pubblica.
+        if new.kind != Kind::Application && self.project != Some(package.key) {
             return Err(Refusal::Publisher);
         }
         match self.publishers.get(&new.name) {

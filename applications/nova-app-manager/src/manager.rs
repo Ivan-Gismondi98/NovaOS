@@ -198,6 +198,8 @@ struct Manager {
     last_id: u32,
     /// Servizi che riparano un disco. Ognuno finisce da sé dopo la propria finestra.
     repairs: Vec<Child>,
+    /// Servizi dell'intelligenza artificiale, uno per ogni volta che si aprono le impostazioni. Come sopra.
+    assistants: Vec<Child>,
     pressure: Pressure,
     /// Da comunicare alla scrivania.
     ended: VecDeque<Ended>,
@@ -232,6 +234,7 @@ pub fn run(
         running: Vec::new(),
         last_id: 0,
         repairs: Vec::new(),
+        assistants: Vec::new(),
         pressure: Pressure::new(),
         ended: VecDeque::new(),
     };
@@ -954,6 +957,18 @@ impl Manager {
         }
     }
 
+    /// Avvia il servizio dell'intelligenza artificiale e ne restituisce il canale. Senza, le impostazioni lo dicono.
+    fn start_intelligence(&mut self) -> Option<(&'static str, Channel)> {
+        let assistants = &mut self.assistants;
+        assistants.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        let started = nova_intelligence::start(&Path::new(HOME).join("intelligenza"));
+        let (child, intelligence) = started
+            .inspect_err(|error| eprintln!("Intelligenza artificiale non avviata: {error}"))
+            .ok()?;
+        self.assistants.push(child);
+        Some((nova_intelligence_protocol::SERVICE, intelligence.0))
+    }
+
     /// Le schede si possono autorizzare soltanto dalle impostazioni; la scrivania avvisa.
     fn share_cards(&self) -> Option<(&'static str, Channel)> {
         let cards = self.channels.cards.as_ref()?.share().ok()?;
@@ -997,6 +1012,7 @@ impl Manager {
         given.extend(updates.map(|updates| (nova_update_client::SERVICE, updates.0)));
         given.extend(self.share_cards());
         given.extend(self.share_search());
+        given.extend(self.start_intelligence());
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

@@ -2,10 +2,12 @@
 //! `impostazioni-rete` e `impostazioni-suoni`.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File};
+use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 use nova_app_manifest::{Kind, Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
@@ -14,6 +16,14 @@ use nova_clock_protocol::network::{Failure as TimeFailure, State as NetworkTime}
 use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
+use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News};
+use nova_intelligence_protocol::engine::{
+    Ending, Question as ModelQuestion, Reason, Reply as ModelReply,
+};
+use nova_intelligence_protocol::{
+    Failure as ModelFailure, Model as LanguageModel, Reply as IntelligenceReply,
+    Request as IntelligenceRequest,
+};
 use nova_net_protocol::Status;
 use nova_net_protocol::names::State as NamesState;
 use nova_net_simulator::{time, tls};
@@ -99,6 +109,7 @@ struct World {
     cards: Cards,
     packages: Vec<Application>,
     package: PackageChoice,
+    assistant: Assistant<Thinker>,
 }
 
 impl World {
@@ -166,6 +177,67 @@ impl TimeSource {
     pub(crate) const MUTE: Self = TIME_SERVERS[0];
     /// Minuti di cui è avanti l'ora del server rispetto a quella del computer, come in `tools/nova-dev`, `network.rs`.
     const AHEAD: u64 = 120;
+}
+
+/// Grandezza del modello delle prove, e la frase che dice sempre: [`crate::check`] non li può conoscere.
+const MODEL_SIZE: u64 = 117_888;
+const ANSWER: &str = "Rispondo da questo computer senza rete";
+
+/// Un modello che non si può leggere.
+const BROKEN: &str = "rovinato";
+
+/// I modelli dello scenario `intelligenza`, che `tools/nova-dev`, `intelligence.rs`, installa.
+struct Thinker;
+
+/// Risponde appena qualcuno legge la risposta.
+#[derive(Default)]
+struct Thought(VecDeque<ModelReply>);
+
+impl nova_intelligence::System for Thinker {
+    type Engine = Thought;
+
+    fn models(&mut self) -> Vec<LanguageModel> {
+        let model = |name: &str, title: &str, size| LanguageModel {
+            name: name.into(),
+            title: title.into(),
+            size,
+        };
+        vec![
+            model("prova", "Modello di prova", MODEL_SIZE),
+            model(BROKEN, "Modello rovinato", 17),
+        ]
+    }
+
+    fn choice(&mut self) -> IntelligenceChoice {
+        IntelligenceChoice::default()
+    }
+
+    fn keep(&mut self, _choice: &IntelligenceChoice) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn start(&mut self, model: &LanguageModel) -> Result<Thought, ModelFailure> {
+        let is_broken = model.name == BROKEN;
+        let reply = if is_broken {
+            ModelReply::Refused(Reason::Model)
+        } else {
+            ModelReply::Ready
+        };
+        Ok(Thought([reply].into()))
+    }
+}
+
+impl Engine for Thought {
+    fn ask(&mut self, question: &ModelQuestion) -> io::Result<()> {
+        let number = question.number;
+        self.0.push_back(ModelReply::Part(number, ANSWER.into()));
+        self.0.push_back(ModelReply::End(number, Ending::Complete));
+        Ok(())
+    }
+
+    fn news(&mut self) -> Option<News> {
+        self.0.pop_front().map(News::Reply)
+    }
 }
 
 /// L'applicazione che si sta scegliendo o installando.
@@ -298,6 +370,7 @@ impl Services {
             updates: Updates::default(),
             packages: ["appunti", "ricette"].map(package).into(),
             package: PackageChoice::default(),
+            assistant: Assistant::new(Thinker, Instant::now()),
             cards: Cards::default(),
         })))
     }
@@ -925,6 +998,11 @@ impl rusty_settings::Services for Services {
     }
 
     fn stop_update(&mut self) {}
+
+    fn intelligence(&mut self, request: &IntelligenceRequest) -> Option<IntelligenceReply> {
+        let assistant = &mut self.0.borrow_mut().assistant;
+        Some(assistant.answer(request.clone(), Instant::now()))
+    }
 
     /// Uno scaricamento finisce appena qualcuno l'ha visto cominciare, come [`Self::install_update`].
     fn search(&mut self) -> Option<Search> {

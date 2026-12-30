@@ -845,6 +845,8 @@ dependencies = [
  "nova-display-client",
  "nova-external-disks",
  "nova-file-choice",
+ "nova-intelligence",
+ "nova-intelligence-protocol",
  "nova-launcher",
  "nova-net-client",
  "nova-package",
@@ -1648,6 +1650,20 @@ version = "0.0.0"
 dependencies = [
  "nova-registers",
 ]
+
+[[package]]
+name = "nova-intelligence"
+version = "0.0.0"
+dependencies = [
+ "nova-intelligence-protocol",
+ "nova-launcher",
+ "nova-package",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-intelligence-protocol"
+version = "0.0.0"
 
 [[package]]
 name = "nova-interaction"
