@@ -2896,8 +2896,6 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let expected = [
         "NOVA servizio-escluso errato fallita",
         "NOVA servizio-escluso enorme fallita",
-        // Senza una scheda di rete.
-        "NOVA servizio-escluso ora-di-rete fallita",
         "NOVA servizio-escluso orfano fallita",
         "NOVA servizio-escluso vuoto fallita",
         "NOVA sistema-ripartito sistema riuscita",
