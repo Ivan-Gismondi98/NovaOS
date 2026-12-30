@@ -100,6 +100,8 @@ pub(crate) struct Choices {
     zoom: u16,
     /// I cookie restano dopo la chiusura.
     keeps_cookies: bool,
+    /// Le pagine visitate si ricordano.
+    keeps_history: bool,
     /// Siti che hanno chiesto di mostrare notifiche, e se possono.
     notifications: BTreeMap<String, bool>,
     /// Dal primo aggiunto.
@@ -113,6 +115,7 @@ impl Default for Choices {
             search: 0,
             zoom: ZOOMS[NO_ZOOM],
             keeps_cookies: true,
+            keeps_history: true,
             notifications: BTreeMap::new(),
             favorites: Vec::new(),
         }
@@ -139,6 +142,7 @@ impl Choices {
                     choices.zoom = zoom.unwrap_or(choices.zoom);
                 }
                 "cookie" => choices.keeps_cookies = value != "no",
+                "cronologia" => choices.keeps_history = value != "no",
                 "notifiche" => choices.insert(value, true),
                 "senza-notifiche" => choices.insert(value, false),
                 "preferito" => {
@@ -186,6 +190,15 @@ impl Choices {
 
     pub(crate) fn set_keeps_cookies(&mut self, keeps_cookies: bool) -> io::Result<()> {
         self.keeps_cookies = keeps_cookies;
+        self.save()
+    }
+
+    pub(crate) fn keeps_history(&self) -> bool {
+        self.keeps_history
+    }
+
+    pub(crate) fn set_keeps_history(&mut self, keeps_history: bool) -> io::Result<()> {
+        self.keeps_history = keeps_history;
         self.save()
     }
 
@@ -255,11 +268,13 @@ impl Choices {
         let Some(file) = &self.file else {
             return Ok(());
         };
+        let answer = |is_yes| if is_yes { "sì" } else { "no" };
         let mut text = format!(
-            "ricerca = {}\ningrandimento = {}\ncookie = {}\n",
+            "ricerca = {}\ningrandimento = {}\ncookie = {}\ncronologia = {}\n",
             self.search().key,
             self.zoom,
-            if self.keeps_cookies { "sì" } else { "no" }
+            answer(self.keeps_cookies),
+            answer(self.keeps_history)
         );
         for (site, can_notify) in &self.notifications {
             let name = if *can_notify {
@@ -345,12 +360,13 @@ mod tests {
         choices.set_search(2).unwrap();
         choices.set_zoom(next_zoom(100, true)).unwrap();
         choices.set_keeps_cookies(false).unwrap();
+        choices.set_keeps_history(false).unwrap();
         choices.set_notifications("nova.test", true).unwrap();
         choices.set_notifications("altro.test", false).unwrap();
         let mut choices = Choices::load(file.clone());
         assert_eq!(choices.search().name, "Bing");
         assert_eq!(choices.zoom(), 110);
-        assert!(!choices.keeps_cookies());
+        assert!(!choices.keeps_cookies() && !choices.keeps_history());
         assert_eq!(choices.can_notify("nova.test"), Some(true));
         assert_eq!(choices.trusted(), ["nova.test"]);
         choices.forget("nova.test").unwrap();

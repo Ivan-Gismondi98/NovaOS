@@ -106,6 +106,8 @@ fn perform(task: &str, memory: &File, size: Size, is_local: bool) -> io::Result<
             thread::sleep(Duration::from_secs(60));
         },
         "interruzione" => abort(),
+        "ricette" => "Dolci della nonna".into(),
+        "notizie" => "Giornale di prova".into(),
         _ => "compito sconosciuto".into(),
     };
     say(&Event::Title(answer));

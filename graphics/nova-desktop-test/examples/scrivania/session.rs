@@ -2449,6 +2449,20 @@ impl Session {
         Ok(())
     }
 
+    /// In NOVA OS il browser scrive la cronologia prima di finire. Qui la finestra sparisce subito: si attende che la
+    /// scriva da solo.
+    pub(crate) fn let_browser_save(&mut self) -> Outcome {
+        const WAIT: Duration = Duration::from_millis(3500);
+        let begin = Instant::now();
+        while begin.elapsed() < WAIT {
+            let mut applications = self.applications.iter_mut();
+            let running = applications.find(|running| running.name == BROWSER);
+            running.ok_or("NOVA Browser è chiuso")?.app.work();
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+
     /// Stacca il cavo della rete, o lo ricollega, mentre si usa NOVA Browser.
     pub(crate) fn plug_browser(&mut self, is_connected: bool) {
         let state = if is_connected {
