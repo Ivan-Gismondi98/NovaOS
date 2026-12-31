@@ -42,6 +42,10 @@ Gli elementi scelti si trascinano su una cartella dell'elenco, una scheda, Docum
 - Dove non si può, per esempio dentro alla cartella stessa o su un disco in sola lettura, lasciarli non fa nulla.
 - Esc annulla. Dopo, vale il solito Annulla.
 
+## Riordinare
+
+Da [NOVA Assistant](nova-assistant.md) si chiede «Riordina la cartella Viaggi per data». RustyFiles mostra dove andrebbe ogni file, per tipo o per mese, e sposta solo dopo «Sposta». Riguarda i file di quella cartella, non quelli nelle sue sottocartelle. Restano dov'erano i nomi nascosti e i tipi che non conosce. Ogni riordino confermato è scritto nel file nascosto `.riordini.txt`, tra i documenti. I motivi sono nella [decisione 0382](../decisions/0382-riordino-delle-cartelle.md).
+
 ## Che cosa protegge i file
 
 - **Un originale non viene mai modificato.** Uno spostamento lo elimina solo quando la copia è completa, riletta, confrontata e permanente.

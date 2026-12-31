@@ -3498,6 +3498,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "riordino",
+        description: "una cartella riordinata da NOVA Assistant e RustyFiles: elenco esatto, conferma, annullamento e registro",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Tidy),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "impostazioni-aggiornamenti",
         description: "una nuova versione installata da un file scelto nelle impostazioni, e provata dopo il riavvio",
         program: Program::Kernel,

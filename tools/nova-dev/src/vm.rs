@@ -438,6 +438,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
         Devices::Desktop(Script::Intelligence) => Some(desktop::check_intelligence),
         Devices::Desktop(Script::Assistant) => Some(desktop::check_assistant),
+        Devices::Desktop(Script::Tidy) => Some(desktop::check_tidy),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Cards) => Some(desktop::check_cards),
@@ -650,6 +651,7 @@ pub(crate) fn boot(
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
         }
+        Devices::Desktop(Script::Tidy) => volume::check_tidy(&work_dir.0)?,
         Devices::Desktop(Script::Cards) => volume::check_cards_page(&work_dir.0)?,
         Devices::Desktop(Script::Copies) => {
             backups::check_chosen(&work_dir.0)?;

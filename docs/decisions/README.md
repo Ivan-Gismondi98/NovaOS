@@ -512,3 +512,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0370](0370-web-shield.md) | Web Shield: tracciatori fermati dal motore, avvisi su nomi, password e file ingannevoli | Da rivedere |
 | [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |
 | [0381](0381-nova-assistant.md) | NOVA Assistant esegue solo ciò che scrive l'utente | Da rivedere |
+| [0382](0382-riordino-delle-cartelle.md) | Un riordino sposta solo ciò che l'utente ha visto e confermato | Da rivedere |

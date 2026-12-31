@@ -71,6 +71,9 @@ pub enum Request<'a> {
     ShowDocument(&'a str),
     /// Cerca un testo nei nomi dei documenti, in RustyFiles. Risposta: [`Reply::Started`].
     SearchDocuments(&'a str),
+    /// Mostra in RustyFiles come si riordinerebbe la cartella che l'utente chiama così: decide lui, da lì. Risposta:
+    /// [`Reply::Started`].
+    TidyDocuments(Order, &'a str),
     /// Applicazione avviata alla posizione indicata, in ordine di avvio.
     GetRunning(u32),
     /// Ferma subito l'applicazione avviata con questo numero, che può perdere ciò che non ha salvato.
@@ -355,6 +358,10 @@ impl<'a> Request<'a> {
             Self::GetSecureBoot => (21, Some(0)),
             Self::GetMemoryLevel => (22, Some(0)),
             Self::Open(name) => (23, write(buffer, &[], name)),
+            Self::TidyDocuments(order, folder) => {
+                let is_by_month = order == Order::Month;
+                (24, write(buffer, &[is_by_month.into()], folder))
+            }
         };
         Some((kind, length?))
     }
@@ -406,6 +413,15 @@ impl<'a> Request<'a> {
             21 if data.is_empty() => Self::GetSecureBoot,
             22 if data.is_empty() => Self::GetMemoryLevel,
             23 => Self::Open(str::from_utf8(data).ok()?),
+            24 => {
+                let (is_by_month, folder) = data.split_first()?;
+                let order = if flag(*is_by_month)? {
+                    Order::Month
+                } else {
+                    Order::Kind
+                };
+                Self::TidyDocuments(order, str::from_utf8(folder).ok()?)
+            }
             _ => return None,
         })
     }
@@ -591,7 +607,22 @@ pub enum FilesPage<'a> {
     Document(&'a str),
     /// Un testo cercato in tutti i documenti.
     Search(&'a str),
+    /// La proposta di riordinare i file di una cartella, che l'utente può confermare. Il testo è il nome o il percorso
+    /// come l'ha scritto lui; vuoto indica tutti i documenti.
+    Tidy(Order, &'a str),
 }
+
+/// Come riordinare una cartella.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// Immagini con immagini, testi con testi.
+    Kind,
+    /// Secondo il mese dell'ultima modifica.
+    Month,
+}
+
+const KIND: &str = "tipo";
+const MONTH: &str = "mese";
 
 const TRASH: &str = "cestino";
 
@@ -601,6 +632,13 @@ impl fmt::Display for FilesPage<'_> {
             Self::Trash => formatter.write_str(TRASH),
             Self::Document(path) => write!(formatter, "mostra {path}"),
             Self::Search(text) => write!(formatter, "cerca {text}"),
+            Self::Tidy(order, folder) => {
+                let order = match order {
+                    Order::Kind => KIND,
+                    Order::Month => MONTH,
+                };
+                write!(formatter, "riordina {order} {folder}")
+            }
         }
     }
 }
@@ -614,6 +652,11 @@ impl<'a> FilesPage<'a> {
         match page.split_once(' ')? {
             ("mostra", path) => Some(Self::Document(path)),
             ("cerca", text) => Some(Self::Search(text)),
+            ("riordina", rest) => match rest.split_once(' ')? {
+                (KIND, folder) => Some(Self::Tidy(Order::Kind, folder)),
+                (MONTH, folder) => Some(Self::Tidy(Order::Month, folder)),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -634,11 +677,14 @@ mod tests {
             FilesPage::Trash,
             FilesPage::Document("Viaggi/orari di Lisbona.txt"),
             FilesPage::Search("due parole"),
+            FilesPage::Tidy(Order::Kind, "Viaggi/Lisbona 2026"),
+            FilesPage::Tidy(Order::Month, ""),
         ] {
             assert_eq!(FilesPage::parse(&page.to_string()), Some(page));
         }
         assert_eq!(FilesPage::parse("altro testo"), None);
         assert_eq!(FilesPage::parse("cerca"), None);
+        assert_eq!(FilesPage::parse("riordina tutto subito"), None);
     }
 
     #[test]
@@ -680,6 +726,8 @@ mod tests {
             Request::OpenTrash,
             Request::ShowDocument("Viaggi/orari di Lisbona.txt"),
             Request::SearchDocuments("due parole"),
+            Request::TidyDocuments(Order::Kind, "Viaggi/Lisbona"),
+            Request::TidyDocuments(Order::Month, ""),
             Request::CanSuspend,
             Request::Suspend,
             Request::GetSecureBoot,

@@ -199,7 +199,9 @@ impl Asker {
                 Request::Open(name) => *name != SHOT,
                 request => matches!(
                     request,
-                    Request::OpenSettings(_) | Request::SearchDocuments(_)
+                    Request::OpenSettings(_)
+                        | Request::SearchDocuments(_)
+                        | Request::TidyDocuments(..)
                 ),
             },
         }
@@ -646,6 +648,7 @@ impl Manager {
                 | Request::ShowPicture(_)
                 | Request::ShowDocument(_)
                 | Request::SearchDocuments(_)
+                | Request::TidyDocuments(..)
                 | Request::GetNetwork
                 | Request::GetControls
                 | Request::SetVolume(_)
@@ -704,6 +707,10 @@ impl Manager {
             }
             Request::SearchDocuments(text) => {
                 let page = FilesPage::Search(text).to_string();
+                self.open_page(FILES, &page).map(Reply::Started)
+            }
+            Request::TidyDocuments(order, folder) => {
+                let page = FilesPage::Tidy(order, folder).to_string();
                 self.open_page(FILES, &page).map(Reply::Started)
             }
             Request::GetRunning(index) => {
@@ -792,6 +799,10 @@ impl Manager {
             }
             (Asker::Assistant, Request::SearchDocuments(text)) => {
                 let page = FilesPage::Search(text).to_string();
+                self.ask_desktop(FILES, Some(&page))
+            }
+            (Asker::Assistant, Request::TidyDocuments(order, folder)) => {
+                let page = FilesPage::Tidy(order, folder).to_string();
                 self.ask_desktop(FILES, Some(&page))
             }
             (_, request) => self.execute(request),

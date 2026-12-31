@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use nova_app_protocol::{Controls, Network, Opening, System, Volume};
+use nova_app_protocol::{Controls, Network, Opening, Order, System, Volume};
 use nova_desktop::{
     BAR, Command, DOCK, Document, Documents, End, Finder, Installed, MENU, Menu, NOTE, Part, State,
     VpnChange, Vpns, Wifi, WifiChange,
@@ -2968,6 +2968,11 @@ fn another_application_can_ask_for_a_page_or_a_search() {
         ask(&mut desk, "rustyfiles cerca orari di Lisbona"),
         [search]
     );
+    // La prima finestra si sta ancora aprendo.
+    let mut desk = Desk::new("", &["RustyFiles", "Impostazioni"]);
+    let tidy = Command::TidyDocuments(Order::Month, "Viaggi/Lisbona 2026".into());
+    let asked = ask(&mut desk, "rustyfiles riordina mese Viaggi/Lisbona 2026");
+    assert_eq!(asked, [tidy]);
     // Ciò che non esiste, o che cambierebbe qualcosa, non si apre.
     for text in [
         "impostazioni altrove",

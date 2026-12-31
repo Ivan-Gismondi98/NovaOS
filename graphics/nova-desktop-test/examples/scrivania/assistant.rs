@@ -37,6 +37,10 @@ impl Computer for Helper {
                 search = FilesPage::Search(text).to_string();
                 (FILES, Some(&*search))
             }
+            Command::Tidy(order, folder) => {
+                search = FilesPage::Tidy(*order, folder).to_string();
+                (FILES, Some(&*search))
+            }
         };
         let opening = Opening { name, page };
         Rc::clone(&self.wanted)

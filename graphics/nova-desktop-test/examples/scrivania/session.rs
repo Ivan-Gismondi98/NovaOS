@@ -1312,11 +1312,15 @@ impl Session {
                 | Command::OpenTrash
                 | Command::ShowDocument(_)
                 | Command::ShowPicture(_)
-                | Command::SearchDocuments(_)) => {
+                | Command::SearchDocuments(_)
+                | Command::TidyDocuments(..)) => {
                     let page = match &launch {
                         Command::OpenTrash => Some(FilesPage::Trash),
                         Command::ShowDocument(path) => Some(FilesPage::Document(path)),
                         Command::SearchDocuments(text) => Some(FilesPage::Search(text)),
+                        Command::TidyDocuments(order, folder) => {
+                            Some(FilesPage::Tidy(*order, folder))
+                        }
                         _ => None,
                     };
                     let page = page.map(|page| page.to_string());

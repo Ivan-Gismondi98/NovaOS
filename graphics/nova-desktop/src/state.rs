@@ -3,7 +3,7 @@
 use std::mem;
 use std::time::Duration;
 
-use nova_app_protocol::{FilesPage, Opening, Volume};
+use nova_app_protocol::{FilesPage, Opening, Order, Volume};
 use nova_display_protocol::{
     Copied, Desktops, Destination, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing,
     Shortcut as Call,
@@ -130,6 +130,8 @@ pub enum Command {
     ShowPicture(String),
     /// Continua la ricerca di questo testo in RustyFiles.
     SearchDocuments(String),
+    /// Mostra in RustyFiles come si riordinerebbe una cartella. Risposta come per [`Self::Launch`].
+    TidyDocuments(Order, String),
     /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
     Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
@@ -874,10 +876,16 @@ impl State {
                 }
             }
             (FILES, Some(page)) => {
-                if let Some(FilesPage::Search(text)) = FilesPage::parse(page) {
-                    self.close_menu();
-                    self.open_at(FILES, Command::SearchDocuments(text.into()));
-                }
+                // Le altre pagine non servono a nessuno. Il riordino lo conferma l'utente, in RustyFiles.
+                let command = match FilesPage::parse(page) {
+                    Some(FilesPage::Search(text)) => Command::SearchDocuments(text.into()),
+                    Some(FilesPage::Tidy(order, folder)) => {
+                        Command::TidyDocuments(order, folder.into())
+                    }
+                    _ => return,
+                };
+                self.close_menu();
+                self.open_at(FILES, command);
             }
             _ => self.use_application(index),
         }

@@ -1,5 +1,6 @@
 //! Che cosa chiede l'utente. Regole fisse: lo stesso testo significa sempre la stessa cosa.
 
+use nova_app_protocol::Order;
 use nova_settings_index::{Page, about, find};
 use nova_ui::fold;
 
@@ -13,13 +14,23 @@ pub struct Known {
     pub description: String,
 }
 
-/// Ciò che l'assistente sa fare: nulla che cambi o cancelli qualcosa.
+/// Ciò che l'assistente sa fare: nulla che cambi o cancelli qualcosa senza un'altra conferma.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Open(Known),
     Settings(Page),
     /// Cerca tra i documenti, in RustyFiles.
     Find(String),
+    /// Mostra in RustyFiles come si riordinerebbe questa cartella. I file si spostano solo se poi l'utente conferma lì.
+    Tidy(Order, String),
+}
+
+/// La cartella di un riordino, in una frase.
+fn place(folder: &str) -> String {
+    match folder {
+        "" => "i documenti".into(),
+        folder => format!("«{folder}»"),
+    }
 }
 
 impl Command {
@@ -30,6 +41,7 @@ impl Command {
             Self::Open(known) => format!("Apri {}", known.title),
             Self::Settings(page) => format!("Impostazioni, {}", page.title()),
             Self::Find(text) => format!("Cerca «{text}» tra i documenti"),
+            Self::Tidy(_, folder) => format!("Riordina {}", place(folder)),
         }
     }
 
@@ -39,6 +51,16 @@ impl Command {
             Self::Open(known) => format!("Ho chiesto di aprire {}.", known.title),
             Self::Settings(page) => format!("Ho aperto le Impostazioni, pagina {}.", page.title()),
             Self::Find(text) => format!("Ho cercato «{text}» in RustyFiles."),
+            Self::Tidy(order, folder) => {
+                let how = match order {
+                    Order::Kind => "per tipo",
+                    Order::Month => "per mese",
+                };
+                format!(
+                    "Ho chiesto a RustyFiles come riordinare {} {how}. Guarda l'elenco: i file si spostano solo se confermi.",
+                    place(folder)
+                )
+            }
         }
     }
 }
@@ -64,6 +86,14 @@ const OPEN: [&str; 9] = [
 const SHOW: [&str; 5] = ["mostra", "mostrami", "portami", "vai", "andare"];
 const FIND: [&str; 7] = [
     "cerca", "cercami", "cercare", "trova", "trovami", "trovare", "ricerca",
+];
+const TIDY: [&str; 5] = ["ordina", "ordinami", "riordina", "riordinami", "riordinare"];
+/// Dopo «per», alla fine.
+const ORDERS: [(&str, Order); 4] = [
+    ("tipo", Order::Kind),
+    ("genere", Order::Kind),
+    ("mese", Order::Month),
+    ("data", Order::Month),
 ];
 /// Prima del verbo.
 const POLITE: [&str; 9] = [
@@ -167,6 +197,9 @@ pub fn understand(text: &str, applications: &[Known]) -> Meaning {
     if FIND.contains(&verb) {
         return find_document(text, rest);
     }
+    if TIDY.contains(&verb) {
+        return tidy(text, rest);
+    }
     if !OPEN.contains(&verb) && !is_show {
         return Meaning::Question;
     }
@@ -200,6 +233,31 @@ fn find_document(text: &str, rest: &[(String, usize)]) -> Meaning {
         return Meaning::Question;
     }
     Meaning::Do(Command::Find(original(text, wanted)))
+}
+
+/// «Riordina la cartella Viaggi per data»: senza dire come, per tipo. Che cosa si sposterebbe lo calcola RustyFiles, che
+/// respinge anche una cartella che non c'è.
+fn tidy(text: &str, rest: &[(String, usize)]) -> Meaning {
+    let mut order = Order::Kind;
+    let mut folder = rest;
+    let mut end = text.len();
+    if let [start @ .., (link, from), (word, _)] = rest
+        && link == "per"
+        && let Some((_, named)) = ORDERS.iter().find(|(name, _)| name == word)
+    {
+        (order, folder, end) = (*named, start, *from);
+    }
+    let named = after(folder, &["cartella"]);
+    if named.is_empty() {
+        return Meaning::Question;
+    }
+    // «La cartella Documenti», invece, può essere una qualsiasi.
+    let is_whole = matches!(&*join(named), "documenti" | "file")
+        && !folder.iter().any(|(word, _)| word == "cartella");
+    if is_whole {
+        return Meaning::Do(Command::Tidy(order, String::new()));
+    }
+    Meaning::Do(Command::Tidy(order, original(&text[..end], named)))
 }
 
 fn open(wanted: &[(String, usize)], applications: &[Known]) -> Option<Command> {
@@ -316,6 +374,7 @@ mod tests {
         let opened = |index: usize| Meaning::Do(Command::Open(applications()[index].clone()));
         let page = |page| Meaning::Do(Command::Settings(page));
         let found = |text: &str| Meaning::Do(Command::Find(text.into()));
+        let tidied = |order, text: &str| Meaning::Do(Command::Tidy(order, text.into()));
         for (text, expected) in [
             ("apri RustyFiles", opened(1)),
             ("Per favore, apri l'applicazione rustyfiles!", opened(1)),
@@ -334,6 +393,17 @@ mod tests {
             ),
             ("trova bolletta?", found("bolletta")),
             ("apri il documento Bolletta", found("Bolletta")),
+            ("Riordina la cartella Viaggi", tidied(Order::Kind, "Viaggi")),
+            (
+                "Puoi riordinare Lavoro/Clienti 2026 per data?",
+                tidied(Order::Month, "Lavoro/Clienti 2026"),
+            ),
+            ("riordina i documenti per tipo", tidied(Order::Kind, "")),
+            ("riordina i miei file per mese.", tidied(Order::Month, "")),
+            (
+                "riordina la cartella «Documenti»",
+                tidied(Order::Kind, "Documenti"),
+            ),
         ] {
             assert_eq!(meaning(text), expected, "{text}");
         }
@@ -346,6 +416,9 @@ mod tests {
             "?!",
             "apri",
             "cerca",
+            "riordina",
+            "riordina la cartella",
+            "Come riordino la cartella Viaggi?",
             "Come apro RustyFiles?",
             "Non aprire RustyFiles",
             "Che cosa succede se apro RustyDisks",
