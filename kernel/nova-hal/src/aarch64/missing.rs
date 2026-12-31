@@ -42,6 +42,28 @@ impl KeyboardController {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum DevicePorts {}
+
+impl DevicePorts {
+    /// # Safety
+    ///
+    /// Nessuna condizione.
+    #[must_use]
+    pub unsafe fn new() -> Option<Self> {
+        None
+    }
+
+    #[must_use]
+    pub fn read(self, _port: u16, _width: u16) -> u32 {
+        match self {}
+    }
+
+    pub fn write(self, _port: u16, _width: u16, _value: u32) {
+        match self {}
+    }
+}
+
 #[derive(Debug)]
 pub enum PciPorts {}
 

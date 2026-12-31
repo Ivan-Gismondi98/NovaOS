@@ -243,6 +243,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `chiavetta` | [Dischi USB](../drivers/usb.md#dischi) collegati e tolti mentre la macchina è accesa, con errori e rallentamenti |
 | `chiavetta-usb2` | Gli stessi dischi con il [controller USB dei computer meno recenti](../drivers/usb.md#computer-meno-recenti) |
 | `usb1`, `chiavetta-usb1` | Le prove di `usb` e `chiavetta` con un controller USB 1.1 |
+| `usb1-intel`, `chiavetta-usb1-intel` | Le stesse prove con il controller USB 1.1 dei computer Intel, i cui registri si raggiungono [con le porte](../kernel/dispositivi.md#registri-raggiunti-con-le-porte) |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `schermo-blocco` | [Messaggi del kernel sullo schermo](../kernel/hal.md#messaggi-sullo-schermo), poi il motivo di un blocco, letti da due immagini dello schermo di QEMU |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |

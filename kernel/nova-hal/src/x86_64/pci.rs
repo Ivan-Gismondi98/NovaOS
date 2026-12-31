@@ -6,6 +6,46 @@ const ADDRESS: u16 = 0xcf8;
 const DATA: u16 = 0xcfc;
 const ENABLED: u32 = 1 << 31;
 
+/// Porte di un dispositivo PCI.
+#[derive(Clone, Copy, Debug)]
+pub struct DevicePorts(());
+
+impl DevicePorts {
+    /// # Safety
+    ///
+    /// Chi usa il valore indica solo porte di dispositivi PCI, che il kernel ha concesso a un programma.
+    #[must_use]
+    pub unsafe fn new() -> Option<Self> {
+        Some(Self(()))
+    }
+
+    /// Legge `width` byte: 1, 2 o 4.
+    #[must_use]
+    pub fn read(self, port: u16, width: u16) -> u32 {
+        // SAFETY: la porta è di un dispositivo del programma, come garantito in `new`. Il dispositivo raggiunge la
+        // memoria solo se il kernel lo consente, qualunque registro si usi.
+        unsafe {
+            match width {
+                1 => port::read(port).into(),
+                2 => port::read_u16(port).into(),
+                _ => port::read_u32(port),
+            }
+        }
+    }
+
+    /// Scrive i primi `width` byte: 1, 2 o 4.
+    pub fn write(self, port: u16, width: u16, value: u32) {
+        // SAFETY: come in `read`.
+        unsafe {
+            match width {
+                1 => port::write(port, value as u8),
+                2 => port::write_u16(port, value as u16),
+                _ => port::write_u32(port, value),
+            }
+        }
+    }
+}
+
 /// Le due porte. Ogni accesso ne usa due di seguito, quindi serve l'uso esclusivo.
 #[derive(Debug)]
 pub struct PciPorts(());

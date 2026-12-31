@@ -63,7 +63,7 @@ impl Windows {
         let mut requests = [None; MAX_REGIONS];
         let mut count = 0;
         for address in functions {
-            let measured = measure(configuration, address, Kind::Device);
+            let (measured, _) = measure(configuration, address, Kind::Device);
             for (index, region) in measured.into_iter().enumerate() {
                 let Some(region) = region.filter(|region| region.length != 0) else {
                     continue;

@@ -37,6 +37,7 @@ fn receive(handle: u64) -> (Program, Program, Device) {
 
 pub(crate) fn use_usb(handle: u64) {
     let (manager, driver, controller) = receive(handle);
+    check_ports(&controller);
     let start = || {
         let session = Session::start_with(&manager, &controller, Priority::Supervisor);
         session.add_driver(&MANIFEST, &driver, [0; 2]);
@@ -68,6 +69,40 @@ pub(crate) fn use_usb(handle: u64) {
     reader.expect(&[key(B, false)]);
     session.close(&controller);
     let _ = nova_rt::log("Driver USB sostituito");
+}
+
+/// Il kernel usa per il driver solo le porte di un controller UHCI, e soltanto le sue.
+fn check_ports(controller: &Device) {
+    /// Regione con i registri, 32 byte in tutto.
+    const REGISTERS: u8 = 4;
+    let control = ok(controller.open());
+    let ports = control.ports(REGISTERS);
+    if ok(controller.read_configuration(8)) >> 8 & 0xff != 0 {
+        // Gli altri controller hanno i registri in memoria.
+        for region in 0..8 {
+            let answer = control.ports(region).read(0, 2);
+            assert!(answer == Err(CallError::Unavailable), "porte concesse");
+        }
+        return;
+    }
+    assert!(ports.read(0, 2).is_ok() && ports.read(30, 2).is_ok());
+    // Oltre la fine, a cavallo della fine, non allineate o di larghezza impossibile.
+    let outside = [(32, 2), (30, 4), (31, 2), (u16::MAX, 1), (1, 2), (2, 4)];
+    let widths = [(0, 0), (0, 3), (0, 8), (0, u8::MAX)];
+    for (offset, width) in outside.into_iter().chain(widths) {
+        let read = ports.read(offset, width);
+        let written = ports.write(offset, width, 0);
+        assert!(
+            read == Err(CallError::Argument) && written == Err(CallError::Argument),
+            "porta {offset}, larghezza {width}"
+        );
+    }
+    for region in (0..=u8::MAX).filter(|region| *region != REGISTERS) {
+        assert!(control.ports(region).read(0, 2) == Err(CallError::Argument));
+    }
+    assert!(ports.write(0, 2, 1 << 16) == Err(CallError::Argument));
+    assert!(control.map_registers(REGISTERS).is_err());
+    let _ = nova_rt::log("Porte degli altri dispositivi rifiutate");
 }
 
 fn use_mouse(reader: &mut Reader) {

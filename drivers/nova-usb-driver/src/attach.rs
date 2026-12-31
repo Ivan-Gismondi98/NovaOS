@@ -281,8 +281,9 @@ impl Job {
                 if !state.is_connected {
                     return Ok(Some(Progress::Failed("scollegato")));
                 }
-                if state.is_enabled {
-                    // Dalla versione 3 la porta si attiva da sola.
+                if state.is_enabled && state.speed.is_some_and(|speed| speed > Speed::High) {
+                    // Dalla versione 3 la porta si attiva da sola. Prima, se è già attiva, il dispositivo ha ancora un
+                    // indirizzo, che perde solo con il ripristino.
                     self.pause(Step::Recover, Duration::ZERO);
                 } else {
                     host.controller.reset_port(port);
