@@ -11,11 +11,11 @@ use core::time::Duration;
 
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MANY_THREADS, MAX_DATA,
-    MAX_HANDLES, MAX_LOG, MAX_NOTE, MAX_RANDOM, MAX_RECORD, MAX_RECORD_HANDLES, MAX_SHARED_MEMORY,
-    MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome, PROCESS_THREADS,
-    PagesHeader, PlacedAccess, Priority, Profile, RECORD_VERSION, RecordHeader, Rights,
-    START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, WITH_DESCENDANTS,
-    encode,
+    MAX_HANDLES, MAX_LOG, MAX_NOTE, MAX_PROGRAM, MAX_RANDOM, MAX_RECORD, MAX_RECORD_HANDLES,
+    MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
+    PROCESS_THREADS, PagesHeader, PlacedAccess, Priority, Profile, RECORD_VERSION, RecordHeader,
+    Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage,
+    WITH_DESCENDANTS, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -353,8 +353,6 @@ fn wait_error(error: WaitError) -> CallError {
 
 /// Byte copiati insieme tra un flusso e un programma.
 const PART: usize = 1024;
-/// Dimensione massima del file di un programma.
-const MAX_PROGRAM: usize = 8 * 1024 * 1024;
 
 /// Byte da trasferire in una chiamata: chi ne chiede di più continua con un'altra.
 fn pipe_length(length: u64) -> Result<usize, CallError> {
@@ -1155,7 +1153,7 @@ impl Process {
         const STEP: usize = 64 * 1024;
         let length = usize::try_from(length)
             .ok()
-            .filter(|length| (1..=MAX_PROGRAM).contains(length))
+            .filter(|length| (1..=MAX_PROGRAM as usize).contains(length))
             .ok_or(CallError::Size)?;
         if self.handles.lock().available() == 0 {
             return Err(CallError::Limit);

@@ -3,15 +3,13 @@
 use alloc::vec::Vec;
 
 use nova_program::files::{Folder, Options};
-use nova_rt::CallError;
 use nova_rt::process::Program;
+use nova_rt::{CallError, MAX_PROGRAM};
 
 use crate::Problem;
 
 /// Memoria per i contenuti dei file letti da una cartella.
 pub(crate) const TRANSFER: usize = 1 << 18;
-/// Limite del kernel, che di ogni programma conserva una copia.
-const MAX_PROGRAM: u64 = 8 << 20;
 
 pub(crate) fn load(folder: &mut Folder, path: &str) -> Result<Program, Problem> {
     let content = read(folder, path, MAX_PROGRAM)?;

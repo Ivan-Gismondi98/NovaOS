@@ -9,6 +9,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use nova_abi::MAX_PROGRAM;
 use nova_sdk::project::copy_folder;
 
 use crate::architecture::Architecture;
@@ -197,6 +198,8 @@ const SERVICES: [(&str, &str); 6] = [
     ("network/nova-encrypted-names", ENCRYPTED_NAMES),
 ];
 /// Il supporto di installazione e la voce naturale esistono solo per questa architettura.
+/// Percentuale della dimensione massima oltre la quale conviene accorgersene.
+const NEAR_LIMIT: u64 = 90;
 const MEDIUM: Architecture = Architecture::X86_64;
 const NETWORK_TIME: &str = "nova-network-time";
 const ENCRYPTED_NAMES: &str = "nova-encrypted-names";
@@ -266,9 +269,26 @@ pub(crate) fn programs(architecture: Architecture) -> Result<Vec<(&'static str, 
     let directory = output
         .join(architecture.application_target())
         .join("release");
-    Ok(PROGRAMS
-        .map(|(_, executable, name)| (name, directory.join(executable)))
-        .into())
+    let programs = PROGRAMS.map(|(_, executable, name)| (name, directory.join(executable)));
+    for (name, path) in &programs {
+        if let Some(warning) = check_size(name, path.metadata()?.len())? {
+            eprintln!("{warning}");
+        }
+    }
+    Ok(programs.into())
+}
+
+/// Il kernel non avvia un programma troppo grande: qui si vede prima di provarlo, e un avviso arriva prima ancora.
+fn check_size(name: &str, bytes: u64) -> Result<Option<String>, Error> {
+    let share = bytes * 100 / MAX_PROGRAM;
+    if bytes > MAX_PROGRAM {
+        return Err(
+            format!("{name}: {bytes} byte, il kernel ne accetta al massimo {MAX_PROGRAM}").into(),
+        );
+    }
+    Ok((share >= NEAR_LIMIT).then(|| {
+        format!("avviso: {name} occupa {bytes} byte, il {share}% di quanto il kernel accetta")
+    }))
 }
 
 /// Compila la voce per il supporto di installazione, che contiene i propri dati.
@@ -526,6 +546,14 @@ fn hash_directory(directory: &Path, hasher: &mut DefaultHasher) -> Result<(), Er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_programs_are_noticed_before_the_limit() {
+        assert!(check_size("prova", MAX_PROGRAM / 2).unwrap().is_none());
+        let warning = check_size("prova", MAX_PROGRAM).unwrap().unwrap();
+        assert!(warning.contains("100%"), "{warning}");
+        assert!(check_size("prova", MAX_PROGRAM + 1).is_err());
+    }
 
     #[test]
     fn libraries_are_found_in_cargo_messages() {

@@ -470,6 +470,9 @@ impl ScreenMode {
     }
 }
 
+/// Dimensione massima del file di un programma. Il kernel ne conserva una copia nel proprio heap, dove tutte insieme non
+/// superano 32 MiB.
+pub const MAX_PROGRAM: u64 = 10 * 1024 * 1024;
 /// Dimensione massima della memoria condivisa: tre immagini 4K.
 pub const MAX_SHARED_MEMORY: u64 = 128 * 1024 * 1024;
 /// Fino a questa dimensione la memoria condivisa è tutta contigua per i dispositivi.
