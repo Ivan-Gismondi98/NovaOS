@@ -1794,15 +1794,27 @@ fn prepare_desktop<'a>(
                 (&[(1001, DEEP_BLUE)][..], favorites)
             }
         }
-        Script::LinuxWindows => {
+        Script::LinuxWindows | Script::Exchange => {
             let folder = content.join("programmi/applicazioni/finestre");
             linux::copy_window(&folder)?;
-            let manifest = "identificativo = finestre\nnome = Finestre\nversione = 1.0.0\n\
-                            editore = Prova\nambiente = linux\nfinestre = sì\n";
+            let mut manifest = String::from(
+                "identificativo = finestre\nnome = Finestre\nversione = 1.0.0\n\
+                 editore = Prova\nambiente = linux\nfinestre = sì\n",
+            );
+            let mut favorites = "preferita = finestre\n";
+            if script == Script::Exchange {
+                install_files(&content, programs)?;
+                manifest += "permesso = documenti: Apre i documenti che le lasci.\n";
+                let choices = content.join("permessi");
+                fs::create_dir_all(&choices)?;
+                let choice = "nova-permessi 1\n1000 standard finestre documenti consenti\n";
+                fs::write(choices.join("scelte.txt"), choice)?;
+                favorites = "preferita = rustyfiles\npreferita = finestre\n";
+            }
             fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
             package::seal(&folder, &SecretKey::new(&[1; 32]))?;
             add_translator(directory, &linux::translator(architecture)?)?;
-            (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
+            (&[(1001, DEEP_BLUE)][..], favorites)
         }
         Script::Craft(index) => {
             // Il disco contiene collegamenti agli stessi file: la cartella occupa quasi mezzo gibibyte.

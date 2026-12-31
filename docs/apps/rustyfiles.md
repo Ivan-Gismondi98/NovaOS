@@ -38,6 +38,7 @@ Gli elementi scelti si trascinano su una cartella dell'elenco, una scheda, Docum
 
 - **Nello stesso disco si spostano, verso un altro si copiano.** Così l'originale non parte con una chiavetta.
 - **Fuori dalla finestra** si trascinano nel [dock](scrivania.md#trascinare-dalle-finestre): una cartella dei documenti accanto al Cestino, per ritrovarla con un clic, e qualsiasi elemento sul Cestino. Durante il passaggio nessun altro programma ne conosce il nome.
+- **In un programma per Linux** che può leggere i documenti, per esempio un editor: riceve il percorso di ciò che si lascia sulla sua finestra. L'originale resta al suo posto ([decisione 0385](../decisions/0385-trascinamento-tra-applicazioni.md)).
 - **Con le dita** si tiene fermo un elemento per un istante e poi lo si sposta. Se ci si muove subito, l'elenco scorre.
 - Dove non si può, per esempio dentro alla cartella stessa o su un disco in sola lettura, lasciarli non fa nulla.
 - Esc annulla. Dopo, vale il solito Annulla.
@@ -118,7 +119,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 - Si aprono soltanto le immagini dei documenti. Degli altri file, e di quelli sui dischi esterni, RustyFiles mostra i dettagli e l'anteprima.
 - Gli archivi con password e i formati diversi da ZIP non si aprono. Un archivio non si apre come una cartella.
-- Si trascina dentro alla stessa finestra o nel dock, non verso altre applicazioni. Dai dischi esterni non si fissano cartelle nel dock.
+- Verso altre applicazioni si trascinano solo i documenti, e li ricevono solo i programmi per Linux che possono già leggerli. Una cartella sola va nel dock o nel Cestino. Dai dischi esterni si trascina solo dentro la finestra e sul Cestino.
 - I risultati di una ricerca hanno l'icona al posto della miniatura.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.

@@ -391,7 +391,7 @@ Peso 3, conclusa.
 - da fare: estensioni nuove, Git e debug in RSCode e VSCodium
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file
-- da fare: trascinamento tra i programmi con finestre e le altre applicazioni
+- QEMU, `trascinamento`: trascinamento tra i programmi con finestre e le altre applicazioni, testi nei due versi e documenti da RustyFiles
 - da fare: accelerazione grafica per i programmi con finestre
 - QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA, OSS e PulseAudio
 - da fare: altre periferiche, come videocamere e controller di gioco

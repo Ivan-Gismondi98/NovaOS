@@ -93,6 +93,8 @@ pub(crate) enum Script {
     BrowserMemory,
     /// Un programma per Linux con una finestra propria.
     LinuxWindows,
+    /// Un testo e un documento trascinati tra quel programma e RustyFiles.
+    Exchange,
     /// Un'applicazione di ArtCraft, un programma vero per Linux che disegna con Vulkan.
     /// Indica quale in [`crate::crafts::CRAFTS`].
     Craft(usize),
@@ -218,6 +220,7 @@ impl Script {
             Self::BrowserHidden => "browser-nome-nascosto",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
+            Self::Exchange => "trascinamento",
             Self::Craft(index) => crafts::CRAFTS[index].name,
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
@@ -550,6 +553,10 @@ pub(crate) fn check_protected(directory: &Path, log: &Path, end: Instant) -> Res
 
 pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::LinuxWindows, directory, log, end)
+}
+
+pub(crate) fn check_exchange(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Exchange, directory, log, end)
 }
 
 fn check_craft<const INDEX: usize>(

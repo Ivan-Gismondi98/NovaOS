@@ -471,6 +471,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
+        Devices::Desktop(Script::Exchange) => Some(desktop::check_exchange),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
         Devices::Desktop(Script::SharedClipboard) => Some(desktop::check_shared_clipboard),
         Devices::Desktop(Script::ClipboardHistory) => Some(desktop::check_clipboard_history),

@@ -3,11 +3,16 @@
 #[path = "../../../../compat/nova-linux-test/src/drawing.rs"]
 mod drawing;
 
-use nova_display_protocol::{Button, EventKind, Modifiers, Phase, Point};
+use nova_display_protocol::{
+    Button, Cargo, EventKind, Load, Modifiers, Phase, Point, Request, WindowId,
+};
+use nova_ui::ClipboardRequest;
 
+use crate::files;
 use drawing::{DRAGGED, Drawing, MENU, SHIFT, TEXT};
 pub(crate) use drawing::{MINIMUM, SIZE};
 
+const WINDOW: WindowId = WindowId(1);
 const BACKSPACE: u16 = 0x2a;
 const ESCAPE: u16 = 0x29;
 const COPY: u16 = 0x06;
@@ -23,6 +28,10 @@ pub(crate) struct Foreign {
     /// L'utente sta trascinando il testo.
     is_dragging: bool,
     size: (i32, i32),
+    /// Ciò che un'altra applicazione trascina qui sopra, se si può lasciare, e dove.
+    passing: Option<(Load, (i32, i32))>,
+    requests: Vec<Request>,
+    exchange: Option<ClipboardRequest>,
 }
 
 /// Il punto sta nel rettangolo, e dove.
@@ -59,7 +68,25 @@ impl Foreign {
                 code: ESCAPE,
                 is_pressed: true,
                 ..
-            } => self.is_dragging = false,
+            } => {
+                if core::mem::take(&mut self.is_dragging) {
+                    self.requests.push(Request::Carry(WINDOW, None));
+                }
+            }
+            EventKind::CargoOver { load, position } => {
+                let place = (position.x / Point::UNIT, position.y / Point::UNIT);
+                let passing = (within(TEXT, place.0, place.1).is_none()).then_some((load, place));
+                if passing.is_some() != self.passing.is_some() {
+                    let request = Request::AcceptCargo(WINDOW, passing.is_some());
+                    self.requests.push(request);
+                }
+                self.passing = passing;
+            }
+            EventKind::CargoLeft => self.passing = None,
+            EventKind::CargoWanted => {
+                self.exchange = Some(ClipboardRequest::Give(self.drawing.text.clone()));
+            }
+            EventKind::CargoLanded => self.exchange = Some(ClipboardRequest::Receive),
             // Il programma non conosce il tocco: vale come il puntatore.
             EventKind::Touch {
                 phase: Phase::Down,
@@ -107,7 +134,31 @@ impl Foreign {
             }
         } else {
             self.is_dragging = button == Button::Primary && !self.drawing.text.is_empty();
+            if self.is_dragging {
+                let request = Request::Carry(WINDOW, Some(Cargo::text()));
+                self.requests.push(request);
+            }
         }
+    }
+
+    /// Richieste al servizio grafico dopo un evento.
+    pub(crate) fn take_requests(&mut self) -> (Vec<Request>, Option<ClipboardRequest>) {
+        let requests = core::mem::take(&mut self.requests);
+        (requests, self.exchange.take())
+    }
+
+    /// Arriva ciò che l'utente ha lasciato. Di un documento il programma riceve il percorso.
+    pub(crate) fn receive(&mut self, content: &str) {
+        let Some((load, place)) = self.passing.take() else {
+            return;
+        };
+        let is_document = load == Load::Files;
+        let text = if is_document {
+            files::read(content.trim_end())
+        } else {
+            content
+        };
+        self.drawing.receive(place, text, is_document);
     }
 
     /// Il testo si può lasciare in tutta la finestra, tranne dov'è già.

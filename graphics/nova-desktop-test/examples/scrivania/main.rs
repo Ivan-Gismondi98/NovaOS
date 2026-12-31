@@ -2695,6 +2695,56 @@ fn mario_linux(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Un testo e un documento passano tra RustyFiles e un programma per Linux, affiancati.
+fn mario_exchange(session: &mut Session) -> Outcome {
+    const SELECT_ALL: (u16, &str) = (0x04, "a");
+    session.has_stick = false;
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyFiles")?;
+    session.look("documenti")?;
+    session.tile(Fill::RightHalf)?;
+    session.look("a-destra")?;
+    let field = session.place_in(Role::TextField, "Cerca qui")?;
+    let letter = session.place_in(Role::ListItem, "lettera.txt")?;
+    session.click(Part::Dock, "Finestre")?;
+    session.look("aperta")?;
+    session.tile(Fill::LeftHalf)?;
+    session.look("affiancate")?;
+    session.write("pane")?;
+    session.look("scritta")?;
+    let text = session.place_inside((40, 16))?;
+    let ground = session.place_inside((350, 200))?;
+
+    // Da Linux a NOVA OS: prima si rinuncia, poi si lascia dove non si scrive, e infine nel campo.
+    session.drag_across(text, field, "da-annullare")?;
+    session.key(ESCAPE)?;
+    session.look("annullato")?;
+    session.hold_button(false)?;
+    session.drag_across(text, letter, "rifiutato")?;
+    session.hold_button(false)?;
+    session.look("tornato")?;
+    session.drag_across(text, field, "sul-campo")?;
+    session.hold_button(false)?;
+    session.look("cercato")?;
+
+    // Da NOVA OS a Linux, un testo e poi un documento.
+    session.control(SELECT_ALL)?;
+    session.look("scelto")?;
+    session.drag_across(field, ground, "sulla-finestra")?;
+    session.hold_button(false)?;
+    session.look("arrivato")?;
+    session.click_at(field.0, field.1)?;
+    session.control(SELECT_ALL)?;
+    session.key(BACKSPACE)?;
+    session.look("tutti")?;
+    session.drag_across(letter, ground, "documento")?;
+    session.hold_button(false)?;
+    session.look("letto")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 fn anna_linux(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.touch(Part::Dock, "Finestre")?;
@@ -5427,6 +5477,10 @@ fn main() -> Outcome {
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
+        Some("trascinamento") => (
+            vec![("mario", "", mario_exchange, End::ShutDown)],
+            &[FILES, WINDOWS],
+        ),
         Some("claude-code") => (
             vec![("mario", "", mario_claude_code, End::ShutDown)],
             &[CLAUDE_CODE],

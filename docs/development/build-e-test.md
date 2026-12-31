@@ -377,6 +377,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `codium` | Il programma ufficiale [VSCodium](../apps/vscodium.md) apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno. Dura circa dieci minuti. Serve prima `cargo nova craft codium --test`, altrimenti lo scenario è tralasciato |
 | `brave` | Il programma ufficiale [Brave](../apps/brave.md) indica la propria protezione, apre un sito simulato, scarica un file e riproduce un film. Dura circa otto minuti. Serve prima `cargo nova craft brave --test`, altrimenti lo scenario è tralasciato |
 | `claude-code` | Il programma ufficiale [Claude Code](../apps/claude-code.md) si apre in RustyTerminal, riceve del testo e chiede l'accesso. Serve prima `cargo nova claude-code`, altrimenti si tralascia |
+| `trascinamento` | Un testo e un documento [trascinati tra un programma per Linux e RustyFiles](../display/finestre.md#da-una-finestra-allaltra): annullati, rifiutati e ricevuti |
 | `linux-finestre` | Un programma per Linux con una [finestra propria](../compat/programmi-linux.md#finestre): testo, appunti, trascinamento, puntatore, tocco, menu, dimensioni e chiusura |
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |
 | `linux-thread` | Un programma per Linux con più thread, che usano insieme blocchi, file e altri programmi |

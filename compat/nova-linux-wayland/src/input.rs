@@ -135,6 +135,11 @@ impl<F> Server<F> {
                 time,
             } => self.type_key(code, is_pressed, is_repeated, modifiers, time),
             EventKind::Text(character) => self.type_text(character),
+            EventKind::CargoOut(load) => self.set_out(load.is_some()),
+            EventKind::CargoOver { load, position } => self.drag_over(window, load, position),
+            EventKind::CargoLeft => self.drag_left(window),
+            EventKind::CargoLanded => self.land(),
+            EventKind::CargoWanted => self.hand_over(),
             _ => {}
         }
     }
@@ -541,7 +546,8 @@ impl<F> Server<F> {
         time: Duration,
     ) {
         const ESCAPE: u16 = 0x29;
-        if self.drag.is_some() && code == ESCAPE && is_pressed {
+        if self.drag.is_some() && !self.is_dragging(Holder::Outside) && code == ESCAPE && is_pressed
+        {
             self.cancel_drag();
             return;
         }

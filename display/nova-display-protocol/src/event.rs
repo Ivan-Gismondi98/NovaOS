@@ -126,6 +126,19 @@ pub enum EventKind {
     /// La memoria della sessione sta finendo: il programma libera ciò che può preparare di nuovo, vedere
     /// [`crate::control::FREE_MEMORY`]. Non riguarda una finestra.
     MemoryLow,
+    /// L'utente trascina qualcosa di un altro programma sopra a questa finestra. Arriva a ogni spostamento. Chi lo può
+    /// ricevere in questo punto risponde con [`crate::Request::AcceptCargo`]. Che cosa sia, oltre al genere, non si sa.
+    CargoOver {
+        load: Load,
+        position: Point,
+    },
+    /// Non è più sopra a questa finestra, oppure l'utente ha rinunciato.
+    CargoLeft,
+    /// L'utente lo ha lasciato su questa finestra, che lo aveva accettato: si legge con [`crate::Request::ReadCargo`].
+    CargoLanded,
+    /// L'utente ha lasciato ciò che trascinava su una finestra che lo accetta: spetta a quella di partenza consegnarlo,
+    /// con [`crate::Request::GiveCargo`]. Arriva prima del rilascio del pulsante o del dito.
+    CargoWanted,
 }
 
 /// Disposizione della tastiera, uguale per tutte quelle collegate.
@@ -658,6 +671,13 @@ impl EventKind {
             Self::CargoDropped => plain(27, 0),
             Self::CargoDiscarded => plain(28, 0),
             Self::MemoryLow => plain(29, 0),
+            Self::CargoOver { load, position } => Record {
+                flag: load as u8,
+                ..at(30, position, Duration::ZERO)
+            },
+            Self::CargoLeft => plain(31, 0),
+            Self::CargoLanded => plain(32, 0),
+            Self::CargoWanted => plain(33, 0),
         }
     }
 
@@ -748,6 +768,13 @@ impl EventKind {
             27 => Self::CargoDropped,
             28 => Self::CargoDiscarded,
             29 => Self::MemoryLow,
+            30 => Self::CargoOver {
+                load: Load::decode(record.flag)?,
+                position: record.point(),
+            },
+            31 => Self::CargoLeft,
+            32 => Self::CargoLanded,
+            33 => Self::CargoWanted,
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -790,7 +817,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 37] {
+    fn events() -> [Event; 41] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -858,6 +885,13 @@ mod tests {
             EventKind::CargoOut(Some(Load::Items)),
             EventKind::CargoDropped,
             EventKind::CargoDiscarded,
+            EventKind::CargoOver {
+                load: Load::Text,
+                position: FAR,
+            },
+            EventKind::CargoLeft,
+            EventKind::CargoLanded,
+            EventKind::CargoWanted,
             EventKind::TransparencyMeasured(TransparencyCost {
                 without: Duration::from_micros(2_345),
                 with: Duration::from_micros(4_000_000_000),
@@ -941,7 +975,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 30), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 34), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

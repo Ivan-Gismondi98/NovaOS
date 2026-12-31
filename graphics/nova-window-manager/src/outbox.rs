@@ -70,10 +70,16 @@ impl Outbox {
             return;
         }
         // Di più movimenti consecutivi conta solo l'ultimo.
-        if matches!(event.kind, EventKind::PointerMoved { .. })
+        let is_moving = |kind| {
+            matches!(
+                kind,
+                EventKind::PointerMoved { .. } | EventKind::CargoOver { .. }
+            )
+        };
+        if is_moving(event.kind)
             && let Some(last) = self.events.back_mut()
             && last.window == event.window
-            && matches!(last.kind, EventKind::PointerMoved { .. })
+            && core::mem::discriminant(&last.kind) == core::mem::discriminant(&event.kind)
         {
             *last = event;
             return;
