@@ -38,7 +38,7 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 | Aprire un'applicazione altrove | Solo dalla [shell](shell.md#applicazioni): avvisa la scrivania, che la apre come dal dock |
 | Mostrare un documento | Avvia RustyFiles su una cartella o su un file dei documenti, o glielo indica se è già aperto. Rifiuta ogni altro percorso |
 | Cercare tra i documenti | Come la precedente, con un testo da cercare |
-| Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
+| Fermare | Interrompe subito l'applicazione e i programmi che ha avviato: ciò che non è salvato va perso |
 
 Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita, l'indicazione che si è interrotta oppure che l'ha fermata chi usa il computer. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
 

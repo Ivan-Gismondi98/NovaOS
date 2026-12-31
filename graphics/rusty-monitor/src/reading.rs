@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use nova_abi::Usage;
+use nova_advisor::{Level, Sample};
 use nova_app_protocol::MemoryLevel;
 
 /// Byte di una pagina.
@@ -10,6 +11,9 @@ const PAGE: u64 = 4096;
 
 /// Da dove vengono le misure, o le loro veci nelle prove.
 pub trait Computer {
+    /// Lo stesso orologio delle misure.
+    fn time(&self) -> Duration;
+
     fn read(&mut self) -> Reading;
 
     /// Ferma subito un'applicazione. L'errore è una frase per l'utente.
@@ -137,6 +141,34 @@ impl Summary {
         }
         summary.rows = rows;
         summary
+    }
+
+    /// Le stesse misure, per chi dà i consigli.
+    pub(crate) fn sample(&self, time: Duration) -> Sample {
+        let programs = self.rows.iter().filter_map(|row| {
+            let Owner::Application(id) = row.owner else {
+                return None;
+            };
+            Some(nova_advisor::Program {
+                id,
+                title: row.title.clone(),
+                processor: row.processor,
+                memory: row.memory,
+            })
+        });
+        let system = self.rows.iter().find(|row| row.owner == Owner::System);
+        Sample {
+            time,
+            processors: self.processors,
+            total: self.processor,
+            system: system.and_then(|row| row.processor),
+            level: self.level.map(|level| match level {
+                MemoryLevel::Normal => Level::Normal,
+                MemoryLevel::Scarce => Level::Scarce,
+                MemoryLevel::AlmostFull => Level::AlmostFull,
+            }),
+            programs: programs.collect(),
+        }
     }
 }
 

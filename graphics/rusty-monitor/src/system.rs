@@ -86,6 +86,10 @@ fn read_title(folder: &Path) -> Option<String> {
 }
 
 impl Computer for System {
+    fn time(&self) -> Duration {
+        self.start.elapsed()
+    }
+
     fn read(&mut self) -> Reading {
         let mut reading = Reading {
             time: self.start.elapsed(),
