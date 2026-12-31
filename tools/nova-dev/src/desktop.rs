@@ -117,6 +117,8 @@ pub(crate) enum Script {
     /// Un'applicazione di ArtCraft, un programma vero per Linux che disegna con Vulkan.
     /// Indica quale in [`crate::crafts::CRAFTS`].
     Craft(usize),
+    /// Git e un'estensione nuova in VSCodium.
+    CodeWork,
     /// Claude Code, nella versione ufficiale: la prima schermata, senza rete.
     ClaudeCode,
     /// La shell di NOVA OS in RustyTerminal.
@@ -245,6 +247,7 @@ impl Script {
             Self::LinuxWindows => "linux-finestre",
             Self::Exchange => "trascinamento",
             Self::Craft(index) => crafts::CRAFTS[index].name,
+            Self::CodeWork => "codium-git",
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
             Self::Writings => "scritture-scrivania",
@@ -628,6 +631,10 @@ pub(crate) const CHECKS_OF_CRAFTS: [Check; crafts::CRAFTS.len()] = [
     check_craft::<20>,
     check_craft::<21>,
 ];
+
+pub(crate) fn check_code_work(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::CodeWork, directory, log, end)
+}
 
 pub(crate) fn check_claude_code(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::ClaudeCode, directory, log, end)

@@ -390,7 +390,8 @@ Peso 3, conclusa.
 - QEMU, `codium`: VSCodium ufficiale apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno, con la protezione di Chromium accesa
 - QEMU, `brave`: Brave ufficiale apre un sito con la protezione di Chromium accesa, scarica un file e riproduce un film con il suono
 - da fare: siti veri in Brave, su un computer vero
-- da fare: estensioni nuove, Git e debug in RSCode e VSCodium
+- QEMU, `codium-git`: VSCodium in italiano, con Git ed estensioni installate da un file
+- da fare: debug in VSCodium; estensioni nuove, Git e debug in RSCode
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file
 - QEMU, `trascinamento`: trascinamento tra i programmi con finestre e le altre applicazioni, testi nei due versi e documenti da RustyFiles

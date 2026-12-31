@@ -280,6 +280,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "notepadrr"
         | "rscode"
         | "codium"
+        | "codium-git"
         | "brave"
         | "terminale-strumenti"
         | "linux-finestre"

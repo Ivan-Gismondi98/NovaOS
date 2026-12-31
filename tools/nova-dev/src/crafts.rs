@@ -278,11 +278,25 @@ const VSCODIUM_LOADED: [&str; 6] = [
 /// Il programma tiene su disco ciò che prepara per disegnare solo se può vederlo in memoria mentre lo cambia, e qui non
 /// si può. Senza `--jitless` il programma chiederebbe memoria insieme modificabile ed eseguibile, che NOVA OS vieta. Il
 /// recinto dei processi che mostrano le pagine resta acceso: qui non va mai aggiunto `--no-sandbox`.
+///
+/// La prima volta l'editor non sa ancora di avere l'italiano: [`language_list`] glielo dice.
 const VSCODIUM_START: &str = "#!/bin/sh\n\
     export SHELL=/usr/bin/bash\n\
-    exec /applicazione/codium --disable-gpu --disable-gpu-shader-disk-cache \
+    if [ ! -e /dati/codium/languagepacks.json ]; then\n\
+    mkdir -p /dati/codium\n\
+    cp /applicazione/lingue.json /dati/codium/languagepacks.json\n\
+    fi\n\
+    exec /applicazione/codium --locale=it --disable-gpu --disable-gpu-shader-disk-cache \
     --ozone-platform=wayland --js-flags=--jitless --force-disable-user-env \
     --user-data-dir=/dati/codium --extensions-dir=/dati/codium-estensioni \"$@\"\n";
+/// L'italiano di Microsoft per lo stesso editor, con licenza MIT: l'ultima raccolta che questa versione accetta. Ciò che è
+/// nato dopo resta in inglese.
+const ITALIAN_COMMIT: &str = "0f157dee0cdcbf58cdf51a221ee94751c7f35e75";
+const ITALIAN_SHA256: &str = "911f6f8e0111e9b610b7e054896ec6a68b1331a05cfab9ec44a552ba6b78b38e";
+const ITALIAN_NAME: &str = "ms-ceintl.vscode-language-pack-it";
+const ITALIAN_VERSION: &str = "1.131.0";
+/// L'impronta MD5 di nome e versione, con cui l'editor riconosce la raccolta.
+const ITALIAN_MARK: &str = "8bb7ca527193098d6cf50c300425bd92";
 const BRAVE_SOURCE: &str = "https://github.com/brave/brave-browser/releases/download";
 /// Come [`VSCODIUM_UNUSED`], e ciò che serve solo a installarlo e aggiornarlo su Linux.
 const BRAVE_UNUSED: [&str; 8] = [
@@ -686,6 +700,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
         } else {
             fs::write(&program, VSCODIUM_START)?;
             linux::copy_shell_with_tools(&system)?;
+            add_italian(&output, &folder)?;
         }
         sources.push(original.join(name));
         sources.extend(VSCODIUM_LOADED.map(linux::library));
@@ -784,6 +799,10 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
                 conditions.join(file),
             )?;
         }
+        fs::copy(
+            italian(&output).join("LICENSE.md"),
+            conditions.join("Italiano.txt"),
+        )?;
         conditions
     } else if is_brave {
         let conditions = output.join("originali").join(format!("{name}-condizioni"));
@@ -823,6 +842,71 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
         println!("Firmato con la chiave di prova, che chiunque conosce: non va pubblicato.");
     }
     Ok(())
+}
+
+/// Dove si apre la raccolta delle lingue.
+fn italian(output: &Path) -> PathBuf {
+    output.join(format!("originali/vscode-loc-{ITALIAN_COMMIT}"))
+}
+
+/// Mette l'italiano tra le estensioni comprese nell'editor, che non si possono togliere per errore.
+fn add_italian(output: &Path, folder: &Path) -> Result<(), Error> {
+    unpack(
+        &format!("https://codeload.github.com/microsoft/vscode-loc/tar.gz/{ITALIAN_COMMIT}"),
+        &output.join("vscode-loc.tar.gz"),
+        ITALIAN_SHA256,
+        &output.join("originali"),
+    )?;
+    let from = italian(output).join("i18n/vscode-language-pack-it");
+    let place = format!("{RSCODE_FILES}/extensions/{ITALIAN_NAME}");
+    let to = folder.join(&place);
+    fs::create_dir_all(&to)?;
+    image::execute(
+        Command::new("cp")
+            .arg("--recursive")
+            .arg(from.join("package.json"))
+            .arg(from.join("translations"))
+            .arg(&to),
+    )?;
+    let description = fs::read_to_string(from.join("package.json"))?;
+    let list = language_list(&description, &format!("/applicazione/{place}"));
+    fs::write(folder.join("lingue.json"), list.ok_or("raccolta inattesa")?)?;
+    Ok(())
+}
+
+/// L'elenco delle lingue che l'editor scrive da solo durante il primo avvio, troppo tardi per usarlo. `description` è il
+/// `package.json` della raccolta, installata in `place`.
+fn language_list(description: &str, place: &str) -> Option<String> {
+    let value = |line: &str, key: &str| {
+        let line = line.trim().strip_prefix(&format!("\"{key}\": \""))?;
+        Some(line.trim_end_matches(',').strip_suffix('"')?.to_owned())
+    };
+    if value(
+        description
+            .lines()
+            .find(|line| line.contains("\"version\""))?,
+        "version",
+    )? != ITALIAN_VERSION
+    {
+        return None;
+    }
+    let (_, translations) = description.split_once("\"translations\"")?;
+    let lines: Vec<&str> = translations.lines().collect();
+    let files: Vec<String> = lines
+        .windows(2)
+        .filter_map(|pair| {
+            let (id, path) = (value(pair[0], "id")?, value(pair[1], "path")?);
+            Some(format!("\"{id}\":\"{place}/{}\"", path.strip_prefix("./")?))
+        })
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{{\"it\":{{\"hash\":\"{ITALIAN_MARK}\",\"extensions\":[{{\"extensionIdentifier\":{{\"id\":\"{ITALIAN_NAME}\"}},\
+         \"version\":\"{ITALIAN_VERSION}\"}}],\"translations\":{{{}}},\"label\":\"italiano\"}}}}",
+        files.join(",")
+    ))
 }
 
 /// I file di una cartella e delle sue sottocartelle.
@@ -879,6 +963,22 @@ mod tests {
     use nova_app_manifest::{Manifest, Platform};
 
     use super::*;
+
+    #[test]
+    fn languages_are_listed_for_the_editor() {
+        let description = "{\n\t\"version\": \"1.131.0\",\n\t\"translations\": [\n\t{\n\t\"id\": \"vscode\",\n\t\"path\": \
+                           \"./translations/main.i18n.json\"\n\t}, {\n\t\"id\": \"vscode.git\",\n\t\"path\": \"./g.json\"\n\t}]\n}";
+        let list = language_list(description, "/x").unwrap();
+        assert!(list.contains(
+            "\"translations\":{\"vscode\":\"/x/translations/main.i18n.json\",\"vscode.git\":\"/x/g.json\"}"
+        ));
+        assert_eq!(list.matches('{').count(), list.matches('}').count());
+        assert_eq!(
+            language_list(&description.replace("1.131", "1.148"), "/x"),
+            None
+        );
+        assert_eq!(language_list("{\"version\": \"1.131.0\"}", "/x"), None);
+    }
 
     #[test]
     fn manifests_are_valid() {
