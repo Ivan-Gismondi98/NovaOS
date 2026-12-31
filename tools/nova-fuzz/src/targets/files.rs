@@ -15,7 +15,7 @@ use nova_preferences::Preferences;
 use nova_repository::{Entry, Index};
 use nova_secrets::Vault;
 use nova_secrets_protocol::Key;
-use nova_system_image::{Announcement, Image};
+use nova_system_image::{Announcement, Image, Processor};
 use nova_system_sounds::{Catalog, Preferences as Sounds, Wave};
 
 use super::Target;
@@ -183,12 +183,15 @@ fn read_index(data: &[u8]) {
 
 fn system_images() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
-    if let Ok(mut image) = nova_system_image::build([1, 2, 3], [&[1; 100], &[2; 100]], &key()) {
+    if let Ok(mut image) =
+        nova_system_image::build([1, 2, 3], Processor::X86_64, [&[1; 100], &[2; 100]], &key())
+    {
         // Solo l'intestazione.
         image.truncate(nova_system_image::PREFIX + 2 * 32 + SIGNATURE);
         seeds.push(image);
     }
     let announcement = Announcement {
+        processor: Processor::Arm64,
         version: [1, 2, 3],
         expires: 5,
         length: 10,

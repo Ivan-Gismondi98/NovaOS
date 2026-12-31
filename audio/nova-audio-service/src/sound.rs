@@ -26,6 +26,8 @@ const IDLE: Duration = Duration::from_secs(1);
 const DURATION: Duration = Duration::from_micros(PERIOD as u64 * 1_000_000 / RATE as u64);
 /// Pausa oltre la quale il silenzio è voluto. Una più breve è un'interruzione del suono.
 const PAUSE: Duration = Duration::from_millis(100);
+/// Quanto un suono attende la scheda che si è fermata, prima di andare perso.
+const RETURN: Duration = Duration::from_secs(1);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 /// Errori dopo i quali il servizio deve ripartire.
@@ -253,7 +255,7 @@ impl Sound {
         }
     }
 
-    /// Senza una scheda i suoni vanno persi, ma nel tempo che avrebbero richiesto: i programmi continuano
+    /// Senza una scheda i suoni vanno persi, se non torna subito, ma nel tempo che avrebbero richiesto: i programmi continuano
     /// come se si sentissero.
     fn discard(&mut self, has_sound: bool) {
         if !has_sound {
@@ -261,7 +263,14 @@ impl Sound {
             return;
         }
         let now = nova_rt::now();
-        let mut next = self.discarded.unwrap_or(now);
+        let mut next = self.discarded.unwrap_or_else(|| {
+            if self.cards.can_return() {
+                self.cards.hurry();
+                now + RETURN
+            } else {
+                now
+            }
+        });
         // Dopo un'attesa lunga non si recupera tutto insieme.
         for _ in 0..AHEAD {
             if next > now {

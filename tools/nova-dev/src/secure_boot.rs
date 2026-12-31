@@ -10,13 +10,16 @@ use std::process::Command;
 
 use nova_boot_slots::Slot;
 
+use crate::architecture::Architecture;
 use crate::cli::VmOptions;
 use crate::installed::{self, Part};
 use crate::scenario::{Scenario, Second};
-use crate::{Error, image, limine, vm};
+use crate::{Error, arm64, image, limine, vm};
 
 /// Codice di OVMF che impone Secure Boot, dal pacchetto `ovmf` di Ubuntu 24.04.
 const FIRMWARE: &str = "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd";
+/// Come sopra, per ARM64.
+const ARM64_FIRMWARE: &str = "/usr/share/AAVMF/AAVMF_CODE.secboot.fd";
 /// Proprietario delle chiavi nelle variabili del firmware: un identificatore qualsiasi.
 const OWNER: &str = "4e4f5641-0000-4000-8000-000000000001";
 /// Chiavi del firmware: quella del computer, quella che può cambiare gli elenchi e quella che firma i programmi.
@@ -34,22 +37,24 @@ const TRIAL_STARTED: &str = "Versione del sistema: 1.1.0, in prova";
 const CONFIRMED: &str = "Versione confermata";
 
 const LOADER_FILE: &str = "::/nova/avvio.efi";
-const SELECTOR_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
 const CONFIG_FILE: &str = "::/nova/limine.conf";
 const KERNEL_FILE: &str = "/nova/kernel.elf";
 const MODULE_FILE: &str = "/nova/sistema.elf";
 
 /// Chiavi della prova e strumenti che le usano.
 struct Signer {
+    /// Percorso del programma di scelta nel suo volume.
+    selector_file: &'static str,
     directory: PathBuf,
     enroller: PathBuf,
 }
 
 impl Signer {
-    fn create(directory: &Path, output: &Path) -> Result<Self, Error> {
+    fn create(directory: &Path, output: &Path, architecture: Architecture) -> Result<Self, Error> {
         let directory = directory.join("chiavi");
         fs::create_dir(&directory)?;
         let signer = Self {
+            selector_file: architecture.boot_file(),
             enroller: limine::enroller(output)?,
             directory,
         };
@@ -111,11 +116,11 @@ impl Signer {
     /// Copia in `target` il volume del programma di scelta, che firma con la chiave indicata.
     fn sign_selector(&self, key: &str, unsigned: &Path, target: &Path) -> Result<(), Error> {
         let program = self.directory.join("scelta.efi");
-        read(unsigned, SELECTOR_FILE, &program)?;
+        read(unsigned, self.selector_file, &program)?;
         let signed = self.directory.join("scelta-firmata.efi");
         self.sign(key, &program, &signed)?;
         fs::copy(unsigned, target)?;
-        write(target, &signed, SELECTOR_FILE)
+        write(target, &signed, self.selector_file)
     }
 
     /// Lega Limine alla configurazione, e la configurazione ai file che nomina. Poi firma Limine.
@@ -262,13 +267,18 @@ impl Protected {
         boot_image: &Path,
         programs: &[(&str, PathBuf)],
         second: Second,
+        architecture: Architecture,
     ) -> Result<Self, Error> {
         let output = boot_image.parent().ok_or("immagine senza cartella")?;
-        let signer = Signer::create(directory, output)?;
+        let signer = Signer::create(directory, output, architecture)?;
+        let (firmware, variables) = match architecture {
+            Architecture::X86_64 => (FIRMWARE, vm::UBUNTU_OVMF_VARS),
+            Architecture::Arm64 => (ARM64_FIRMWARE, arm64::UBUNTU_FIRMWARE[1]),
+        };
         let template = options.ovmf_vars.clone();
-        let template = template.unwrap_or_else(|| vm::UBUNTU_OVMF_VARS.into());
+        let template = template.unwrap_or_else(|| variables.into());
         let options = VmOptions {
-            ovmf_code: Some(FIRMWARE.into()),
+            ovmf_code: Some(firmware.into()),
             ovmf_vars: Some(signer.write_variables(&template)?),
             timeout: options.timeout,
             kvm: options.kvm,
@@ -280,9 +290,14 @@ impl Protected {
         // Il nome che `installed::create` cerca accanto a `source`.
         let selector = image::selector_path(&source);
         signer.sign_selector(KEYS[2], &unsigned, &selector)?;
-        installed::create(directory, &source, programs, second, |volume| {
-            signer.protect(volume, |text| text)
-        })?;
+        installed::create(
+            directory,
+            &source,
+            programs,
+            second,
+            architecture,
+            |volume| signer.protect(volume, |text| text),
+        )?;
         let signed = installed::part_file(directory, Part::Boot(Slot::B));
         Ok(Self {
             options,
@@ -300,8 +315,16 @@ pub(crate) fn create(
     directory: &Path,
     boot_image: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<VmOptions, Error> {
-    let disk = Protected::create(options, directory, boot_image, programs, Second::Unused)?;
+    let disk = Protected::create(
+        options,
+        directory,
+        boot_image,
+        programs,
+        Second::Unused,
+        architecture,
+    )?;
     Ok(disk.options)
 }
 
@@ -313,6 +336,7 @@ pub(crate) fn prepare(
     boot_image: &Path,
     scenario: &Scenario,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<VmOptions, Error> {
     let Protected {
         options,
@@ -320,7 +344,14 @@ pub(crate) fn prepare(
         signed,
         selector,
         unsigned,
-    } = Protected::create(options, directory, boot_image, programs, Second::Signed)?;
+    } = Protected::create(
+        options,
+        directory,
+        boot_image,
+        programs,
+        Second::Signed,
+        architecture,
+    )?;
     let copy = |source: &Path, name: &str| -> Result<PathBuf, Error> {
         let target = directory.join(name);
         fs::copy(source, &target)?;
@@ -378,7 +409,7 @@ pub(crate) fn prepare(
         Refusal {
             name: "programma di scelta alterato",
             part: Part::Selector,
-            volume: altered(&selector, "alterata.scelta.img", SELECTOR_FILE)?,
+            volume: altered(&selector, "alterata.scelta.img", signer.selector_file)?,
             expected: &[DENIED],
             forbidden: SELECTOR_STARTED,
         },

@@ -8,6 +8,7 @@ use std::{format, vec};
 use nova_install_plan::{Mode, Sizes, inspect};
 use nova_package::SecretKey;
 use nova_partition::{Guid, LINUX_DATA};
+use nova_system_image::Processor;
 
 use super::*;
 
@@ -142,7 +143,9 @@ impl System {
         // I blocchi vuoti non fanno parte dell'immagine.
         parts[1][BLOCK..2 * BLOCK].fill(0);
         let secret = SecretKey::new(&[7; 32]);
-        let mut head = nova_system_image::build(VERSION, [&parts[0], &parts[1]], &secret).unwrap();
+        let mut head =
+            nova_system_image::build(VERSION, Processor::OWN, [&parts[0], &parts[1]], &secret)
+                .unwrap();
         let prefix = head.first_chunk().unwrap();
         let content = head.split_off(nova_system_image::head_length(prefix).unwrap());
         Self {
@@ -303,8 +306,13 @@ fn refuses_before_writing() {
 
     let mut system = System::new();
     let secret = SecretKey::new(&[7; 32]);
-    system.head =
-        nova_system_image::build(VERSION, [&[1; 5 * BLOCK], &[1; BLOCK]], &secret).unwrap();
+    system.head = nova_system_image::build(
+        VERSION,
+        Processor::OWN,
+        [&[1; 5 * BLOCK], &[1; BLOCK]],
+        &secret,
+    )
+    .unwrap();
     let length = nova_system_image::head_length(system.head.first_chunk().unwrap()).unwrap();
     system.head.truncate(length);
     check(&system, "Size");

@@ -1,6 +1,6 @@
 # Kernel su ARM64
 
-Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Il sistema completo arriva al desktop, con le applicazioni di NOVA OS. **Esiste solo in emulazione**: nessun computer ARM64 fisico è stato provato, e non si può ancora installare. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md), [0349](../decisions/0349-driver-su-arm64.md), [0343](../decisions/0343-sistema-completo-su-arm64.md) e [0345](../decisions/0345-programmi-linux-su-arm64.md).
+Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Il sistema completo arriva al desktop, con le applicazioni di NOVA OS. **Esiste solo in emulazione**: nessun computer ARM64 fisico è stato provato. Anche l'installazione funziona solo su dischi virtuali. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md), [0349](../decisions/0349-driver-su-arm64.md), [0343](../decisions/0343-sistema-completo-su-arm64.md), [0345](../decisions/0345-programmi-linux-su-arm64.md) e [0391](../decisions/0391-installazione-su-arm64.md).
 
 ## Che cosa funziona
 
@@ -18,6 +18,7 @@ Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt`
 | Driver e servizi | Gli stessi di x86-64, compilati per ARM64 | [Driver](#driver) |
 | Sistema completo | Programma iniziale, servizi, desktop e applicazioni | [Sistema completo](#sistema-completo) |
 | Programmi per Linux | Quelli per ARM64, con lo stesso traduttore di x86-64 | [Programmi per Linux](#programmi-per-linux) |
+| Installazione e versioni | Programma di scelta, installazione, aggiornamenti e Secure Boot con chiavi di prova | [Installazione e versioni](#installazione-e-versioni) |
 | Spegnimento | Attraverso il firmware (PSCI) | `arm64-spegnimento-diretto` |
 
 `cargo nova run --scenario arm64-avvio` ne esegue uno. I pacchetti necessari e le variabili di ambiente sono in [Build e test](../development/build-e-test.md#scenari-arm64).
@@ -63,6 +64,7 @@ Il programma iniziale, i servizi, il desktop e le applicazioni di NOVA OS sono g
 | Scenario | Che cosa prova |
 |---|---|
 | `arm64-sistema` | Avvio dal disco, ripresa dopo l'interruzione di ogni componente, chiusura |
+| `arm64-kit`, `arm64-archivio` | Applicazioni compilate per ARM64 con il [kit](../development/kit-applicazioni.md), e scaricate da un archivio che contiene anche quelle per x86-64 |
 | `arm64-std`, `arm64-shell` | Libreria standard e script di shell |
 | `arm64-identita`, `arm64-permessi`, `arm64-pacchetti` | Utenti, applicazioni isolate, pacchetti firmati |
 | `arm64-copie`, `arm64-riparazione-esterna` | Copie di sicurezza e riparazione di un disco USB |
@@ -85,6 +87,21 @@ Si eseguono programmi per Linux ARM64, senza modificarli: vedere [Programmi per 
 | `arm64-linux-shell`, `arm64-linux-terminale` | `dash`, `bash`, `less`, `nano` e comandi di Ubuntu |
 | `arm64-linux-pacchetti` | Applicazioni da pacchetti firmati, con i soli permessi concessi |
 
+## Installazione e versioni
+
+Funzionano come su x86-64: vedere [Versioni del sistema](../boot/versioni-del-sistema.md). Il firmware avvia `BOOTAA64.EFI`, che è lo stesso programma di scelta compilato per ARM64. Un'immagine del sistema dichiara il processore, e quella per un altro viene rifiutata prima di scrivere sul disco.
+
+| Scenario | Che cosa prova |
+|---|---|
+| `arm64-installazione`, `arm64-installazione-nvme` | Installazione accanto a un altro sistema, su dischi VirtIO e NVMe |
+| `arm64-supporto`, `arm64-installazione-guidata` | Installazione da un supporto avviabile, anche con il programma grafico |
+| `arm64-sistema-usb` | Sistema avviato da un disco USB |
+| `arm64-riparazione`, `arm64-recupero` | Riparazione del disco e reinstallazione |
+| `arm64-versione-nuova`, `arm64-versione-errata`, `arm64-versione-fallita` | Versione in prova, confermata o abbandonata |
+| `arm64-aggiornamento`, `arm64-aggiornamento-rete` | Aggiornamento da un file e dalla rete |
+| `arm64-avvio-protetto` | Con Secure Boot parte solo ciò che è firmato, o che ha l'impronta attesa |
+| `arm64-spegnimento` | Il desktop spegne il computer |
+
 ## Come è diviso il codice
 
 - `kernel/nova-hal/src/lib.rs` ha un solo elenco di nomi esportati: un'architettura che non li offre tutti non compila.
@@ -103,8 +120,8 @@ Si eseguono programmi per Linux ARM64, senza modificarli: vedere [Programmi per 
 ## Limiti attuali
 
 - Manca la sospensione: il desktop non la offre.
-- Mancano l'installazione, gli aggiornamenti e Secure Boot, che usano programmi UEFI solo per x86-64.
-- Il kit di sviluppo e RustyStore preparano applicazioni solo per x86-64: un pacchetto non dichiara ancora l'architettura.
+- Secure Boot usa chiavi di prova. La chiavetta per i computer fisici, le versioni da pubblicare e il caricatore di NOVA OS esistono solo per x86-64.
+- Un'applicazione va compilata per ARM64: quelle per x86-64 sono [rifiutate](../apps/pacchetti.md#manifesto). I programmi di ArtCraft e gli altri scaricati per le prove esistono solo per x86-64.
 - La voce naturale richiede un processore x86-64; resta l'altra voce, non provata qui.
 - Il programma dei modelli linguistici esiste solo per x86-64: su ARM64 l'intelligenza artificiale locale risponde che non è disponibile.
 - Le connessioni cifrate preferiscono ChaCha20 ad AES: un programma non può sapere se il processore ha istruzioni per AES.

@@ -17,6 +17,7 @@ nova-ui-core = { path = "../nova-ui-core" }
 
 # Le finestre vere esistono solo su NOVA OS: il resto si prova su Linux.
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-fonts = { path = "../../applications/nova-app-fonts" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 

@@ -105,7 +105,7 @@ fn parts() -> [Vec<u8>; 2] {
 
 fn image(version: Version) -> Vec<u8> {
     let [boot, volume] = parts();
-    build(version, [&boot, &volume], &key()).unwrap()
+    build(version, Processor::X86_64, [&boot, &volume], &key()).unwrap()
 }
 
 fn split(image: &[u8]) -> (&[u8], &[u8]) {
@@ -114,7 +114,7 @@ fn split(image: &[u8]) -> (&[u8], &[u8]) {
 }
 
 fn install(disk: Disk, image: &[u8]) -> (Disk, Result<Version, Error<Interrupted>>) {
-    let mut updater = Updater::new(disk, key().public());
+    let mut updater = Updater::new(disk, key().public(), Processor::X86_64);
     let (head, content) = split(image);
     let result = updater
         .begin(head)
@@ -201,6 +201,10 @@ fn altered_or_unsuitable_images_are_refused() {
     let mut small = Disk::new();
     small.parts[1].truncate(BLOCK);
     assert_eq!(refused(small, &good), Refusal::Size);
+    let [boot, volume] = parts();
+    let foreign = build([2, 0, 0], Processor::Arm64, [&boot, &volume], &key()).unwrap();
+    let processor = Refusal::Processor(Processor::Arm64);
+    assert_eq!(refused(Disk::new(), &foreign), processor);
 
     let (head, _) = split(&good);
     let key = key().public();
@@ -214,7 +218,12 @@ fn altered_or_unsuitable_images_are_refused() {
     let stranger = SecretKey::new(&[2; 32]).public();
     assert_eq!(Image::parse(head, &stranger), Err(ImageError::Signature));
     assert_eq!(
-        build([1, 0, 0], [&[1], &[]], &SecretKey::new(&[1; 32])),
+        build(
+            [1, 0, 0],
+            Processor::X86_64,
+            [&[1], &[]],
+            &SecretKey::new(&[1; 32])
+        ),
         Err(ImageError::Format)
     );
 }

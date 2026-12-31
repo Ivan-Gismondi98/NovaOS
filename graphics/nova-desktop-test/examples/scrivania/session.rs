@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -469,6 +470,28 @@ pub(crate) fn has_suspension() -> bool {
     std::env::var_os("NOVA_SOSPENSIONE").is_none_or(|value| value != "assente")
 }
 
+/// Caratteri installati a parte, che `nova-dev` indica solo nello scenario che li prova.
+fn extra_fonts() -> Outcome<&'static [&'static [u8]]> {
+    static FONTS: OnceLock<Vec<&'static [u8]>> = OnceLock::new();
+    if let Some(fonts) = FONTS.get() {
+        return Ok(fonts);
+    }
+    let files = std::env::var_os("NOVA_CARATTERI").unwrap_or_default();
+    let fonts = std::env::split_paths(&files).filter(|file| !file.as_os_str().is_empty());
+    let fonts = fonts.map(|file| std::fs::read(file).map(|font| &*font.leak()));
+    let fonts = fonts.collect::<Result<_, _>>()?;
+    Ok(FONTS.get_or_init(|| fonts))
+}
+
+/// Ciò che mostra la finestra di un programma che riceve i caratteri installati a parte.
+fn view() -> Outcome<View> {
+    let mut view = View::new(true)?;
+    for font in extra_fonts()? {
+        view.add_font(font);
+    }
+    Ok(view)
+}
+
 fn state(name: &str, applications: Applications, services: &Services, now: u64) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
@@ -487,8 +510,13 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         permissions: Vec::new(),
     };
     let [first, second] = APPLICATIONS;
+    let mut notes = installed(first, None);
+    if std::env::var_os("NOVA_CARATTERI").is_some() {
+        // Lo stesso nome è in `tools/nova-dev`, `writings.rs`: vanno cambiati insieme.
+        notes.title = "旅行ノート 여행".into();
+    }
     let mut all = vec![
-        installed(first, None),
+        notes,
         Installed {
             description: SETTINGS_DESCRIPTION.into(),
             ..installed(SETTINGS, Some("settings"))
@@ -564,6 +592,8 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
     if has_shell || is_new && state.applications().favorites() == [second] {
         all[2].permissions = services.declared(second);
     }
+    // Con le altre lettere alla fine, come la vera scrivania.
+    all.sort_by_key(|installed| installed.title.starts_with(|first: char| !first.is_ascii()));
     state.set_installed(all);
     state
 }
@@ -1185,7 +1215,7 @@ impl Session {
         self.applications.push(Running {
             number: 0,
             client,
-            picture: Picture::new(comune::WINDOW, View::new(true)?),
+            picture: Picture::new(comune::WINDOW, view()?),
             app: Box::new(app),
             name: CHOOSER.into(),
             title: title.into(),
@@ -1549,7 +1579,7 @@ impl Session {
                         _ => Box::new(Notes::default()),
                     };
                     self.desk.request(client, &request)?;
-                    let mut view = View::new(true)?;
+                    let mut view = view()?;
                     if let Some(font) = app.grid_font() {
                         view.set_grid_font(font);
                     }
@@ -1737,6 +1767,9 @@ impl Session {
                     },
                 )?;
                 let mut view = View::clear(true)?;
+                for font in extra_fonts()? {
+                    view.add_font(font);
+                }
                 if let Some(style) = style {
                     view.handle(&mut self.state.face(part), style);
                 }

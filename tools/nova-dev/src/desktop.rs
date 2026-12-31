@@ -15,7 +15,7 @@ use crate::screen::{Place, save};
 use crate::windows::SCREEN;
 use crate::{
     Error, components, crafts, engine, host_text, hotplug, installation, linux, network, usb,
-    volume,
+    volume, writings,
 };
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
@@ -102,7 +102,9 @@ pub(crate) enum Script {
     ClaudeCode,
     /// La shell di NOVA OS in RustyTerminal.
     Shell,
-    /// Come la precedente, con gli appunti in comune con un altro computer simulato.
+    /// Nomi e documenti cinesi, giapponesi e coreani nel Launcher e nella shell, con i caratteri installati a parte.
+    Writings,
+    /// Come [`Self::Shell`], con gli appunti in comune con un altro computer simulato.
     SharedClipboard,
     /// La shell di NOVA OS, con testi incollati dalla cronologia degli appunti.
     ClipboardHistory,
@@ -224,6 +226,7 @@ impl Script {
             Self::Craft(index) => crafts::CRAFTS[index].name,
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
+            Self::Writings => "scritture-scrivania",
             Self::SharedClipboard => "appunti-condivisi",
             Self::ClipboardHistory => "cronologia-appunti",
             Self::Terminal => "terminale",
@@ -289,6 +292,7 @@ pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
         Script::BrowserFaults | Script::BrowserHistory | Script::BrowserHidden => {
             volume::reference_browser(&arguments, &linux::fake_engine()?, None)
         }
+        Script::Writings => volume::reference_fonts(&arguments, &writings::fonts()?),
         _ => volume::reference_desktop(&arguments),
     }
 }
@@ -390,6 +394,10 @@ pub(crate) fn compare_shot(
 
 pub(crate) fn check_shell(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Shell, directory, log, end)
+}
+
+pub(crate) fn check_writings(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Writings, directory, log, end)
 }
 
 pub(crate) fn check_tools(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

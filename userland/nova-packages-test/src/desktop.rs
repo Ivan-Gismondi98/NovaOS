@@ -28,6 +28,8 @@ const TEXT: &str = "parole";
 const QUESTIONS: &str = "domande";
 /// Applicazione che usa la rete.
 const CONNECTED: &str = "collegata";
+/// Applicazione che mostra testi cinesi, giapponesi e coreani.
+const WRITINGS: &str = "scritture";
 /// Codice con cui finisce l'applicazione `breve`.
 const CODE: i32 = 3;
 
@@ -276,12 +278,24 @@ fn run_service(applications: &mut Applications) {
     }
 }
 
+/// Lo scenario la guarda e la chiude dalla tastiera.
+fn run_writings() {
+    let mut applications = Applications::new(service(SERVICE));
+    let id = applications.launch(WRITINGS, TIMEOUT).unwrap();
+    let outcome = Outcome::Exited(0);
+    assert_eq!(wait_ended(&mut applications, None), Ended { id, outcome });
+    println!("Testi cinesi, giapponesi e coreani mostrati");
+}
+
 pub(crate) fn run() {
     if Path::new("/programmi/pacchetti")
         .join(format!("{COUNTER}.nova"))
         .exists()
     {
         return run_kit();
+    }
+    if Path::new("/programmi/applicazioni").join(WRITINGS).exists() {
+        return run_writings();
     }
     if Path::new("/programmi/pacchetti/caratteri-1.nova").exists() {
         return crate::fonts::run();

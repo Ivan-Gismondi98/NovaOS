@@ -11,7 +11,7 @@ use nova_rt::CallError;
 use nova_session_door::Suspension;
 
 use crate::lock::Lock;
-use crate::{Problem, System};
+use crate::{Problem, System, signals};
 
 /// Il kernel ripristina un dispositivo poco dopo la fine del suo driver.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -46,13 +46,18 @@ impl System<'_> {
         }
         let audit = &mut self.services.audit;
         audit.record("sospensione-chiesta", name, Outcome::Success);
+        self.services.say_goodnight(&self.base)?;
         self.base.devices.suspend()?;
         let result = self.fall_asleep();
         // Fino a qui nessuno deve leggere un file: i dischi non rispondono.
         self.base.devices.resume()?;
+        self.services.woken();
         let audit = &mut self.services.audit;
         match result {
-            Ok(()) => audit.record("computer-risvegliato", "sistema", Outcome::Success),
+            Ok(()) => {
+                audit.record("computer-risvegliato", "sistema", Outcome::Success);
+                self.services.signals.send(signals::WOKEN);
+            }
             Err(error) => {
                 log!("Computer non sospeso: {error:?}");
                 audit.record("computer-risvegliato", "sistema", Outcome::Failure);

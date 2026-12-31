@@ -18,7 +18,7 @@ use crate::{
     Error, arm64, backups, components, crafts, desktop, disk, encrypted, external, host_text,
     hotplug, input, installation, installed, interaction, known_cards, linux, local_store,
     messages, network, portable, preferences, qmp, repairs, screen, sdk, secure_boot, sharing,
-    sound, std_library, suspension, timing, usb, volume, wifi, windows,
+    sound, std_library, suspension, timing, usb, volume, wifi, windows, writings,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -241,11 +241,31 @@ pub(crate) fn boot(
         Devices::Desktop(script) => {
             let programs = std_library::programs(architecture)?;
             if script == Script::Updates {
-                installed::create(&work_dir.0, image, &programs, Second::Chosen, |_| Ok(()))?;
+                installed::create(
+                    &work_dir.0,
+                    image,
+                    &programs,
+                    Second::Chosen,
+                    architecture,
+                    |_| Ok(()),
+                )?;
             } else if script == Script::Search {
-                installed::create(&work_dir.0, image, &programs, Second::Announced, |_| Ok(()))?;
+                installed::create(
+                    &work_dir.0,
+                    image,
+                    &programs,
+                    Second::Announced,
+                    architecture,
+                    |_| Ok(()),
+                )?;
             } else if script == Script::Protected {
-                protected = Some(secure_boot::create(options, &work_dir.0, image, &programs)?);
+                protected = Some(secure_boot::create(
+                    options,
+                    &work_dir.0,
+                    image,
+                    &programs,
+                    architecture,
+                )?);
             } else {
                 volume::create_desktop(&work_dir.0, &programs, script, architecture)?;
             }
@@ -315,6 +335,14 @@ pub(crate) fn boot(
             )?;
             sound::create(&work_dir.0)?;
         }
+        Devices::Writings => {
+            volume::create_writings(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
+            writings::prepare(&work_dir.0)?;
+        }
         Devices::Fonts => volume::create_fonts(
             &work_dir.0,
             &std_library::programs(architecture)?,
@@ -335,15 +363,24 @@ pub(crate) fn boot(
                 image,
                 scenario,
                 &programs,
+                architecture,
             )?);
         }
         Devices::Slots(second) => {
             let programs = std_library::programs(architecture)?;
-            installed::create(&work_dir.0, image, &programs, second, |_| Ok(()))?;
+            installed::create(&work_dir.0, image, &programs, second, architecture, |_| {
+                Ok(())
+            })?;
         }
         Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged(_) => {
             let programs = std_library::programs(architecture)?;
-            installation::create(&work_dir.0, image, &programs, scenario.devices)?;
+            installation::create(
+                &work_dir.0,
+                image,
+                &programs,
+                scenario.devices,
+                architecture,
+            )?;
             match scenario.devices {
                 Devices::Blank(Medium::Window) => desktop::prepare(&work_dir.0, Script::Setup)?,
                 Devices::Blank(Medium::OldWindow) => {
@@ -433,6 +470,7 @@ pub(crate) fn boot(
         Devices::KnownCards => Some(known_cards::check),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
+        Devices::Writings => Some(writings::check),
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Finder) => Some(desktop::check_finder),
@@ -473,6 +511,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Exchange) => Some(desktop::check_exchange),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
+        Devices::Desktop(Script::Writings) => Some(desktop::check_writings),
         Devices::Desktop(Script::SharedClipboard) => Some(desktop::check_shared_clipboard),
         Devices::Desktop(Script::ClipboardHistory) => Some(desktop::check_clipboard_history),
         Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
@@ -512,6 +551,7 @@ pub(crate) fn boot(
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
         Devices::Damaged(Medium::Encrypted) => Some(desktop::check_encrypted_repair),
         Devices::Preferences => Some(preferences::check),
+        Devices::Kit if architecture == Architecture::Arm64 => Some(sdk::check_arm64),
         Devices::Kit => Some(sdk::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -633,7 +673,9 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
         Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
-        Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
+        Devices::Desktop(Script::Store) => {
+            volume::check_store(&work_dir.0, scenario.program.architecture())?
+        }
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
         Devices::Desktop(Script::VaultCopy) => volume::check_vault_copy(&work_dir.0)?,
         Devices::Desktop(Script::Dock) => volume::check_dock(&work_dir.0)?,
@@ -665,7 +707,10 @@ pub(crate) fn boot(
         }
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
-        Devices::Desktop(Script::Suspension(_)) => volume::check_suspension(&work_dir.0)?,
+        Devices::Desktop(Script::Suspension(_)) => {
+            volume::check_suspension(&work_dir.0)?;
+            sound::check_suspension(&work_dir.0)?;
+        }
         Devices::Desktop(Script::Files) => {
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
@@ -1000,7 +1045,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
         )) => "4096",
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
-        Some(Devices::Desktop(Script::FullMemory)) => "952",
+        Some(Devices::Desktop(Script::FullMemory)) => "968",
         // Troppo poca per il motore, che va rifiutato.
         Some(Devices::Desktop(Script::BrowserMemory)) => "1024",
         // Quanta ne ha un computer vero modesto. QEMU la occupa solo man mano che serve.
@@ -1030,6 +1075,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
             | Devices::Kit
             | Devices::Blank(_)
             | Devices::Damaged(_)
+            | Devices::Writings
             | Devices::Sharing { .. },
         ) => "4096",
         Some(
@@ -1259,6 +1305,7 @@ pub(crate) fn needs_isolation(devices: Devices) -> bool {
             | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::Fonts
+            | Devices::Writings
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
@@ -1537,6 +1584,7 @@ fn device_args(
         | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::Fonts
+        | Devices::Writings
         | Devices::LinuxApplications
         | Devices::LinuxTools(_)
         | Devices::LinuxSound(_)
@@ -1687,6 +1735,7 @@ fn device_args(
             | Devices::HotPlug { .. }
             | Devices::Timing
             | Devices::Components
+            | Devices::Writings
             | Devices::Desktop(_)
             | Devices::Kit
             | Devices::Blank(_)

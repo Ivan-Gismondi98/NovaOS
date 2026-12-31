@@ -15,6 +15,7 @@ use nova_install_medium::MEDIUM_PARTITION;
 use nova_install_plan::{Content, EFI_SYSTEM, Mode, Plan, Sizes};
 use nova_installer::{Area, Data, Encryption, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
+use nova_system_image::Processor;
 use nova_vfs::{FileSystem, Kind, Name, Position};
 
 use crate::architecture::Architecture;
@@ -108,11 +109,16 @@ impl Release {
         (boot_image, selector): (&Path, &Path),
         system_volume: &Path,
         data: &Path,
+        processor: Processor,
     ) -> Result<Self, Error> {
         let parts = [fs::read(boot_image)?, fs::read(system_volume)?];
-        let mut head =
-            nova_system_image::build(VERSION, [&parts[0], &parts[1]], &volume::system_key())
-                .map_err(|error| format!("immagine non creata: {error:?}"))?;
+        let mut head = nova_system_image::build(
+            VERSION,
+            processor,
+            [&parts[0], &parts[1]],
+            &volume::system_key(),
+        )
+        .map_err(|error| format!("immagine non creata: {error:?}"))?;
         let prefix = head.first_chunk().ok_or("immagine non valida")?;
         let length = nova_system_image::head_length(prefix)
             .map_err(|error| format!("immagine non valida: {error:?}"))?;
@@ -168,18 +174,15 @@ pub(crate) fn create(
     boot_image: &Path,
     programs: &[(&str, PathBuf)],
     devices: Devices,
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let [system, data] = if devices == Devices::Blank(Medium::Encrypted) {
-        let parts = volume::separate_desktop(
-            directory,
-            programs,
-            Script::EncryptedSetup,
-            Architecture::X86_64,
-        )?;
+        let parts =
+            volume::separate_desktop(directory, programs, Script::EncryptedSetup, architecture)?;
         remove_files(&parts[1])?;
         parts
     } else {
-        volume::separate_contents(directory, programs, Architecture::X86_64)?
+        volume::separate_contents(directory, programs, architecture)?
     };
     let system_volume = directory.join(SYSTEM_VOLUME);
     volume::format_sealed(&system, &system_volume, SIZES.system * SECTOR as u64)?;
@@ -189,6 +192,7 @@ pub(crate) fn create(
         (&boot, &image::selector_path(boot_image)),
         &system_volume,
         &data,
+        architecture.processor(),
     )?;
     if devices.has_medium() {
         let system = [&release.head[..], &release.content].concat();

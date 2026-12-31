@@ -91,6 +91,8 @@ pub enum Refusal {
     Older(Version),
     /// Non entra nel posto disponibile.
     Size,
+    /// È per i computer con un altro processore.
+    Processor,
     /// La versione in esecuzione è ancora in prova.
     Trial,
     /// Un altro servizio non risponde, o la memoria è esaurita.
@@ -256,6 +258,7 @@ impl Refusal {
             Self::Size => 6,
             Self::Trial => 7,
             Self::Unavailable => 8,
+            Self::Processor => 9,
         };
         writer.bytes(&[code]);
         if let Self::Older(version) = self {
@@ -275,6 +278,7 @@ impl Refusal {
             6 => Self::Size,
             7 => Self::Trial,
             8 => Self::Unavailable,
+            9 => Self::Processor,
             _ => return None,
         })
     }
@@ -324,6 +328,7 @@ mod tests {
             Refusal::Signature,
             Refusal::Older(VERSION),
             Refusal::Size,
+            Refusal::Processor,
             Refusal::Trial,
             Refusal::Unavailable,
         ];
@@ -342,6 +347,6 @@ mod tests {
             assert_eq!(Reply::decode(kind, &buffer[..length]), Some(reply));
             assert_eq!(Reply::decode(kind, &buffer[..length + 1]), None);
         }
-        assert_eq!(Reply::decode(105, &[9]), None);
+        assert_eq!(Reply::decode(105, &[10]), None);
     }
 }

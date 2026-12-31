@@ -37,6 +37,7 @@ const LEVEL_2: u64 = 2 << 2;
 global_asm!(
     ".pushsection .rodata.nova_startup, \"a\"",
     ".balign 16",
+    ".globl nova_startup_begin",
     "nova_startup_begin:",
     "msr daifset, #0xf",
     "adr x0, nova_startup_parameters",
@@ -103,8 +104,10 @@ global_asm!(
     "mov x30, xzr",
     "br x9",
     ".balign 8",
+    ".globl nova_startup_parameters",
     "nova_startup_parameters:",
     ".skip {size}",
+    ".globl nova_startup_end",
     "nova_startup_end:",
     ".popsection",
     tables = const offset_of!(Parameters, lower_tables),

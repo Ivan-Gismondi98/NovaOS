@@ -493,6 +493,12 @@ impl View {
         self.engine.set_grid_font(font);
     }
 
+    /// Carattere di altre scritture, per ciò che manca in quelli dell'interfaccia. Falso se non si può leggere.
+    pub fn add_font(&mut self, font: &'static [u8]) -> bool {
+        self.invalidate();
+        self.engine.add_font(font)
+    }
+
     /// Il testo atteso dagli appunti va a una griglia o a una pagina, che lo usa tutto.
     #[cfg(target_os = "nova")]
     pub(crate) fn uses_whole_clipboard(&mut self, app: &dyn Application) -> bool {

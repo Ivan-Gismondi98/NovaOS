@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use nova_app_manifest::Version;
+use nova_app_manifest::{Processor, Version};
 use nova_package::{Author, File, Fingerprint, PublicKey, SecretKey, build, hand_over};
 use nova_packages::{
     Error, INCOMING, MAX_INCOMING, NEW, OLD, Packages, Proposal, Refusal, SWAP, Storage,
@@ -251,7 +251,8 @@ fn versions(packages: &Packages<Memory>) -> Vec<(String, String)> {
 #[test]
 fn an_application_is_installed_updated_and_removed() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     let first = sample("editor", "1.0.0", "", 1);
     let proposal = packages.begin(0, &first.head).unwrap();
     assert_eq!(proposal.author, Author::New);
@@ -305,7 +306,8 @@ fn an_application_is_installed_updated_and_removed() {
 #[test]
 fn rules_protect_what_is_installed() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     let library = sample("dizionari", "1.2.0", "", 1);
     let editor = sample("editor", "1.0.0", "richiede = dizionari 1.1.0\n", 1);
     let missing = refused(Refusal::Missing("dizionari".into()));
@@ -332,6 +334,13 @@ fn rules_protect_what_is_installed() {
         (
             "editor",
             "2.0.0",
+            "processore = arm64\n",
+            1,
+            Refusal::Processor(Processor::Arm64),
+        ),
+        (
+            "editor",
+            "2.0.0",
             "richiede = dizionari 1.3.0\n",
             1,
             Refusal::Missing("dizionari".into()),
@@ -353,7 +362,7 @@ fn rules_protect_what_is_installed() {
     // Un altro editore non prende il posto di un'applicazione rimossa, nemmeno dopo un riavvio.
     packages.uninstall("editor").unwrap();
     packages.uninstall("dizionari").unwrap();
-    let mut packages = Packages::open(memory, SYSTEM, project()).unwrap();
+    let mut packages = Packages::open(memory, SYSTEM, Processor::X86_64, project()).unwrap();
     let other = sample("editor", "1.0.0", "", 2);
     assert_eq!(install(&mut packages, &other), refused(Refusal::Publisher));
 }
@@ -368,7 +377,8 @@ fn a_key_can_be_replaced() {
     let publisher = refused(Refusal::Publisher);
     for skips in [false, true] {
         let memory = Memory::default();
-        let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+        let mut packages =
+            Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
         install(&mut packages, &first).unwrap();
         // Una chiave non si autorizza da sola, e l'autorizzazione vale per una sola applicazione.
         let stranger = sample("editor", "1.1.0", "", 2);
@@ -383,7 +393,7 @@ fn a_key_can_be_replaced() {
             // La vecchia chiave non vale più, nemmeno dopo un riavvio.
             let update = sample("editor", "1.1.1", "", 1);
             assert_eq!(install(&mut packages, &update), publisher);
-            packages = Packages::open(memory, SYSTEM, project()).unwrap();
+            packages = Packages::open(memory, SYSTEM, Processor::X86_64, project()).unwrap();
             assert_eq!(install(&mut packages, &update), publisher);
             assert_eq!(
                 packages.begin(0, &second.head).unwrap().author,
@@ -408,7 +418,8 @@ fn a_key_can_be_replaced() {
 #[test]
 fn altered_content_is_abandoned() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     let mut altered = sample("editor", "1.0.0", "", 1);
     *altered.content.last_mut().unwrap() ^= 1;
     assert_eq!(install(&mut packages, &altered), refused(Refusal::Content));
@@ -439,7 +450,8 @@ fn read_font(packages: &mut Packages<Memory>, limit: u64) -> Result<Vec<u8>, Err
 #[test]
 fn only_the_project_publishes_fonts() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     let font = |version| font(version, 9);
     let publisher = refused(Refusal::Publisher);
     assert_eq!(install(&mut packages, &self::font("1.0.0", 1)), publisher);
@@ -453,7 +465,7 @@ fn only_the_project_publishes_fonts() {
 
     // Senza la chiave del progetto, o con un'altra, non se ne installano e non se ne prestano.
     for other in [None, Some(key(1).public())] {
-        let mut packages = Packages::open(memory.clone(), SYSTEM, other).unwrap();
+        let mut packages = Packages::open(memory.clone(), SYSTEM, Processor::Arm64, other).unwrap();
         assert_eq!(install(&mut packages, &font("1.2.0")), publisher);
         assert_eq!(read_font(&mut packages, 64), refused(Refusal::NotFound));
     }
@@ -479,7 +491,8 @@ fn a_font_package_contains_nothing_else() {
     }
 
     // Con un manifesto qualsiasi non sono caratteri per le altre applicazioni.
-    let mut packages = Packages::open(Memory::default(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(Memory::default(), SYSTEM, Processor::X86_64, project()).unwrap();
     let sample = pack(manifest, &[font, license], 9).unwrap();
     install(&mut packages, &sample).unwrap();
     assert_eq!(read_font(&mut packages, 64), refused(Refusal::NotFound));
@@ -494,7 +507,8 @@ fn only_the_project_publishes_models() {
         ("modello.gguf", b"pesi"),
         ("vocabolario.json", b"{}"),
     ];
-    let mut packages = Packages::open(Memory::default(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(Memory::default(), SYSTEM, Processor::X86_64, project()).unwrap();
     let stranger = pack(manifest, &contents, 8).unwrap();
     assert_eq!(
         install(&mut packages, &stranger),
@@ -506,7 +520,8 @@ fn only_the_project_publishes_models() {
 #[test]
 fn a_damaged_font_is_not_lent() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     install(&mut packages, &font("1.0.0", 9)).unwrap();
     let file = "coreano/caratteri.ttf";
     let mut altered = FONT.to_vec();
@@ -540,7 +555,13 @@ fn folders_are_read_even_without_a_seal() {
         ("d.txt", Some(vec![0])),
     ];
     let tree = tree.map(|(path, content)| (path.to_owned(), content));
-    let mut packages = Packages::open(Memory::with(tree.into()), SYSTEM, project()).unwrap();
+    let mut packages = Packages::open(
+        Memory::with(tree.into()),
+        SYSTEM,
+        Processor::X86_64,
+        project(),
+    )
+    .unwrap();
     assert_eq!(versions(&packages), [("a".into(), "1.0.0".into())]);
     assert_eq!(packages.installed()[0].key, None);
     let sample = sample("a", "1.0.0", "", 1);
@@ -560,7 +581,8 @@ fn interruptions(tree: &Tree, action: impl FnOnce(Memory)) -> Vec<Tree> {
 #[test]
 fn an_interruption_never_leaves_half_an_application() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     install(&mut packages, &sample("editor", "1.0.0", "", 1)).unwrap();
     let old = memory.tree();
     let update = sample("editor", "2.0.0", "", 1);
@@ -571,18 +593,18 @@ fn an_interruption_never_leaves_half_an_application() {
 
     let check = |before: &Tree, after: &Tree, action: &dyn Fn(&mut Packages<Memory>)| {
         let states = interruptions(before, |memory| {
-            action(&mut Packages::open(memory, SYSTEM, project()).unwrap());
+            action(&mut Packages::open(memory, SYSTEM, Processor::X86_64, project()).unwrap());
         });
         assert_eq!(states.last(), Some(after));
         let mut results = [0, 0];
         for state in states {
             // Anche il completamento può essere interrotto, in ogni punto.
             let recoveries = interruptions(&state, |memory| {
-                Packages::open(memory, SYSTEM, project()).unwrap();
+                Packages::open(memory, SYSTEM, Processor::X86_64, project()).unwrap();
             });
             for state in recoveries {
                 let memory = Memory::with(state);
-                Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+                Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
                 let tree = memory.tree();
                 assert!(&tree == before || &tree == after, "{:?}", tree.keys());
                 results[usize::from(&tree == after)] += 1;
@@ -605,7 +627,8 @@ fn an_interruption_never_leaves_half_an_application() {
 #[test]
 fn packages_can_arrive_together() {
     let memory = Memory::default();
-    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     let samples: Vec<_> = (0..MAX_INCOMING)
         .map(|place| sample(&format!("app-{place}"), "1.0.0", "", 1))
         .collect();
@@ -645,14 +668,15 @@ fn packages_can_arrive_together() {
     packages.begin(0, &samples[0].head).unwrap();
     packages.begin(1, &samples[1].head).unwrap();
     assert!(is_left(&memory.tree()));
-    let packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let packages = Packages::open(memory.clone(), SYSTEM, Processor::X86_64, project()).unwrap();
     assert_eq!(versions(&packages).len(), MAX_INCOMING - 2);
     assert!(!is_left(&memory.tree()));
 }
 
 #[test]
 fn the_same_application_can_arrive_twice() {
-    let mut packages = Packages::open(Memory::default(), SYSTEM, project()).unwrap();
+    let mut packages =
+        Packages::open(Memory::default(), SYSTEM, Processor::X86_64, project()).unwrap();
     let (old, new) = (
         sample("editor", "1.0.0", "", 1),
         sample("editor", "2.0.0", "", 1),

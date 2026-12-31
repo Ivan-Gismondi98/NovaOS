@@ -65,6 +65,8 @@ const AUDIT_TIMEOUT: Duration = Duration::from_secs(5);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// Un suono dura al massimo 10 secondi.
 const LONGEST_GOODBYE: Duration = Duration::from_secs(11);
+/// Quelli scelti dall'utente possono essere più lunghi: chi sospende il computer non deve attenderli per intero.
+const LONGEST_GOODNIGHT: Duration = Duration::from_secs(3);
 const GOODBYE_PAUSE: Duration = Duration::from_millis(50);
 /// Tempo in cui la scheda finisce ciò che ha ricevuto: il servizio audio ne prepara 20 millisecondi.
 const CARD_DELAY: Duration = Duration::from_millis(100);
@@ -1030,11 +1032,26 @@ impl Services {
         }
     }
 
-    /// Saluto prima dello spegnimento o del riavvio: è l'unico suono di cui si attende la fine. Se l'utente non lo
-    /// sentirebbe non si attende nulla.
+    /// Saluto prima dello spegnimento o del riavvio.
     pub(crate) fn say_goodbye(&mut self, base: &Base) -> Result<(), Problem> {
-        let end = nova_rt::now() + LONGEST_GOODBYE;
-        let mut request = SoundRequest::Play(signals::STOPPING);
+        self.say(base, signals::STOPPING, LONGEST_GOODBYE)
+    }
+
+    /// Suono prima della sospensione, che ferma anche la scheda audio.
+    pub(crate) fn say_goodnight(&mut self, base: &Base) -> Result<(), Problem> {
+        self.say(base, signals::SLEEPING, LONGEST_GOODNIGHT)
+    }
+
+    /// I dispositivi sono ripartiti dopo una sospensione.
+    pub(crate) fn woken(&mut self) {
+        self.cable.woken();
+    }
+
+    /// Fa sentire un suono e ne attende la fine, ma non oltre `limit`. Se l'utente non lo sentirebbe non si attende
+    /// nulla.
+    fn say(&mut self, base: &Base, event: &str, limit: Duration) -> Result<(), Problem> {
+        let end = nova_rt::now() + limit;
+        let mut request = SoundRequest::Play(event);
         let mut has_played = false;
         while let SoundAnswer::Playing = self.ask_sounds(base, &request)?
             && nova_rt::now() < end
@@ -1047,7 +1064,7 @@ impl Services {
             // Il servizio audio consegna alla scheda gli ultimi periodi prima che escano.
             nova_rt::sleep(CARD_DELAY)?;
         } else {
-            log!("Nessun saluto: il suono è spento o non si può sentire");
+            log!("Nessun suono da attendere: è spento o non si può sentire");
         }
         Ok(())
     }

@@ -21,6 +21,9 @@ pub(crate) const LOGGED_IN: &str = "sessione.accesso";
 pub(crate) const LOGGED_OUT: &str = "sessione.uscita";
 pub(crate) const LOCKED: &str = "sessione.blocco";
 pub(crate) const UNLOCKED: &str = "sessione.sblocco";
+/// Prende il posto del suono di blocco, quando lo schermo si blocca perché il computer si sospende.
+pub(crate) const SLEEPING: &str = "sessione.sospensione";
+pub(crate) const WOKEN: &str = "sessione.risveglio";
 pub(crate) const FAILED: &str = "notifiche.errore";
 pub(crate) const DISK_CONNECTED: &str = "dispositivi.usb-collegato";
 pub(crate) const DISK_REMOVED: &str = "dispositivi.usb-rimosso";
@@ -32,6 +35,8 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Tempo entro cui un evento ha ancora senso.
 const LONGEST: Duration = Duration::from_secs(5);
 const MAX_PENDING: usize = 8;
+/// Dopo un risveglio la scheda di rete riparte: il suo distacco non è una novità per l'utente.
+const CABLE_PAUSE: Duration = Duration::from_secs(10);
 
 pub(crate) struct Signals {
     link: Link,
@@ -140,6 +145,8 @@ pub(crate) struct Cable {
     watch: Watch,
     /// Assente finché il servizio di rete non lo comunica. Resta quando il servizio riparte.
     is_connected: Option<bool>,
+    /// Ora fino a cui i cambiamenti non hanno un suono.
+    silent_until: Duration,
 }
 
 impl Cable {
@@ -148,12 +155,18 @@ impl Cable {
         Self {
             watch: Watch::Unavailable,
             is_connected: None,
+            silent_until: Duration::ZERO,
         }
     }
 
     /// Da chiamare se il computer ha una scheda di rete utilizzabile.
     pub(crate) fn watch(&mut self) {
         self.watch = Watch::Closed;
+    }
+
+    /// Il computer si è risvegliato.
+    pub(crate) fn woken(&mut self) {
+        self.silent_until = nova_rt::now() + CABLE_PAUSE;
     }
 
     pub(crate) fn handle(&self) -> Option<&Handle> {
@@ -196,7 +209,8 @@ impl Cable {
                 Watch::Open(network, channel) => match nova_net_client::read_cable(&channel, NOW) {
                     Ok(is_connected) => {
                         let before = self.is_connected.replace(is_connected);
-                        if before.is_some_and(|before| before != is_connected) {
+                        let is_news = before.is_some_and(|before| before != is_connected);
+                        if is_news && nova_rt::now() >= self.silent_until {
                             signals.send(if is_connected {
                                 NETWORK_RESTORED
                             } else {

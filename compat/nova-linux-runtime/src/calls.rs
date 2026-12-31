@@ -1507,6 +1507,10 @@ impl Linux {
                 }
                 _ => self.files.write(file, source),
             };
+            // Il resto si scrive ripetendo la chiamata.
+            if self.files.turn.borrow().is_waiting() {
+                break Ok(done);
+            }
             match result {
                 Ok(count) if open.waits() && waits => {
                     done += count as u64;

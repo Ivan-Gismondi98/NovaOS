@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use nova_app_manifest::{Manifest, Processor};
 use nova_sdk::kit::Kit;
 use nova_sdk::project::{self, TEMPLATES};
 use nova_sdk::{Error, package};
@@ -16,16 +17,17 @@ Uso: nova-sdk <comando>
 
   new <cartella> [--template <modello>]   crea un progetto
   test [cartella] [--online]              esegue le prove del progetto su questo computer
-  build [cartella] [--online]             compila l'applicazione per NOVA OS
+  build [cartella] [--processor <processore>] [--online]
+                                          compila l'applicazione per NOVA OS
   doc [cartella] [--online]               prepara la documentazione delle librerie
   key <file>                              crea la chiave con cui firmare i pacchetti
-  package [cartella] --key <file> [--output <file>] [--online]
+  package [cartella] --key <file> [--processor <processore>] [--output <file>] [--online]
                                           compila l'applicazione e ne crea il pacchetto
   change-key <cartella> --key <file> --new <chiave pubblica>
                                           cede l'applicazione a una nuova chiave
 
 Senza una cartella vale quella in cui ti trovi. Senza --online si usano solo le librerie del kit, e la
-rete non serve.";
+rete non serve. Il processore è x86-64 o arm64; se manca vale quello di applicazione.txt, e altrimenti x86-64.";
 
 /// Argomenti di un comando.
 #[derive(Default)]
@@ -35,6 +37,7 @@ struct Arguments {
     key: Option<PathBuf>,
     new: Option<String>,
     output: Option<PathBuf>,
+    processor: Option<Processor>,
     is_online: bool,
 }
 
@@ -59,6 +62,14 @@ impl Arguments {
                 "--online" => found.is_online = true,
                 "--template" => found.template = Some(read(value()?)?),
                 "--new" => found.new = Some(read(value()?)?),
+                "--processor" => {
+                    let name = read(value()?)?;
+                    let processor = Processor::from_name(&name);
+                    let processor = processor.ok_or_else(|| {
+                        format!("processore sconosciuto: {name}. Ci sono x86-64 e arm64")
+                    })?;
+                    found.processor = Some(processor);
+                }
                 "--key" => found.key = Some(value()?.into()),
                 "--output" => found.output = Some(value()?.into()),
                 _ if found.folder.is_none() => found.folder = Some(argument.into()),
@@ -105,8 +116,11 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), Error> {
             project::test(&Kit::find()?, arguments.folder(), arguments.is_online)?;
         }
         "build" => {
-            let arguments = Arguments::parse(arguments, &["--online"])?;
-            let folder = project::build(&Kit::find()?, arguments.folder(), arguments.is_online)?;
+            let arguments = Arguments::parse(arguments, &["--processor", "--online"])?;
+            let manifest = project::manifest(arguments.folder())?;
+            let processor = arguments.processor.unwrap_or(manifest.processor);
+            let kit = Kit::find()?;
+            let folder = project::build(&kit, arguments.folder(), processor, arguments.is_online)?;
             println!("Applicazione pronta in {}", folder.display());
         }
         "doc" => {
@@ -121,14 +135,23 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), Error> {
             package::create_key(path.ok_or("manca il file della chiave")?)?;
         }
         "package" => {
-            let arguments = Arguments::parse(arguments, &["--key", "--output", "--online"])?;
+            let arguments =
+                Arguments::parse(arguments, &["--key", "--processor", "--output", "--online"])?;
             // Prima di compilare, che può richiedere minuti.
             package::read_key(arguments.key()?)?;
             let manifest = project::manifest(arguments.folder())?;
-            let folder = project::build(&Kit::find()?, arguments.folder(), arguments.is_online)?;
-            let output = arguments.output.clone();
-            let output = output
-                .unwrap_or_else(|| format!("{}-{}.nova", manifest.name, manifest.version).into());
+            let processor = arguments.processor.unwrap_or(manifest.processor);
+            let kit = Kit::find()?;
+            let folder = project::build(&kit, arguments.folder(), processor, arguments.is_online)?;
+            let output = arguments.output.clone().unwrap_or_else(|| {
+                let Manifest { name, version, .. } = &manifest;
+                // I due pacchetti della stessa versione stanno nella stessa cartella.
+                let processor = match processor {
+                    Processor::X86_64 => "",
+                    Processor::Arm64 => "-arm64",
+                };
+                format!("{name}-{version}{processor}.nova").into()
+            });
             package::create(&folder, arguments.key()?, &output)?;
         }
         "change-key" => {

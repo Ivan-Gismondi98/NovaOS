@@ -221,7 +221,8 @@ Peso 2, conclusa.
 - QEMU, `suoni-scrivania`: volumi dei suoni pareggiati
 - QEMU, `suoni-spenti`: riavvio e spegnimento senza attese quando i suoni sono spenti o il computer è in silenzio
 - QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
-- da fare: suoni degli altri 9 eventi
+- QEMU, `sospensione-scrivania`: suoni di sospensione e risveglio
+- da fare: suoni degli altri 7 eventi, di batteria, alimentatore e Bluetooth
 
 ## Fase 12: Schermo, finestre e input
 
@@ -316,7 +317,8 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: tastiera greca, con il passaggio alle lettere latine da tastiera o dalla barra, e lettere greche, cirilliche e dell'Europa centrale in ogni finestra
 - QEMU, `scorciatoie`: tastiere ebraica e araba, con testo, cursore e selezione da destra a sinistra
 - QEMU, `caratteri`: pacchetti di caratteri da installare a parte, letti una volta e prestati a tutte le applicazioni
-- da fare: testi cinesi, giapponesi e coreani nelle finestre
+- QEMU, `scritture`: testi cinesi, giapponesi e coreani nelle finestre delle applicazioni
+- da fare: testi cinesi, giapponesi e coreani nei titoli delle finestre, nella scrivania e nel terminale
 - da fare: scrittura di cinese, giapponese e coreano
 - QEMU, `gesti`: velocità del puntatore a scelta dell'utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
@@ -471,8 +473,8 @@ Peso 4, non iniziata.
 - QEMU, `arm64-iommu`: isolamento dei dispositivi con SMMU
 - QEMU, `arm64-linux-pacchetti`: programmi per Linux su ARM64
 - QEMU, `arm64-sistema`: sistema completo in emulazione
-- da fare: installazione, aggiornamenti e Secure Boot su ARM64
-- da fare: applicazioni e kit di sviluppo per più architetture
+- QEMU, `arm64-aggiornamento`: installazione, aggiornamenti e Secure Boot su ARM64
+- QEMU, `arm64-kit`: applicazioni e kit di sviluppo per più architetture
 - da fare: prove su dispositivi fisici
 
 ## Fase 19: Qualità, sicurezza, distribuzione e supporto

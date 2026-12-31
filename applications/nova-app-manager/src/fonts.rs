@@ -105,5 +105,7 @@ fn read(packages: &Packages, name: &str) -> Result<SharedMemory, Error> {
     let length = length.ok_or(Error::Refused(Refusal::Package))?;
     let memory = SharedMemory::new(length.next_multiple_of(PAGE) as usize)?;
     packages.read_font(name, &memory, TIMEOUT)?;
-    Ok(memory)
+    // Da qui nessuno la modifica più: chi la riceve ne usa il contenuto senza copiarlo.
+    let rights = Rights::READ | Rights::DUPLICATE | Rights::TRANSFER;
+    Ok(SharedMemory(memory.0.duplicate(rights)?))
 }

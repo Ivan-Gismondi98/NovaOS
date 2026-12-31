@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::architecture::Architecture;
 use crate::std_library::{self, MODEL_RUNNER_DIRECTORY, NATURAL_VOICE_PROCESSOR};
 use crate::{Error, cargo, image, limine, package, progress, volume};
 
@@ -66,11 +67,15 @@ fn real_manifest() -> String {
 }
 
 /// Aggiunge al contenuto del volume il servizio e il programma che esegue i modelli.
-pub(crate) fn add(content: &Path, service: &Path) -> Result<(), Error> {
+///
+/// Il secondo esiste solo per x86-64. Altrove il servizio risponde che non può.
+pub(crate) fn add(content: &Path, service: &Path, architecture: Architecture) -> Result<(), Error> {
     let folder = content.join(FOLDER);
     fs::create_dir_all(&folder)?;
     fs::copy(service, folder.join("servizio"))?;
-    fs::copy(std_library::model_runner()?, folder.join("modello"))?;
+    if architecture == Architecture::X86_64 {
+        fs::copy(std_library::model_runner()?, folder.join("modello"))?;
+    }
     Ok(())
 }
 

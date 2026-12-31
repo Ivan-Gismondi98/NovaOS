@@ -13,7 +13,9 @@ use std::io::{self, Read};
 use nova_boot_slots::Version;
 use nova_package::PublicKey;
 use nova_repository_client::Body;
-use nova_system_image::{Announcement, AnnouncementError, Image, ImageError, PREFIX, head_length};
+use nova_system_image::{
+    Announcement, AnnouncementError, Image, ImageError, PREFIX, Processor, head_length,
+};
 
 #[cfg(target_os = "nova")]
 pub use install::{InstallError, install};
@@ -60,7 +62,7 @@ impl Source {
 
     /// Versione più recente, se è successiva a `current`. `now` è l'ora in secondi dal 1970.
     pub fn check(&self, current: Version, now: u64) -> Result<Option<Announcement>, Error> {
-        let (length, mut content) = self.address.get(Announcement::FILE)?;
+        let (length, mut content) = self.address.get(&Announcement::file(Processor::OWN))?;
         if length != Announcement::LENGTH as u64 {
             return Err(Error::Announcement(AnnouncementError::Format));
         }
@@ -68,6 +70,9 @@ impl Source {
         content.read_exact(&mut data)?;
         let announcement =
             Announcement::parse(&data, &self.key, now).map_err(Error::Announcement)?;
+        if announcement.processor != Processor::OWN {
+            return Err(Error::Announcement(AnnouncementError::Format));
+        }
         Ok(Some(announcement).filter(|new| new.version > current))
     }
 

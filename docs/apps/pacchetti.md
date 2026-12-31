@@ -23,6 +23,8 @@ cargo nova package editor --key ~/chiavi/editor --output editor.nova
 
 La chiave va conservata al sicuro e **mai nel repository**. Chi la possiede può pubblicare aggiornamenti; chi la perde non può più farlo, né [sostituirla](#cambiare-chiave). Il comando non sostituisce una chiave esistente.
 
+Un'applicazione per più processori ha un pacchetto per ognuno, con lo stesso identificativo e la stessa chiave.
+
 ## Cambiare chiave
 
 Chi possiede ancora la vecchia chiave può cedere l'applicazione a una nuova:
@@ -60,6 +62,7 @@ permesso = documenti: Aprire i tuoi file
 | `sistema` | Versione minima di NOVA OS, facoltativa |
 | `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri), `modello` per un [modello linguistico](#modelli-linguistici), `servizio` per un [servizio](#servizi). Assente per un'applicazione |
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
+| `processore` | `x86-64` o `arm64`: quello per cui sono compilati i programmi. Assente vale `x86-64`. Un computer diverso rifiuta il pacchetto. Non vale per caratteri e modelli, che vanno bene per tutti ([decisione 0390](../decisions/0390-pacchetti-per-piu-processori.md)) |
 | `richiede` | Altra applicazione necessaria, o un [servizio](#servizi), in una versione compatibile. Si può ripetere |
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
 | `terminale` | `sì` se l'applicazione si usa da riga di comando: si apre in [RustyTerminal](rustyterminal.md). Vale solo con `ambiente = linux` |
@@ -103,7 +106,7 @@ Con `tipo = caratteri` il pacchetto offre a ogni applicazione i caratteri di alt
 
 Quando si apre un'applicazione con finestre, il [gestore](gestore-delle-applicazioni.md) chiede i caratteri al servizio dei pacchetti, che ne ricontrolla firma e impronta mentre li copia. La sessione ne tiene **una sola copia**, che ogni applicazione riceve in sola lettura: i servizi si chiamano `caratteri-1`, `caratteri-2` e così via, fino a 8. Quelli installati dopo arrivano alle applicazioni aperte da quel momento; quelli rimossi restano a chi li stava già usando, finché non si chiude. I programmi per Linux non li ricevono.
 
-I testi non li usano ancora: è la seconda tappa della [decisione 0252](../decisions/0252-caratteri-cjk.md).
+Le finestre delle applicazioni, la scrivania e RustyTerminal li usano per le lettere che mancano nei caratteri del sistema, con i pesi e l'a capo di ogni lingua. Non li usano ancora i titoli delle finestre. La scrivania li riceve all'accesso: vedere la [decisione 0252](../decisions/0252-caratteri-cjk.md).
 
 ## Modelli linguistici
 

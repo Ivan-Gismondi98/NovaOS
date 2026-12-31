@@ -13,7 +13,7 @@ use core::ops::Range;
 use core::time::Duration;
 
 use nova_theme::{Color, TextStyle};
-use nova_ui_core::{Command, Paint, Point, Rect, Scene, TextMeasurer, has_rtl};
+use nova_ui_core::{Command, Paint, Point, Rect, Scene, TextMeasurer, Writing, has_rtl};
 use parley::editing::{Cursor, Selection};
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
 use parley::{
@@ -102,6 +102,8 @@ struct Face {
     style: TextStyle,
     /// Il carattere a larghezza fissa.
     is_grid: bool,
+    /// Assente se la dice il testo stesso.
+    writing: Option<Writing>,
 }
 
 impl From<TextStyle> for Face {
@@ -109,12 +111,13 @@ impl From<TextStyle> for Face {
         Self {
             style,
             is_grid: false,
+            writing: None,
         }
     }
 }
 
-/// Testo, corpo in centesimi di pixel fisico, interlinea, peso, e se è di una griglia.
-type TextKey = (String, u32, u32, u16, bool);
+/// Testo, corpo in centesimi di pixel fisico, interlinea, peso, se è di una griglia, e con quale scrittura.
+type TextKey = (String, u32, u32, u16, bool, Option<Writing>);
 
 struct TextState {
     fonts: FontContext,
@@ -122,6 +125,26 @@ struct TextState {
     cache: BTreeMap<TextKey, Rc<Layout<()>>>,
     /// Carattere delle griglie.
     grid_family: Option<String>,
+    /// Famiglie aggiunte con [`VelloEngine::add_font`].
+    added: Vec<String>,
+}
+
+/// Famiglie nell'ordine in cui cercare i caratteri di un testo.
+fn sorted(added: &[String], writing: Writing) -> Vec<&str> {
+    let first = match writing {
+        Writing::Japanese => "JP",
+        Writing::Korean => "KR",
+        Writing::Traditional => "TC",
+        Writing::Simplified => "SC",
+    };
+    let mut families: Vec<&str> = added.iter().map(String::as_str).collect();
+    // L'ordinamento conserva l'ordine di chi è pari.
+    families.sort_by_key(|family| match family.rsplit(' ').next() {
+        Some(end) if end == first => 0,
+        Some("TC") => 1,
+        _ => 2,
+    });
+    families
 }
 
 pub struct VelloEngine {
@@ -163,6 +186,7 @@ impl VelloEngine {
                 layouts: LayoutContext::new(),
                 cache: BTreeMap::new(),
                 grid_family: None,
+                added: Vec::new(),
             }),
             context: RenderContext::new_with(1, 1, settings),
             resources: Resources::new(),
@@ -189,14 +213,35 @@ impl VelloEngine {
         state.cache.clear();
     }
 
+    /// Carattere di altre scritture, da usare per ciò che manca in quelli dell'interfaccia. Falso se non si può leggere.
+    pub fn add_font(&mut self, font: &'static [u8]) -> bool {
+        let state = self.text.get_mut();
+        let collection = &mut state.fonts.collection;
+        let families = collection.register_fonts(Blob::new(Arc::new(font)), None);
+        let name = families
+            .first()
+            .and_then(|(family, _)| collection.family_name(*family));
+        let Some(name) = name else {
+            return false;
+        };
+        state.added.push(name.to_owned());
+        state.cache.clear();
+        true
+    }
+
     fn layout(&self, text: &str, face: Face, scale: f32) -> Rc<Layout<()>> {
-        let Face { style, is_grid } = face;
+        let Face {
+            style,
+            is_grid,
+            writing,
+        } = face;
         let key = (
             text.to_owned(),
             (style.size * scale * 100.0) as u32,
             (style.line_height * scale * 100.0) as u32,
             style.weight,
             is_grid,
+            writing,
         );
         let state = &mut *self.text.borrow_mut();
         let TextState {
@@ -204,6 +249,7 @@ impl VelloEngine {
             layouts,
             cache,
             grid_family,
+            added,
         } = state;
         let family = grid_family.as_deref().filter(|_| is_grid).unwrap_or(FAMILY);
         if cache.len() >= MAX_LAYOUTS {
@@ -214,7 +260,13 @@ impl VelloEngine {
             let [latin, greek, cyrillic, hebrew, arabic] =
                 OTHERS.map(|(name, _)| FontFamilyName::named(name));
             let first = FontFamilyName::named(family);
-            let families = [first, latin, greek, cyrillic, hebrew, arabic];
+            let mut families = [first, latin, greek, cyrillic, hebrew, arabic].to_vec();
+            let writing = writing.unwrap_or_else(|| Writing::of(text.chars()));
+            families.extend(
+                sorted(added, writing)
+                    .into_iter()
+                    .map(FontFamilyName::named),
+            );
             builder.push_default(StyleProperty::FontFamily(FontFamily::List(
                 families.as_slice().into(),
             )));
@@ -294,6 +346,21 @@ impl VelloEngine {
             }
         }
         Ok(())
+    }
+
+    /// Posto di un carattere che la griglia prende da un altro font: in mezzo alle sue celle, sulla stessa linea degli
+    /// altri.
+    fn place_wide(&self, text: &str, rect: Rect, face: Face, scale: f32) -> (f32, f32) {
+        let baseline =
+            |layout: &Layout<()>| layout.get(0).map_or(0.0, |line| line.metrics().baseline);
+        let layout = self.layout(text, face, scale);
+        let space = (rect.width - layout.full_width() / scale).max(0.0);
+        let usual = Face {
+            writing: None,
+            ..face
+        };
+        let lower = baseline(&self.layout("x", usual, scale)) - baseline(&layout);
+        (rect.x + space / 2.0, rect.y + lower / scale)
     }
 
     /// Adatta un'immagine al rettangolo.
@@ -659,6 +726,7 @@ impl VelloEngine {
                     rect,
                     cell,
                     is_bold,
+                    wide,
                     color,
                 } => {
                     let style = TextStyle {
@@ -668,13 +736,17 @@ impl VelloEngine {
                         line_height: cell.height,
                         weight: if *is_bold { 700 } else { 400 },
                     };
-                    {
-                        let face = Face {
-                            style,
-                            is_grid: true,
-                        };
-                        self.draw_text(text, rect.x, rect.y, face, *color, scale)?
+                    let face = Face {
+                        style,
+                        is_grid: true,
+                        writing: *wide,
                     };
+                    let (x, y) = if wide.is_some() {
+                        self.place_wide(text, *rect, face, scale)
+                    } else {
+                        (rect.x, rect.y)
+                    };
+                    self.draw_text(text, x, y, face, *color, scale)?;
                 }
                 Command::PushClip { rect, radius } => {
                     if *radius > 0.0 {
@@ -707,6 +779,7 @@ mod tests {
         let face = Face {
             style: STYLE,
             is_grid: false,
+            writing: None,
         };
         let layout = VelloEngine::new(true).layout(text, face, 1.0);
         let mut missing = 0;

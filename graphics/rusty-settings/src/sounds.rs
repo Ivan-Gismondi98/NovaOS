@@ -142,8 +142,8 @@ pub const EVENTS: &[Group] = &[
             used("sessione.uscita", "Disconnessione utente"),
             used("sessione.blocco", "Schermo bloccato"),
             used("sessione.sblocco", "Schermo sbloccato"),
-            future("sessione.sospensione", "Sistema in sospensione"),
-            future("sessione.risveglio", "Sistema risvegliato"),
+            used("sessione.sospensione", "Sistema in sospensione"),
+            used("sessione.risveglio", "Sistema risvegliato"),
         ],
     },
     Group {

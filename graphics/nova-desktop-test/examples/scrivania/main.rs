@@ -2385,6 +2385,33 @@ fn mario_terminal(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Un nome in giapponese e coreano nel Launcher, poi nomi e testi di quattro scritture nel terminale.
+fn mario_writings(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Bar, "Applicazioni")?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("chiuso")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    for question in ["documenti", "modifiche"] {
+        session.look(question)?;
+        session.read_question();
+        session.click(Part::Menu, "Consenti sempre")?;
+    }
+    session.look("aperta")?;
+    for (line, screen) in [("ls viaggio", "nomi"), ("cat lingue.txt", "testi")] {
+        session.write(line)?;
+        session.key(ENTER)?;
+        session.look(screen)?;
+    }
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// La shell di NOVA OS dal vivo: permessi, correzione, cronologia, tastiera ai programmi avviati, Ctrl+C e chiusura.
 fn mario_shell(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -4851,6 +4878,8 @@ const SHELLS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_shell, End::ShutDown),
 ];
 
+const WRITINGS: [Turn; 1] = [("mario", "", mario_writings, End::ShutDown)];
+
 const FULL_MEMORY: [Turn; 1] = [("mario", "", mario_full_memory, End::ShutDown)];
 
 const TERMINALS: [Turn; 2] = [
@@ -5468,6 +5497,7 @@ fn main() -> Outcome {
             let expected = output.join(format!("{name}.bgrx"));
             return shot::check(Path::new(&saved), &expected, arguments.next().as_deref());
         }
+        Some("scritture-scrivania") => (WRITINGS.to_vec(), &[TERMINAL]),
         Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
         Some("appunti-condivisi") => (
             vec![("mario", "", mario_shared_clipboard, End::ShutDown)],

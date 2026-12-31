@@ -231,6 +231,9 @@ pub fn run(
     if let Some(font) = app.grid_font() {
         view.set_grid_font(font);
     }
+    for font in nova_app_fonts::take() {
+        view.add_font(font);
+    }
     let failed = |error: Error| format!("servizio grafico: {error:?}");
     let display = Display(connect().map_err(failed)?);
     let window = Window::open(
