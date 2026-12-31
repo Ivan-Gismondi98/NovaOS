@@ -1300,6 +1300,12 @@ impl Linux {
             number::MPROTECT => self.memory.change(first, second, third),
             number::MREMAP => self.memory.resize(arguments),
             number::MADVISE => self.memory.advise(first, second, third),
+            number::MINCORE => {
+                let present = self.memory.presence(first, second)?;
+                let target = self.memory.write(third, present.len() as u64)?;
+                target.copy_from_slice(&present);
+                Ok(0)
+            }
             number::BRK => Ok(self.memory.set_heap_end(first)),
 
             number::CLOCK_GETTIME => self.write_time(second, clock(first)?),
@@ -1375,6 +1381,8 @@ impl Linux {
             number::CAPSET => self.privileges(first, second, true),
             // Un processo ha solo la priorità normale. Linux conta all'indietro da 20.
             number::GETPRIORITY => Ok(20),
+            // Accettata senza effetto: chi la usa chiede quasi sempre di contare meno degli altri.
+            number::SETPRIORITY => Ok(0),
             number::SCHED_GETSCHEDULER => Ok(0),
             number::SCHED_GETPARAM => {
                 self.memory.write(second, 4)?.fill(0);

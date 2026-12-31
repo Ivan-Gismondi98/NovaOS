@@ -18,7 +18,7 @@ use nova_startup::Child;
 use nova_startup::Resources;
 
 /// Pagine del gestore, comprese quelle dei servizi dei file.
-pub(crate) const PAGES: u64 = 6900;
+pub(crate) const PAGES: u64 = 9100;
 /// Pagine del processo che tiene la chiave dei dati cifrati.
 pub(crate) const VAULT_PAGES: u64 = 1200;
 const STACK_PAGES: u32 = 64;

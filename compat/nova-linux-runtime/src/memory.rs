@@ -483,6 +483,24 @@ impl Memory {
         Ok(target.start)
     }
 
+    /// Per ogni pagina, uno se occupa memoria. NOVA OS la occupa subito, tranne per le parti solo riservate.
+    pub(crate) fn presence(&self, address: u64, length: u64) -> Result<Vec<u8>, Errno> {
+        let range = pages(address, length)?;
+        if !self.areas.is_covered(&range, |_| true) {
+            return Err(Errno::NoMemory);
+        }
+        let mut result = vec![0; ((range.end - range.start) / PAGE) as usize];
+        for area in self.areas.all().iter().filter(|area| area.is_present) {
+            let start = area.range.start.max(range.start);
+            let end = area.range.end.min(range.end);
+            if start < end {
+                let part = [start, end].map(|end| ((end - range.start) / PAGE) as usize);
+                result[part[0]..part[1]].fill(1);
+            }
+        }
+        Ok(result)
+    }
+
     /// Le indicazioni sull'uso della memoria si possono ignorare, tranne quella che ne perde il contenuto.
     pub(crate) fn advise(&mut self, address: u64, length: u64, advice: u64) -> Result<u64, Errno> {
         let range = pages(address, length)?;

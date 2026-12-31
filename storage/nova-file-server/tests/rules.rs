@@ -17,6 +17,7 @@ use nova_vfs::{Error as FileError, FileSystem, Kind, Position};
 struct TestDisk {
     data: Rc<RefCell<Vec<u8>>>,
     broken: Rc<Cell<bool>>,
+    flushes: Rc<Cell<usize>>,
 }
 
 impl Disk for TestDisk {
@@ -44,6 +45,7 @@ impl Disk for TestDisk {
     }
 
     fn flush(&mut self) -> Result<(), DiskError> {
+        self.flushes.set(self.flushes.get() + 1);
         Ok(())
     }
 }
@@ -84,6 +86,7 @@ fn start() -> (Shared, TestDisk, User) {
     let disk = TestDisk {
         data: Rc::new(RefCell::new(vec![0; 32 << 20])),
         broken: Rc::default(),
+        flushes: Rc::default(),
     };
     let disk = nova_filesystem::format(disk, now).unwrap();
     let server = Server::new(Files::mount(disk.clone(), now).unwrap());
@@ -579,6 +582,23 @@ fn disk_errors_are_remembered() {
     assert!(server.borrow().has_failed() && server.borrow().is_changed());
 }
 
+#[test]
+fn one_sync_is_enough_for_everyone() {
+    let (server, disk, mut first) = start();
+    let mut second = User::new(&server);
+    let files = [first.open(CREATE, "a"), second.open(CREATE, "b")];
+    first.write(files[0], &[1; 4096]);
+    second.write(files[1], &[2; 4096]);
+    assert_eq!(first.ask(Request::Sync), Reply::Done);
+    let flushes = disk.flushes.get();
+    assert_eq!(second.ask(Request::Sync), Reply::Done);
+    assert_eq!(disk.flushes.get(), flushes);
+
+    second.write(files[1], &[3; 4096]);
+    assert_eq!(second.ask(Request::Sync), Reply::Done);
+    assert!(disk.flushes.get() > flushes);
+}
+
 fn lock(file: u32, lock: Lock, start: u64, end: u64) -> Request<'static> {
     Request::Lock {
         file,
@@ -758,6 +778,7 @@ impl Kept {
         let disk = TestDisk {
             data,
             broken: Rc::default(),
+            flushes: Rc::default(),
         };
         let losses = self.board.losses();
         let server = Server::new(Files::mount(disk, now).unwrap());

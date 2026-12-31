@@ -8,6 +8,7 @@
 extern crate alloc;
 
 mod locks;
+pub mod recent;
 pub mod saved;
 
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -352,7 +353,12 @@ impl<F: FileSystem> Server<F> {
                 let replaced = self.files.rename(from, to)?;
                 self.discard(replaced)?;
             }
-            Request::Sync => self.sync()?,
+            Request::Sync => {
+                // Rende permanente ciò che hanno scritto tutti: un altro client può averlo appena chiesto.
+                if self.changed {
+                    self.sync()?;
+                }
+            }
             Request::Lock {
                 file: number,
                 lock,
