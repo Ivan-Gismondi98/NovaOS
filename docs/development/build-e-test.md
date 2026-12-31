@@ -413,7 +413,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 
 ### Scenari ARM64
 
-Gli scenari `arm64-*` avviano lo stesso kernel, compilato per ARM64, sulla macchina `virt` di QEMU con un processore emulato, di solito un Cortex-A76. Servono i pacchetti `qemu-system-arm` e `qemu-efi-aarch64`; per gli scenari `arm64-linux*` anche `gcc-aarch64-linux-gnu`.
+Gli scenari `arm64-*` avviano lo stesso kernel, compilato per ARM64, sulla macchina `virt` di QEMU con un processore emulato, di solito un Cortex-A76. Servono i pacchetti `qemu-system-arm` e `qemu-efi-aarch64`; per gli scenari `arm64-linux*` anche `gcc-aarch64-linux-gnu` e `libc6-dev-arm64-cross`, che `apt-get --no-install-recommends` non installa da solo.
 
 ```sh
 cargo nova run --scenario arm64-avvio

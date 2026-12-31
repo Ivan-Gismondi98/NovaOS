@@ -1,4 +1,4 @@
-# Pacchetti Ubuntu 24.04 necessari alla Fase 0.
+# Pacchetti Ubuntu 24.04 per compilare, provare e usare NOVA OS.
 # Elenco unico, letto da check-prereqs.sh e setup-ubuntu.sh.
 # Formato: pacchetto | comando o file di verifica | scopo
 ca-certificates  | /etc/ssl/certs/ca-certificates.crt | certificati per i download HTTPS
@@ -6,6 +6,7 @@ curl             | curl                               | download verificati
 git              | git                                | controllo di versione
 build-essential  | cc                                 | compilatore C e linker richiesti da Rust
 qemu-system-x86  | qemu-system-x86_64                 | macchina virtuale x86-64
+qemu-system-gui  | /usr/lib/x86_64-linux-gnu/qemu/ui-gtk.so | finestra e suono di cargo nova desktop
 ovmf             | /usr/share/OVMF/OVMF_CODE_4M.fd    | firmware UEFI virtuale
 qemu-system-arm  | qemu-system-aarch64                | macchina virtuale ARM64 nelle prove
 qemu-efi-aarch64 | /usr/share/AAVMF/AAVMF_CODE.fd     | firmware UEFI virtuale per ARM64
@@ -15,6 +16,7 @@ xorriso          | xorriso                            | immagini ISO
 mtools           | mcopy                              | immagini FAT
 dosfstools       | mkfs.fat                           | volumi FAT nelle prove
 exfatprogs       | fsck.exfat                         | controllo dei volumi exFAT nelle prove
+cryptsetup-bin   | cryptsetup                         | volumi cifrati nelle prove
 ntfs-3g          | mkfs.ntfs                          | volumi NTFS nelle prove
 alsa-utils       | aplay                              | suono dei programmi per Linux nelle prove
 openssl          | openssl                            | chiavi di prova per Secure Boot
