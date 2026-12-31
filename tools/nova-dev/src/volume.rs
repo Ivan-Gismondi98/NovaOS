@@ -23,13 +23,13 @@ use crate::{
 };
 
 const MIB: u64 = 1 << 20;
-pub(crate) const DISK: u64 = 200 * MIB;
+pub(crate) const DISK: u64 = 248 * MIB;
 /// Partizione usata dalla prova.
-pub(crate) const VOLUME: std::ops::Range<u64> = MIB..193 * MIB;
+pub(crate) const VOLUME: std::ops::Range<u64> = MIB..241 * MIB;
 /// Byte del disco fuori da [`VOLUME`], qualunque sia la sua dimensione.
 pub(crate) const REST: u64 = DISK - (VOLUME.end - VOLUME.start);
 /// Partizione vicina, che non deve cambiare.
-pub(crate) const NEIGHBOR: std::ops::Range<u64> = 193 * MIB..194 * MIB;
+pub(crate) const NEIGHBOR: std::ops::Range<u64> = 241 * MIB..242 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 /// Spazio in più per il motore del browser.
@@ -1884,6 +1884,7 @@ fn prepare_desktop<'a>(
         | Script::Suspension(_)
         | Script::Setup
         | Script::SpokenSetup
+        | Script::OldSetup
         | Script::EncryptedSetup
         | Script::Repair
         | Script::EncryptedRepair

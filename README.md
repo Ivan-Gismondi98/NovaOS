@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 365 voci, 8 sono complete, 297 funzionano solo in QEMU e 60 sono da fare.
+Su 365 voci, 8 sono complete, 299 funzionano solo in QEMU e 58 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,17 +43,17 @@ Su 365 voci, 8 sono complete, 297 funzionano solo in QEMU e 60 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 43% | 0 | 28 | 4 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 47% | 0 | 17 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 18 | 4 | 8 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -130,7 +130,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 | Rete | Schede VirtIO, Intel 82574L e 82576 e Realtek 8139C+, simulate. Le Realtek RTL8111 e 8169, molto diffuse, sono scritte ma non ancora provate: QEMU non le simula. Lo stesso vale per la scheda Wi-Fi Realtek RTL8821CE |
 | Audio | Scheda VirtIO e Intel HDA, il tipo presente in quasi tutti i computer, simulata. Cuffie e casse USB: il suono vi passa appena si collegano, e torna al computer quando si tolgono. Provate con un dispositivo simulato |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
-| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso; tastiera e mouse PS/2, il tipo interno dei portatili non recenti. Provati con dispositivi simulati |
+| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso e con i controller USB 1.1 dei computer precedenti al 2009 circa; tastiera e mouse PS/2, il tipo interno dei portatili non recenti. Provati con dispositivi simulati |
 | Numeri casuali | Dispositivo VirtIO |
 
 Anche le schede PCI Express si collegano e si tolgono a computer acceso, dove l'alloggiamento lo permette: in una macchina simulata si può aggiungere una scheda audio, una scheda di rete, un disco NVMe o un controller USB. **Una scheda nuova resta ferma, senza driver e senza accesso alla memoria, finché un amministratore non la autorizza con la password**, per una volta o per sempre. L'autorizzazione si può revocare: i dischi in uso si chiudono in sicurezza prima che la scheda si fermi. Un avviso sulla scrivania porta alla pagina «Schede collegate» delle Impostazioni, dove si decide. Le prese Thunderbolt non sono ancora gestite. Un disco aggiunto così si usa come una chiavetta e non può mai prendere il posto di quello del sistema.
@@ -141,7 +141,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer Intel precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->
@@ -155,6 +155,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Se il servizio che usa il disco si interrompe, riparte da solo e le applicazioni ritrovano i file aperti. Si perde solo ciò che non era ancora salvato.
 - Divide un disco esterno in più volumi, per esempio uno per i file e uno per le copie di sicurezza, senza toccare quelli che restano. Lo usano per ora solo le prove.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
+- Il servizio dei file ricorda ciò che ha appena letto e risponde solo a chi chiede: in QEMU i processi di Brave sono pronti in 41 secondi invece di 59. Vale per tutti i programmi.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e indica quale, dove si trova e quanto se ne legge ancora. Intanto copia su un altro disco tutto ciò che si legge, anche in parte e anche se alcuni settori sono guasti, e lascia un rapporto. Le parti irrecuperabili si eliminano solo dopo aver mostrato che cosa si perde, con una conferma per ogni file. Per i dischi esterni lo fa un programma separato, l'unico che può scrivere direttamente sul disco: se il disco viene tolto a metà si ferma e lo dice, e un recupero interrotto non sembra mai completo. Per ora lo usano solo le prove, manca la finestra. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
 - Un volume ext4 di un disco esterno si allunga nello spazio libero che lo segue, senza spostare i file. Se il disco viene tolto a metà non si perde nulla, e si può ripetere.
@@ -339,7 +340,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
 - Se nessuno usa il computer lo schermo si spegne, dopo il tempo che si sceglie nelle Impostazioni. Il primo tasto o movimento lo riaccende e non fa altro, così non si preme nulla alla cieca.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
-- I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer, che si trova anche nelle Impostazioni. Ciò che manca risulta non disponibile.
+- I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer, che si trova anche nelle Impostazioni. Ciò che manca risulta non disponibile. Si usano anche con la sola tastiera, dalla prima riga.
 - Una VPN si aggiunge dalle Impostazioni con il file del fornitore, dopo aver letto che cosa farà, e si accende dai Controlli rapidi. Aggiungerla non la collega.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
@@ -609,6 +610,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
 - Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.
 - Un'applicazione copia un testo negli appunti e, se l'utente lo consente, legge lo schermo. Il sistema avvisa ogni volta che succede.
+- Un'applicazione può usare un servizio, cioè un altro pacchetto senza finestra. Parte con la prima che lo richiede, finisce dopo l'ultima e sa sempre chi gli sta chiedendo qualcosa. Il kit contiene un modello per il servizio e uno per chi lo usa.
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
 
 ![Finestra «Contatore» su NOVA OS, con i pulsanti Aggiungi e Azzera](docs/development/kit-contatore.jpg)
@@ -622,6 +624,10 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 ![Finestra «Colori dello schermo» su NOVA OS, prima senza il permesso e poi con l'immagine dello schermo e il colore incollato](docs/development/kit-colori.jpg)
 
 *Schermata reale in QEMU: il modello `schermo` del kit. A sinistra senza il permesso, a destra dopo aver letto lo schermo, copiato il colore con il pulsante e incollato con Ctrl+V.*
+
+![Finestra «Parole» su NOVA OS, con un testo scritto e «Parole: 2. Testi contati finora: 2.»](docs/development/kit-servizio.jpg)
+
+*Schermata reale in QEMU: il modello `cliente` del kit. Le parole le conta un altro pacchetto, il servizio, che ricorda quanti testi ha ricevuto.*
 
 **Limiti:** NOVA OS non ha ancora un proprio archivio di applicazioni. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. RustyStore non controlla se il certificato di un archivio è stato revocato.
 
@@ -713,6 +719,12 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 ![Frase cambiata all'accensione e documenti cifrati aperti dal supporto di riparazione](docs/design/prototipo/nova-os-cifratura-cambio.jpg)
 
 *Cambio della frase e riparazione di un disco danneggiato, in QEMU.*
+
+- Si installa anche nei computer non recenti, senza firmware UEFI. Lì occupa tutto il disco, e una versione nuova si installa solo dal supporto. Provato in QEMU, in un computer simulato del 2008.
+
+![Scelta del disco in un computer senza firmware UEFI: resta solo «Su tutto il disco», e la finestra spiega perché](docs/design/prototipo/nova-os-senza-uefi.jpg)
+
+*Schermata reale in QEMU, in un computer senza UEFI.*
 
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.

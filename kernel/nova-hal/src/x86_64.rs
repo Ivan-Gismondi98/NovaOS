@@ -38,7 +38,7 @@ pub use keyboard::KeyboardController;
 #[cfg(test)]
 pub(crate) use paging::Native;
 pub use paging::{AddressSpace, activate_space, enable_protections};
-pub use pci::PciPorts;
+pub use pci::{DevicePorts, PciPorts};
 pub use processors::{
     controller_of, flush_all_processors, is_online, online_processors, processor_index,
     stop_other_processors, wake_processor,

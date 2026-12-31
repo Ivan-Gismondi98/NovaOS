@@ -510,11 +510,15 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0360](0360-nome-del-sito-nascosto.md) | Nome del sito nascosto a chi osserva la rete, se il sito lo permette | Da rivedere |
 | [0361](0361-attese-del-disco-nei-programmi-linux.md) | Programmi Linux: un thread che aspetta il disco non ferma gli altri | Da rivedere |
 | [0358](0358-consigli-con-regole-fisse.md) | Consigli su risorse e sicurezza con regole fisse | Da rivedere |
+| [0362](0362-installazione-senza-uefi.md) | Installazione sul disco dei computer senza UEFI: tutto il disco, una sola versione, niente aggiornamenti | Da rivedere |
+| [0363](0363-servizi-delle-applicazioni.md) | Servizi scritti da chi sviluppa, usati dalle applicazioni che li richiedono | Da rivedere |
+| [0364](0364-servizio-dei-file-piu-pronto.md) | Il servizio dei file serve solo chi chiede e ricorda ciò che ha appena letto | Da rivedere |
 | [0370](0370-web-shield.md) | Web Shield: tracciatori fermati dal motore, avvisi su nomi, password e file ingannevoli | Da rivedere |
 | [0371](0371-un-motore-per-ogni-sito.md) | Un motore isolato per ogni sito, con i soli cookie di quel sito | Da rivedere |
 | [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |
 | [0381](0381-nova-assistant.md) | NOVA Assistant esegue solo ciò che scrive l'utente | Da rivedere |
 | [0382](0382-riordino-delle-cartelle.md) | Un riordino sposta solo ciò che l'utente ha visto e confermato | Da rivedere |
 | [0383](0383-ai-per-le-applicazioni.md) | Le applicazioni possono fare domande al modello locale, con un permesso | Da rivedere |
+| [0384](0384-porte-usb-1-intel.md) | Porte USB 1.1 con controller UHCI: il kernel usa le porte al posto del driver | Da rivedere |
 | [0400](0400-cambio-della-frase-e-riparazione.md) | Cambio della frase del disco e riparazione dei documenti cifrati | Piano approvato, dettagli da rivedere |
 | [0402](0402-connessioni-con-computer-lontani.md) | Connessioni con computer lontani: memoria che cresce quando serve | Da rivedere |

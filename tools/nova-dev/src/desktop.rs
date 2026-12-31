@@ -13,7 +13,10 @@ use crate::interaction::User;
 use crate::scenario::Interface;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
-use crate::{Error, components, crafts, engine, host_text, hotplug, linux, network, usb, volume};
+use crate::{
+    Error, components, crafts, engine, host_text, hotplug, installation, linux, network, usb,
+    volume,
+};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
@@ -173,6 +176,8 @@ pub(crate) enum Script {
     Setup,
     /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
     SpokenSetup,
+    /// Come [`Self::Setup`], in un computer senza firmware UEFI.
+    OldSetup,
     /// Come [`Self::Setup`], con i documenti cifrati, e poi il primo avvio dal disco.
     EncryptedSetup,
     Repair,
@@ -255,6 +260,7 @@ impl Script {
             Self::VaultCopy => "rustyvault-copia",
             Self::Setup => "installazione-guidata",
             Self::SpokenSetup => "installazione-voce",
+            Self::OldSetup => "installazione-bios",
             Self::EncryptedSetup => "installazione-cifrata",
             Self::Repair => "riparazione-guidata",
             Self::EncryptedRepair => "riparazione-cifrata",
@@ -657,6 +663,11 @@ pub(crate) fn check_setup(directory: &Path, log: &Path, end: Instant) -> Result<
     check(Script::Setup, directory, log, end)
 }
 
+pub(crate) fn check_old_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    installation::start_from_disk(directory, log, end)?;
+    check(Script::OldSetup, directory, log, end)
+}
+
 pub(crate) fn check_spoken_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::SpokenSetup, directory, log, end)
 }
@@ -692,7 +703,12 @@ fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(
         script,
         Script::Files | Script::Copies | Script::Repairs | Script::Repair | Script::EncryptedRepair
     );
-    let count = if has_usb { 4 } else { 3 };
+    let count = match script {
+        // Anche la tastiera e il mouse della scheda madre.
+        Script::OldSetup => 5,
+        _ if has_usb => 4,
+        _ => 3,
+    };
     wait_for(log, &format!("Dispositivi di input pronti: {count}"), end)?;
     let expected = expected(directory);
     let actions = fs::read_to_string(expected.join("azioni.txt"))?;

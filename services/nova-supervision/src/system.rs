@@ -22,6 +22,8 @@ pub const BOOT_PARTITION: u32 = 5;
 pub const MACHINE: u32 = 6;
 /// Il firmware impone Secure Boot, se si sa. Dati: un byte, zero se non lo fa.
 pub const SECURE_BOOT: u32 = 7;
+/// Il computer è partito con il firmware tradizionale, precedente all'UEFI. Senza dati.
+pub const WITHOUT_UEFI: u32 = 8;
 
 /// Codice con cui il programma iniziale chiede al kernel di riavviare il computer.
 pub const RESTART_CODE: u32 = 2;

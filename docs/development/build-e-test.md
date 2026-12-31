@@ -243,6 +243,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `chiavetta` | [Dischi USB](../drivers/usb.md#dischi) collegati e tolti mentre la macchina è accesa, con errori e rallentamenti |
 | `chiavetta-usb2` | Gli stessi dischi con il [controller USB dei computer meno recenti](../drivers/usb.md#computer-meno-recenti) |
 | `usb1`, `chiavetta-usb1` | Le prove di `usb` e `chiavetta` con un controller USB 1.1 |
+| `usb1-intel`, `chiavetta-usb1-intel` | Le stesse prove con il controller USB 1.1 dei computer Intel, i cui registri si raggiungono [con le porte](../kernel/dispositivi.md#registri-raggiunti-con-le-porte) |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
 | `schermo-blocco` | [Messaggi del kernel sullo schermo](../kernel/hal.md#messaggi-sullo-schermo), poi il motivo di un blocco, letti da due immagini dello schermo di QEMU |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
@@ -257,7 +258,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `caratteri` | [Pacchetti di caratteri](../apps/pacchetti.md#caratteri) alterati, incompleti o di altri rifiutati; quelli validi installati, prestati in sola lettura, aggiornati e rimossi |
-| `kit` | Quattro applicazioni create, provate, compilate e firmate senza rete con il solo [kit](kit-applicazioni.md), poi installate e usate con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti, e una finestra che fa domande al modello locale, senza e con il permesso |
+| `kit` | Cinque applicazioni e un servizio creati, provati, compilati e firmati senza rete con il solo [kit](kit-applicazioni.md), poi installati e usati con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, e un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti. La quarta fa domande al servizio, che parte con lei, resta uno solo con due finestre aperte e finisce dopo l'ultima. La quinta fa domande al modello locale, senza e con il permesso |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |
 | `installazione-nvme` | Lo stesso avvio da un disco NVMe |
@@ -277,6 +278,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `riparazione-guidata` | [Riparazione guidata](../boot/supporto.md#riparazione-guidata) dal supporto, con mouse e tastiera, di un disco che non si avvia più, dopo aver copiato i documenti su una chiavetta |
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
+| `supporto-bios`, `installazione-bios`, `recupero-bios` | Installazione, anche guidata, e riparazione in un computer [senza UEFI](../boot/supporto.md#computer-senza-uefi), con disco SATA e porte USB 2.0 |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
 | `versione-nuova`, `versione-errata`, `versione-danneggiata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
 | `avvio-protetto` | [Avvio protetto](../boot/versioni-del-sistema.md#avvio-protetto): dieci dischi alterati rifiutati con Secure Boot, due per il volume del sistema, poi quello intatto che si avvia fino in fondo |

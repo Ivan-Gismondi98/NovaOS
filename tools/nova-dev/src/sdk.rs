@@ -171,11 +171,15 @@ fn vendor(kit: &Kit) -> Result<(), Error> {
 pub(crate) const COUNTER: &str = "contatore";
 pub(crate) const RECORDER: &str = "registratore";
 const COLORS: &str = "colori";
+const WORDS: &str = "conta-parole";
+const TEXT: &str = "parole";
 const QUESTIONS: &str = "domande";
-const EXAMPLES: [(&str, &str); 4] = [
+const EXAMPLES: [(&str, &str); 6] = [
     (COUNTER, "finestra"),
     (RECORDER, "suono"),
     (COLORS, "schermo"),
+    (WORDS, "servizio"),
+    (TEXT, "cliente"),
     (QUESTIONS, "domanda"),
 ];
 
@@ -292,6 +296,17 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
         user.wait(result)?;
         close(&mut user, number)?;
     }
+    // Un testo contato dal servizio. Il numero dei testi cambia ogni volta: un errore invece resterebbe uguale.
+    for number in [9, 10] {
+        open(&mut user, number)?;
+        for key in ["n", "spc", "o", "tab"] {
+            change(&mut user, key)?;
+        }
+        for _ in 0..number - 7 {
+            change(&mut user, "spc")?;
+        }
+        close(&mut user, number)?;
+    }
     Ok(())
 }
 
@@ -320,7 +335,7 @@ fn close(user: &mut User<'_>, number: usize) -> Result<(), Error> {
     save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
     let closed = user.keys(&["alt", "f4"]);
     // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
-    if number < 8 {
+    if number < 10 {
         closed?;
     }
     user.wait_count("Applicazione del kit chiusa", number)

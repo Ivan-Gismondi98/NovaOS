@@ -14,6 +14,7 @@ use nova_rt::{CallError, Rights};
 use nova_sealed_volume::Seal;
 use nova_supervision::system::{
     BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, SECURE_BOOT, START,
+    WITHOUT_UEFI,
 };
 
 use crate::Error;
@@ -65,6 +66,8 @@ pub struct Resources {
     pub boot: Option<Guid>,
     /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente se non si sa.
     pub secure_boot: Option<bool>,
+    /// Falso se il computer è partito con il firmware tradizionale: avvia sempre la prima versione del sistema.
+    pub has_uefi: bool,
     /// Permette di sapere quante risorse del computer sono in uso.
     pub machine: Option<Handle>,
     pub pages: u64,
@@ -82,6 +85,7 @@ impl Resources {
             seal: None,
             boot: None,
             secure_boot: None,
+            has_uefi: true,
             machine: None,
             pages: 0,
         };
@@ -110,6 +114,7 @@ impl Resources {
                     };
                     resources.secure_boot = Some(*is_active != 0);
                 }
+                (PROTOCOL, WITHOUT_UEFI, None) => resources.has_uefi = false,
                 (PROTOCOL, PROGRAM, Some(program)) => {
                     let name = str::from_utf8(data).map_err(|_| Error::Reply)?;
                     resources.programs.insert(name.into(), Program(program));

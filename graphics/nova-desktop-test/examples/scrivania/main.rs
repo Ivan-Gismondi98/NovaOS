@@ -5316,6 +5316,10 @@ fn main() -> Outcome {
             let actions = setup::install(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
+        Some("installazione-bios") => {
+            let actions = setup::install_without_uefi(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
         Some("installazione-voce") => {
             let actions = setup::install_by_ear(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);

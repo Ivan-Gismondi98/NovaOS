@@ -145,9 +145,25 @@ fn optional_data_can_be_missing() {
 fn an_unknown_protection_is_not_reported() {
     let state = |number| optional(|info| info.secure_boot = number, |info| info.secure_boot());
     assert_eq!([0, 1, 2].map(state), [None, Some(false), Some(true)]);
-    for number in [3, u32::MAX] {
+    for number in [4, u32::MAX] {
         assert_eq!(state(number), None);
     }
+}
+
+#[test]
+fn without_uefi_there_is_no_secure_boot() {
+    let old = secure_boot::WITHOUT_UEFI;
+    assert_eq!(secure_boot::from_number(old), Some(false));
+    let has_uefi = |number| {
+        optional(
+            |info| info.secure_boot = number,
+            |info| Some(info.has_uefi()),
+        )
+    };
+    assert_eq!(
+        [0, 1, 2, old].map(has_uefi),
+        [true, true, true, false].map(Some)
+    );
 }
 
 #[test]

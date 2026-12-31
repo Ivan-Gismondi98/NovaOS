@@ -28,7 +28,7 @@ Prima del 2009 circa un controller EHCI usava solo i dispositivi veloci. Tastier
 
 ## Conseguenze
 
-- I computer Intel precedenti al 2009 circa restano senza tastiera USB, se il firmware non la simula come PS/2.
+- I computer Intel precedenti al 2009 circa restano senza tastiera USB, se il firmware non la simula come PS/2. Il driver che mancava è nella decisione [0384](0384-porte-usb-1-intel.md).
 - L'audio USB non funziona su questi controller, come su EHCI.
 - A 12 Mbit/s una chiavetta legge al massimo circa 1 MB al secondo.
 

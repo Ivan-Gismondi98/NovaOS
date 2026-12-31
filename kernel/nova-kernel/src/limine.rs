@@ -280,14 +280,14 @@ pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
     if let Some(date) = BOOT_DATE.response() {
         info.date = date.seconds;
     }
-    let is_active = match FIRMWARE_TYPE.response() {
-        // Prima dell'UEFI Secure Boot non esisteva.
-        Some(FirmwareType { kind: 0, .. }) => Some(false),
-        _ => SYSTEM_TABLE
-            .response()
-            .and_then(|table| firmware::secure_boot(physical(table.address, &info), &info)),
+    info.secure_boot = match FIRMWARE_TYPE.response() {
+        Some(FirmwareType { kind: 0, .. }) => secure_boot::WITHOUT_UEFI,
+        _ => secure_boot::number(
+            SYSTEM_TABLE
+                .response()
+                .and_then(|table| firmware::secure_boot(physical(table.address, &info), &info)),
+        ),
     };
-    info.secure_boot = secure_boot::number(is_active);
     if let Some(executable) = EXECUTABLE_FILE.response() {
         // SAFETY: il protocollo garantisce un puntatore valido alla descrizione del file.
         info.boot_partition = unsafe { &*executable.file }.partition_id;

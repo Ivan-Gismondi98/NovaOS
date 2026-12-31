@@ -28,6 +28,7 @@ use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Label, Seed};
 use nova_fat::FatFileSystem;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
+use nova_file_server::recent::RecentDisk;
 use nova_file_server::saved::Stage;
 use nova_file_server::{Client, Memory, Outcome, Server};
 use nova_filesystem::Ext4FileSystem;
@@ -59,10 +60,10 @@ const DISK_FAILED: u32 = 2;
 
 /// Filesystem della partizione.
 enum Files {
-    Ext4(Box<Ext4FileSystem<Partition>>),
-    Fat(Box<FatFileSystem<Partition>>),
+    Ext4(Box<Ext4FileSystem<RecentDisk<Partition>>>),
+    Fat(Box<FatFileSystem<RecentDisk<Partition>>>),
     /// Solo in lettura.
-    Ntfs(Box<NtfsFileSystem<Partition>>),
+    Ntfs(Box<NtfsFileSystem<RecentDisk<Partition>>>),
     /// Il disco è stato preparato, e non c'è altro da fare.
     Prepared,
 }
@@ -160,11 +161,14 @@ fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
     } else if kind != owner::MOUNT {
         return Err(Error::Request);
     } else if nova_filesystem::is_present(&mut disk)? {
-        Files::Ext4(Box::new(Ext4FileSystem::mount(disk, now)?))
+        Files::Ext4(Box::new(Ext4FileSystem::mount(RecentDisk::new(disk), now)?))
     } else if nova_ntfs::is_present(&mut disk)? {
-        Files::Ntfs(Box::new(NtfsFileSystem::mount(disk)?))
+        Files::Ntfs(Box::new(NtfsFileSystem::mount(RecentDisk::new(disk))?))
     } else {
-        Files::Fat(Box::new(FatFileSystem::mount_to_change(disk, now)?))
+        Files::Fat(Box::new(FatFileSystem::mount_to_change(
+            RecentDisk::new(disk),
+            now,
+        )?))
     };
     let is_read_only = match &files {
         Files::Ext4(files) => files.is_read_only(),
@@ -244,14 +248,21 @@ fn serve<F: FileSystem>(
     let mut numbers = vec![0; MAX_WAIT];
     // Momento della prima modifica non ancora permanente.
     let mut changed: Option<Duration> = None;
+    // Il primo da guardare: zero è il proprietario, poi ci sono i client.
+    let mut next = 0;
     loop {
         let timeout = changed.map(|start| {
             let end = start + LONGEST;
             IDLE.min(end.saturating_sub(nova_rt::now()))
         });
+        let count = connections.len() + 1;
         let ready = {
+            let mut handles = Vec::with_capacity(count);
             let channels = connections.iter().map(|connection| &connection.channel.0);
-            let handles: Vec<_> = core::iter::once(&owner.0).chain(channels).collect();
+            handles.extend(core::iter::once(&owner.0).chain(channels));
+            // Risponde il primo pronto dell'elenco: chi è appena stato servito passa in fondo, così nessuno blocca gli altri.
+            next %= handles.len();
+            handles.rotate_left(next);
             wait_with(&mut numbers, &handles, timeout)
         };
         if ready == Err(CallError::TimedOut) || timeout == NOW {
@@ -262,55 +273,40 @@ fn serve<F: FileSystem>(
                 mem::forget(connections);
                 return Err(error);
             }
-            changed = None;
+            changed = server.is_changed().then(nova_rt::now);
             if let Some(keeper) = &keeper {
                 keeper.save_all(&server, &connections);
             }
         }
 
-        match owner.receive(&mut buffer, NOW) {
-            Ok(received) => {
-                if connections.len() < MAX_CLIENTS
-                    && let Some(connection) = accept(&mut server, received, &buffer, &connections)
-                {
-                    if let Some(keeper) = &keeper {
-                        keeper.add(&connection, &server);
-                    }
-                    connections.push(connection);
-                }
-            }
-            Err(CallError::TimedOut) => {}
-            // Senza proprietario nessuno può più chiedere nulla.
-            Err(_) => {
-                drop(connections);
-                *is_changed = server.is_changed();
-                return Ok(server.into_inner());
-            }
-        }
-
-        // Una richiesta per ogni client, così nessuno blocca gli altri.
-        let mut index = 0;
-        while index < connections.len() {
+        let place = match ready {
+            Ok(ready) => (next + ready) % count,
+            Err(CallError::TimedOut) => continue,
+            // Non si sa chi è pronto: si chiede a uno per volta.
+            Err(_) => next,
+        };
+        next = place + 1;
+        if let Some(index) = place.checked_sub(1) {
             let has_room = connections.len() < MAX_CLIENTS;
-            let connection = &mut connections[index];
             match answer(
                 &mut server,
-                connection,
+                &mut connections[index],
                 keeper.as_ref(),
                 &mut buffer,
                 has_room,
             ) {
-                Answer::Continue(None) => index += 1,
+                Answer::Continue(None) => {}
                 Answer::Continue(Some((channel, client))) => {
                     let connection = Connection::new(channel, client, &connections);
                     if let Some(keeper) = &keeper {
                         keeper.add(&connection, &server);
                     }
                     connections.push(connection);
-                    index += 1;
                 }
                 Answer::Leave => {
                     let connection = connections.remove(index);
+                    // Il suo posto è di chi lo seguiva.
+                    next = place;
                     if let Some(keeper) = &keeper {
                         keeper.remove(connection.place);
                     }
@@ -322,6 +318,27 @@ fn serve<F: FileSystem>(
                 keeper::hand_over();
                 mem::forget(connections);
                 return Err(FileError::Device);
+            }
+        } else {
+            match owner.receive(&mut buffer, NOW) {
+                Ok(received) => {
+                    if connections.len() < MAX_CLIENTS
+                        && let Some(connection) =
+                            accept(&mut server, received, &buffer, &connections)
+                    {
+                        if let Some(keeper) = &keeper {
+                            keeper.add(&connection, &server);
+                        }
+                        connections.push(connection);
+                    }
+                }
+                Err(CallError::TimedOut) => {}
+                // Senza proprietario nessuno può più chiedere nulla.
+                Err(_) => {
+                    drop(connections);
+                    *is_changed = server.is_changed();
+                    return Ok(server.into_inner());
+                }
             }
         }
         changed = server

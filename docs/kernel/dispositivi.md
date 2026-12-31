@@ -16,7 +16,7 @@ Una regione può cominciare a metà di una pagina: il driver ne riceve l'indiriz
 
 ## Controller USB usati dal firmware
 
-Il firmware può usare un controller USB 2.0 per far funzionare la tastiera prima del sistema. Alla prima apertura di un controller EHCI il kernel gli chiede di lasciarlo e attende fino a mezzo secondo. Se il firmware non risponde, il kernel lo esclude comunque.
+Il firmware può usare un controller USB 2.0 per far funzionare la tastiera prima del sistema. Alla prima apertura di un controller EHCI il kernel gli chiede di lasciarlo e attende fino a mezzo secondo. Se il firmware non risponde, il kernel lo esclude comunque. Da un controller UHCI lo esclude subito, perché per quel tipo la richiesta non esiste.
 
 ## Collegamento a computer acceso
 
@@ -48,7 +48,7 @@ Sono rifiutati, con un messaggio sulla seriale, i dispositivi che contengono alt
 | `MapDeviceMemory` | Aggiunge memoria contigua condivisa con il dispositivo, contata tra le pagine del processo |
 | `AttachMemory`, `DetachMemory` | Consente e toglie al dispositivo una [memoria condivisa](memoria-condivisa.md) tra programmi |
 | `ConnectInterrupt` | Collega un interrupt del dispositivo a un evento |
-| `ReadPort`, `WritePort` | Legge e scrive un byte del controller PS/2 |
+| `ReadPort`, `WritePort` | Legge e scrive un byte del controller PS/2, o un registro di un controller UHCI |
 
 L'handle di un dispositivo ha due diritti: `OPEN` per usarlo e `USE_MEMORY` per fargli raggiungere la memoria. Il secondo serve anche agli interrupt, che sono scritture in memoria.
 
@@ -58,7 +58,17 @@ La **tabella degli interrupt** resta riservata al kernel: chi la modifica può f
 
 Il controller di tastiera e mouse dei portatili non è un dispositivo PCI. Il kernel lo cerca all'avvio e, se risponde, lo presenta con un indirizzo che nessun dispositivo può avere, `00:32.0`, e una classe da tastiera. Non ha regioni, interrupt né accesso alla memoria.
 
-`ReadPort` e `WritePort` valgono solo per questo dispositivo, e indicano una delle sue due porte: dati o comandi. Il kernel rifiuta i comandi che non servono a tastiera e mouse, perché lo stesso controller può anche riavviare il computer.
+Per questo dispositivo `ReadPort` e `WritePort` indicano una delle sue due porte: dati o comandi. Il kernel rifiuta i comandi che non servono a tastiera e mouse, perché lo stesso controller può anche riavviare il computer.
+
+## Registri raggiunti con le porte
+
+I controller USB 1.1 di tipo UHCI non hanno registri in memoria. Un programma non può usare le porte del processore, quindi `ReadPort` e `WritePort` lo fanno al suo posto. Il driver indica regione, posizione e larghezza, e il kernel:
+
+- accetta solo un controller UHCI presente all'avvio, consegnato a quel driver;
+- rifiuta ciò che esce dalla regione, che non è allineato o che non è largo 1, 2 o 4 byte;
+- non usa mai le porte sotto `0x400`, quelle della configurazione PCI e quelle dichiarate anche da un altro dispositivo.
+
+La scelta e le alternative sono nella decisione [0384](../decisions/0384-porte-usb-1-intel.md).
 
 ## Schermo del firmware
 

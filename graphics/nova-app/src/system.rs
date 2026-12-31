@@ -234,6 +234,19 @@ impl Microphone {
     }
 }
 
+pub(crate) fn connect_service(package: &str) -> Result<nova_app_service::Service, Error> {
+    let name = nova_app_service::service_name(package);
+    let handle = take_service(&name).and_then(Handle::from_raw);
+    let handle = handle.ok_or(Error::Denied)?;
+    Ok(nova_app_service::Service::new(Channel(handle)))
+}
+
+pub(crate) fn serve(answer: impl FnMut(&str, &[u8]) -> Vec<u8>) -> Result<(), Error> {
+    let door = take_service(nova_app_service::SERVICE).and_then(Handle::from_raw);
+    let door = Channel(door.ok_or(Error::Unavailable)?);
+    nova_app_service::serve(door, answer).map_err(|_| Error::Unavailable)
+}
+
 fn with_model(request: &ModelRequest) -> Result<Reply, Error> {
     let ask = |channel: &Channel| {
         let (kind, data) = request.encode();

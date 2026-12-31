@@ -20,40 +20,52 @@ pub struct Template {
     pub name: &'static str,
     pub description: &'static str,
     program: &'static str,
-    /// Permesso che chiede, con il motivo.
-    permission: Option<&'static str>,
+    /// Riga in più del manifesto.
+    line: Option<&'static str>,
 }
 
-pub const TEMPLATES: [Template; 5] = [
+pub const TEMPLATES: [Template; 7] = [
     Template {
         name: "finestra",
         description: "una finestra con un pulsante, che ricorda il proprio stato",
         program: include_str!("../templates/finestra.rs"),
-        permission: None,
+        line: None,
     },
     Template {
         name: "file",
         description: "apre un file scelto dall'utente, ne conta le parole e salva il risultato",
         program: include_str!("../templates/file.rs"),
-        permission: None,
+        line: None,
     },
     Template {
         name: "suono",
         description: "registra dal microfono, conserva e riproduce",
         program: include_str!("../templates/suono.rs"),
-        permission: Some("microfono: Registrare la tua voce"),
+        line: Some("permesso = microfono: Registrare la tua voce"),
     },
     Template {
         name: "schermo",
         description: "legge lo schermo e ne copia il colore negli appunti",
         program: include_str!("../templates/schermo.rs"),
-        permission: Some("schermo: Trovare il colore di ciò che vedi"),
+        line: Some("permesso = schermo: Trovare il colore di ciò che vedi"),
+    },
+    Template {
+        name: "servizio",
+        description: "senza finestra, conta le parole per le applicazioni che lo richiedono",
+        program: include_str!("../templates/servizio.rs"),
+        line: Some("tipo = servizio"),
+    },
+    Template {
+        name: "cliente",
+        description: "usa il servizio creato con il modello precedente, che si chiama conta-parole",
+        program: include_str!("../templates/cliente.rs"),
+        line: Some("richiede = conta-parole 0.1.0"),
     },
     Template {
         name: "domanda",
         description: "fa una domanda al modello linguistico del computer",
         program: include_str!("../templates/domanda.rs"),
-        permission: Some("intelligenza: Rispondere alle tue domande"),
+        line: Some("permesso = intelligenza: Rispondere alle tue domande"),
     },
 ];
 
@@ -72,8 +84,8 @@ pub fn create(kit: &Kit, folder: &Path, template: &Template) -> Result<(), Error
          editore = Il tuo nome\n\
          descrizione = Che cosa fa la tua applicazione\n"
     );
-    if let Some(permission) = template.permission {
-        manifest += &format!("permesso = {permission}\n");
+    if let Some(line) = template.line {
+        manifest += &format!("{line}\n");
     }
     // Controlla anche il nome, che Cargo accetta con le stesse regole.
     Manifest::parse(&manifest).map_err(|_| {

@@ -973,6 +973,30 @@ fn texts(desk: &mut Desk, part: Part) -> Vec<String> {
 }
 
 #[test]
+fn late_controls_do_not_move_the_keyboard_focus() {
+    let controls = Controls {
+        volume: Volume::new(40, false),
+        ..Controls::default()
+    };
+    let focused = |is_late: bool| {
+        let mut desk = Desk::new("", &["Agenda"]);
+        desk.state.called(Shortcut::Controls);
+        if !is_late {
+            desk.state.controls_read(Some(controls));
+        }
+        let mut menu = desk.view(Part::Menu);
+        menu.show_focus(&mut desk.state.face(Part::Menu));
+        desk.state.controls_read(Some(controls));
+        menu.invalidate();
+        let nodes = menu.semantics(&desk.state.face(Part::Menu));
+        let focused = nodes.iter().find(|node| node.focused);
+        focused.map(|node| node.name.clone())
+    };
+    assert_eq!(focused(false).as_deref(), Some("Volume"));
+    assert_eq!(focused(true), focused(false));
+}
+
+#[test]
 fn quick_controls_show_only_what_is_known() {
     let mut desk = Desk::new("", &["Agenda"]);
     desk.state.set_now(at(10));

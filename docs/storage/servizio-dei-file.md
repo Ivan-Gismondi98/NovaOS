@@ -40,7 +40,15 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 | Blocchi per canale | 128 |
 | Percorso | 960 byte |
 | Memoria condivisa | Una per canale, fino a 4 MiB |
-| Memoria del servizio | 12 MB per ogni volume, programma compreso |
+| Memoria del servizio | 16 MB per ogni volume, programma compreso |
+
+## Ordine e letture ripetute
+
+- Il servizio risponde a chi ha una richiesta pronta, una per volta, e chi è appena stato servito passa in fondo. I canali fermi non costano quasi nulla.
+- Ricorda fino a 4 MiB di ciò che ha letto di recente. Le scritture arrivano subito al disco, quindi uno spegnimento improvviso non fa perdere di più.
+- Un salvataggio rende permanente ciò che hanno scritto tutti. Se nel frattempo non è cambiato nulla, il successivo non arriva al disco.
+
+I motivi e le misure sono nella decisione [0364](../decisions/0364-servizio-dei-file-piu-pronto.md).
 
 ## Errori
 

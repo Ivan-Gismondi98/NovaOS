@@ -13,18 +13,20 @@ mod suspend;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use core::{mem, slice};
 
-use nova_abi::{CallError, ColorBits, DevicePort, KEYBOARD_CONTROLLER, ScreenMode};
+use nova_abi::{CallError, ColorBits, DevicePort, KEYBOARD_CONTROLLER, PortRegister, ScreenMode};
 use nova_acpi::PciConfiguration;
 use nova_boot_protocol::Framebuffer;
-use nova_hal::{Cache, DEVICE_INTERRUPTS, KeyboardController, Lock, PAGE_SIZE, PciPorts};
+use nova_hal::{
+    Cache, DEVICE_INTERRUPTS, DevicePorts, KeyboardController, Lock, PAGE_SIZE, PciPorts,
+};
 use nova_memory::Budget;
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, FirmwareLock, Function, InterruptTable,
-    Interrupts, Kind, Region, SavedConfiguration, Slot, command,
+    Interrupts, Kind, PortRange, Region, SavedConfiguration, Slot, command,
 };
 use nova_speculation::{barrier, confine};
 
@@ -41,6 +43,9 @@ pub(crate) use suspend::Suspended;
 const PROCESSOR_AREA: Range<u64> = 0xfec0_0000..0xff00_0000;
 /// Schede grafiche: il firmware può averle lasciate a mostrare l'immagine iniziale.
 const DISPLAY_CLASS: u8 = 0x03;
+/// Classe, sottoclasse e interfaccia dei controller USB 2.0 e 1.1 che il firmware può usare.
+const EHCI: u32 = 0x0c_03_20;
+const UHCI: u32 = 0x0c_03_00;
 
 struct Devices {
     configuration: DeviceConfiguration,
@@ -78,6 +83,16 @@ pub(crate) struct Device {
     /// Presente solo per il controller PS/2, che non è un dispositivo PCI: non ha configurazione, registri in memoria,
     /// interrupt né accesso alla RAM.
     ports: Option<KeyboardController>,
+    /// Il programma che lo usa può raggiungere le porte di [`Function::ports`]. Vale solo per i controller UHCI, che non
+    /// hanno altri registri: in altri dispositivi da lì si può cambiare la tabella degli interrupt.
+    has_ports: bool,
+}
+
+/// Regioni di tutti i dispositivi, in memoria e con le porte.
+#[derive(Clone, Copy)]
+struct Occupied<'a> {
+    regions: &'a [(Address, Region)],
+    ports: &'a [(Address, PortRange)],
 }
 
 /// Come si raggiunge la configurazione dei dispositivi.
@@ -189,6 +204,13 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
             regions.map(|region| (function.address, region))
         })
         .collect();
+    let ports: Vec<_> = functions
+        .iter()
+        .flat_map(|function| {
+            let ports = function.ports.into_iter().flatten();
+            ports.map(|range| (function.address, range))
+        })
+        .collect();
     let saved: Vec<_> = functions
         .iter()
         .map(|function| SavedConfiguration::read(&mut configuration, function.address, &functions))
@@ -203,7 +225,10 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
                 function,
                 saved,
                 identifier,
-                &regions,
+                Occupied {
+                    regions: &regions,
+                    ports: &ports,
+                },
                 screen,
             ))
         })
@@ -320,13 +345,13 @@ fn pause(duration: Duration) {
 }
 
 impl Device {
-    /// Dispositivo appena riconosciuto, a cui viene tolto l'accesso alla memoria. `regions` sono le regioni di tutti.
+    /// Dispositivo appena riconosciuto, a cui viene tolto l'accesso alla memoria.
     fn new(
         configuration: &mut DeviceConfiguration,
         mut function: Function,
         saved: Option<SavedConfiguration>,
         identifier: u16,
-        regions: &[(Address, Region)],
+        Occupied { regions, ports }: Occupied<'_>,
         screen: Option<Framebuffer>,
     ) -> Self {
         println!(
@@ -352,6 +377,15 @@ impl Device {
                 *slot = None;
             }
         }
+        for slot in &mut function.ports {
+            let is_shared = |range: &PortRange| {
+                let mut others = ports.iter();
+                others.any(|(address, other)| *address != function.address && range.overlaps(other))
+            };
+            *slot = slot.filter(|range| !is_shared(range));
+        }
+        let class = configuration.read(function.address, 8) >> 8;
+        let has_ports = function.kind == Kind::Device && class == UHCI;
         if function.kind == Kind::Device && function.class != DISPLAY_CLASS {
             let address = function.address;
             nova_pci::change_command(configuration, address, command::BUS_MASTER, 0);
@@ -362,7 +396,10 @@ impl Device {
             let area = screen_pages(screen);
             usable.any(|region| region.start <= area.start && area.end <= region.end)
         });
-        Self::with(function, saved, identifier, screen, None)
+        Self {
+            has_ports,
+            ..Self::with(function, saved, identifier, screen, None)
+        }
     }
 
     fn keyboard_controller(ports: KeyboardController, identifier: u16) -> Self {
@@ -382,6 +419,7 @@ impl Device {
             subclass: 0,
             kind: Kind::Device,
             regions: [None; 6],
+            ports: [None; 6],
             interrupts: None,
         };
         Self::with(function, None, identifier, None, Some(ports))
@@ -397,6 +435,7 @@ impl Device {
         Self {
             screen: Lock::new(screen),
             ports,
+            has_ports: false,
             identifier,
             announced: AtomicBool::new(false),
             saved,
@@ -499,13 +538,16 @@ impl Device {
     /// Toglie al firmware un controller USB 2.0, che può usare per tastiere e chiavette. La richiesta si trova nella
     /// configurazione, quindi il driver non può farla.
     fn exclude_firmware(&self) {
-        /// Classe, sottoclasse e interfaccia dei controller EHCI.
-        const EHCI: u32 = 0x0c_03_20;
         /// Registro con le funzionalità, all'inizio della prima regione.
         const CAPABILITIES: u64 = 8;
         const PAUSE: Duration = Duration::from_millis(5);
         const ATTEMPTS: usize = 100;
         let address = self.function.address;
+        if self.has_ports {
+            return with_configuration(|configuration| {
+                nova_pci::exclude_old_usb_firmware(configuration, address);
+            });
+        }
         let class = self.read_configuration(8).unwrap_or_default() >> 8;
         let Some(region) = self.function.regions[0]
             .filter(|region| class == EHCI && region.length >= CAPABILITIES + 4)
@@ -558,7 +600,7 @@ impl Device {
         };
         self.lose_screen();
         let address = self.function.address;
-        self.change_command(command::BUS_MASTER | command::MEMORY, 0);
+        self.change_command(command::BUS_MASTER | command::MEMORY | command::PORTS, 0);
         for _ in 0..100 {
             if !with_configuration(|configuration| saved.is_busy(configuration, address)) {
                 break;
@@ -672,6 +714,14 @@ pub(crate) struct Control {
     _charge: Charge,
 }
 
+/// Memorie condivise sottratte per sempre, perché un dispositivo che non si ripristina potrebbe ancora scriverci.
+static LOST_OBJECTS: AtomicUsize = AtomicUsize::new(0);
+
+/// Serve alle prove, che contano gli oggetti rimasti.
+pub(crate) fn lost_objects() -> usize {
+    LOST_OBJECTS.load(Ordering::Relaxed)
+}
+
 /// Memoria che il dispositivo può raggiungere.
 enum Buffer {
     /// Solo del suo driver.
@@ -739,9 +789,10 @@ impl Control {
                 // Senza ripristino resta lo stato lasciato dal firmware: ci pensa il driver.
                 device.reset();
             }
+            let ports = if device.has_ports { command::PORTS } else { 0 };
             device.change_command(
                 command::BUS_MASTER,
-                command::MEMORY | command::NO_LEGACY_INTERRUPT,
+                command::MEMORY | command::NO_LEGACY_INTERRUPT | ports,
             );
             if is_first {
                 device.exclude_firmware();
@@ -792,25 +843,54 @@ impl Control {
         Ok((address + region.start % PAGE_SIZE, region.length))
     }
 
-    fn ports(&self) -> Result<KeyboardController, CallError> {
-        self.device.ports.ok_or(CallError::Unavailable)
+    /// Porta del processore che corrisponde a un registro, se il programma può usarla.
+    fn device_port(&self, number: u64) -> Result<(DevicePorts, u16, u16), CallError> {
+        let function = &self.device.function;
+        if !self.device.has_ports {
+            return Err(CallError::Unavailable);
+        }
+        // SAFETY: si usano solo le porte calcolate qui sotto, della funzione concessa a questo programma.
+        let ports = unsafe { DevicePorts::new() }.ok_or(CallError::Unavailable)?;
+        let register = PortRegister::from_number(number).ok_or(CallError::Argument)?;
+        let region = confine(register.region.into(), function.ports.len());
+        let width = register.width.into();
+        let port = function.ports[region]
+            .and_then(|range| range.port(register.offset, width))
+            .ok_or(CallError::Argument)?;
+        // Un processore che anticipa le istruzioni non deve usare una porta non ancora controllata.
+        barrier();
+        Ok((ports, port, width))
     }
 
-    /// Legge un byte da una porta del controller PS/2.
-    pub(crate) fn read_port(&self, port: DevicePort) -> Result<u8, CallError> {
-        let ports = self.ports()?;
+    /// Legge da una porta del controller PS/2 o di un controller UHCI.
+    pub(crate) fn read_port(&self, number: u64) -> Result<u32, CallError> {
+        let Some(keyboard) = self.device.ports else {
+            let (ports, port, width) = self.device_port(number)?;
+            return Ok(ports.read(port, width));
+        };
+        let port = DevicePort::from_number(number).ok_or(CallError::Argument)?;
         Ok(match port {
-            DevicePort::Data => ports.read(),
-            DevicePort::Command => ports.status(),
+            DevicePort::Data => keyboard.read().into(),
+            DevicePort::Command => keyboard.status().into(),
         })
     }
 
-    /// Scrive un byte in una porta del controller PS/2, se non può fermare o riavviare il computer.
-    pub(crate) fn write_port(&self, port: DevicePort, value: u8) -> Result<(), CallError> {
-        let ports = self.ports()?;
+    /// Scrive in una porta. Il controller PS/2 accetta solo ciò che non può fermare o riavviare il computer.
+    pub(crate) fn write_port(&self, number: u64, value: u32) -> Result<(), CallError> {
+        let Some(keyboard) = self.device.ports else {
+            let (ports, port, width) = self.device_port(number)?;
+            if width < 4 && value >> (8 * width) != 0 {
+                return Err(CallError::Argument);
+            }
+            self.state.lock().changed = true;
+            ports.write(port, width, value);
+            return Ok(());
+        };
+        let port = DevicePort::from_number(number).ok_or(CallError::Argument)?;
+        let value = u8::try_from(value).map_err(|_| CallError::Argument)?;
         match port {
-            DevicePort::Data => ports.write(value),
-            DevicePort::Command if !ports.command(value) => return Err(CallError::Rights),
+            DevicePort::Data => keyboard.write(value),
+            DevicePort::Command if !keyboard.command(value) => return Err(CallError::Rights),
             DevicePort::Command => {}
         }
         Ok(())
@@ -1042,6 +1122,10 @@ impl Drop for Control {
                     device.function.address,
                     buffers.len()
                 );
+                let shared = buffers
+                    .iter()
+                    .filter(|buffer| matches!(buffer, Buffer::Shared(_)));
+                LOST_OBJECTS.fetch_add(shared.count(), Ordering::Relaxed);
                 mem::forget(buffers);
                 return;
             }
@@ -1054,7 +1138,7 @@ impl Drop for Control {
         }
         drop(buffers);
         isolation::report_rejected();
-        device.change_command(command::MEMORY, 0);
+        device.change_command(command::MEMORY | command::PORTS, 0);
         device.in_use.store(false, Ordering::SeqCst);
     }
 }

@@ -85,6 +85,9 @@ pub(crate) enum Devices {
     /// Come `Usb` e `UsbDisks`, con un controller per i soli dispositivi lenti.
     Usb1,
     Usb1Disks,
+    /// Come sopra, con il tipo di controller dei computer Intel.
+    IntelUsb1,
+    IntelUsb1Disks,
     /// Come [`Self::UsbDisks`], con dischi preparati da altri sistemi e usati tramite il gestore dei volumi.
     ExternalDisks,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
@@ -219,6 +222,10 @@ pub(crate) enum Medium {
     Encrypted,
     /// Una chiavetta, accanto a un'altra che non è un supporto.
     Usb,
+    /// Come sopra, in un computer senza firmware UEFI, con dischi SATA e porte USB 2.0.
+    Old,
+    /// Come sopra, con un assistente che si usa con mouse e tastiera.
+    OldWindow,
 }
 
 /// La seconda versione del sistema, quella che non è in uso all'inizio.
@@ -353,7 +360,12 @@ impl Devices {
 
     /// Vero se il computer non ha il firmware UEFI.
     pub(crate) fn is_old(self) -> bool {
-        matches!(self, Self::Portable { is_old: true, .. })
+        matches!(
+            self,
+            Self::Portable { is_old: true, .. }
+                | Self::Blank(Medium::Old | Medium::OldWindow)
+                | Self::Damaged(Medium::Old)
+        )
     }
 
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
@@ -365,7 +377,7 @@ impl Devices {
     pub(crate) fn has_assistant(self) -> bool {
         matches!(
             self,
-            Self::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
+            Self::Blank(Medium::Window | Medium::Voice | Medium::Encrypted | Medium::OldWindow)
                 | Self::Damaged(Medium::Window | Medium::Encrypted)
         )
     }
@@ -1956,6 +1968,54 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "usb1-intel",
+        description: "gli stessi dispositivi con un controller USB 1.1 dei computer Intel, che si usa con le porte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelUsb1,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Porte degli altri dispositivi rifiutate",
+            "Tastiera USB provata",
+            "Mouse USB provato",
+            "Mouse USB tolto",
+            "Tavoletta USB provata",
+            "Tastiera provata dietro un concentratore",
+            "Mouse provato dietro due concentratori",
+            "Concentratore tolto con il mouse",
+            "Tastiera USB ricollegata",
+            "Driver USB sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "chiavetta-usb1-intel",
+        description: "le stesse chiavette con un controller USB 1.1 dei computer Intel",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelUsb1Disks,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "disco pronto, 8 MiB",
+            "Chiavetta letta e scritta",
+            "Errori della chiavetta provati",
+            "Tastiera provata con la chiavetta ferma",
+            "Chiavetta tolta",
+            ": 46f4:0001, disco",
+            "disco pronto, 8 MiB, in sola lettura",
+            "Seconda chiavetta provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "schermo-avvio",
         description: "immagini sullo schermo lasciato dal firmware, senza un driver della scheda",
         program: Program::Kernel,
@@ -2245,6 +2305,13 @@ pub(crate) const ALL: &[Scenario] = &[
             "Applicazione del kit avviata",
             "Modello linguistico: file, rete e altri programmi negati",
             "Risposta completa. Può contenere errori",
+            "Applicazione del kit chiusa",
+            "Un servizio non si apre da solo",
+            "Applicazione del kit avviata",
+            "Servizio finito. Testi contati: 2",
+            "Applicazione del kit chiusa",
+            "Applicazione del kit avviata",
+            "Servizio finito. Testi contati: 3",
             "Applicazione del kit chiusa",
             "Scrivania terminata: exit code: 0",
             "Sistema chiuso",
@@ -2545,6 +2612,69 @@ pub(crate) const ALL: &[Scenario] = &[
             "Versione del sistema: 1.0.0",
             "Sistema chiuso",
             KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "supporto-bios",
+        description: "la stessa chiavetta installa il sistema in un computer senza firmware UEFI, che riparte dal disco",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank(Medium::Old),
+        processor: Processor::Old,
+        processors: 2,
+        exit_code: 0,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Supporto trovato su un disco USB",
+            "Computer senza firmware UEFI",
+            "NOVA OS installato: 1.0.0",
+            "Secure Boot: spento",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+        ],
+    },
+    Scenario {
+        name: "installazione-bios",
+        description: "installazione con mouse e tastiera in un computer senza firmware UEFI, su tutto il disco",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank(Medium::OldWindow),
+        processor: Processor::Old,
+        processors: 2,
+        exit_code: 0,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Servizio grafico pronto",
+            "Computer senza firmware UEFI",
+            "Dischi esaminati: 2",
+            "Installazione confermata",
+            "NOVA OS installato: 1.0.0",
+            "Secure Boot: spento",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+        ],
+    },
+    Scenario {
+        name: "recupero-bios",
+        description: "il supporto ripara un disco che non si avvia più in un computer senza firmware UEFI",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Damaged(Medium::Old),
+        processor: Processor::Old,
+        processors: 2,
+        exit_code: 0,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Computer senza firmware UEFI",
+            "Tabella delle partizioni ricostruita",
+            "Dati riparati: ",
+            "NOVA OS reinstallato: 1.0.0",
+            "Secure Boot: spento",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
         ],
     },
     Scenario {

@@ -18,6 +18,9 @@ pub const EXTERNAL: u32 = 5;
 /// Fine della risposta a [`FIND`].
 pub const FOUND: u32 = 6;
 
+/// Il computer è partito senza firmware UEFI: il disco va reso avviabile allo stesso modo. Arriva prima di [`START`].
+pub const WITHOUT_UEFI: u32 = 7;
+
 /// Nome del modulo che contiene l'assistente.
 pub const MODULE: &str = "assistente";
 /// Nome del modulo con il servizio grafico. Se c'è, l'assistente è un programma con la libreria standard: riceve il canale

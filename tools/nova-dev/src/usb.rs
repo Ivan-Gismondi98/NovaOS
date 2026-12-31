@@ -12,13 +12,14 @@ use crate::{Error, disk};
 
 /// Nome del controller nella macchina virtuale.
 pub(crate) const CONTROLLER: &str = "usb";
-const KEYBOARD: (&str, &str) = ("tastiera", "usb-kbd");
-const MOUSE: (&str, &str) = ("mouse", "usb-mouse");
-/// Dispositivi presenti all'avvio: nome e tipo.
+const KEYBOARD: (&str, &str) = ("tastiera", "usb-kbd,port=1");
+const MOUSE: (&str, &str) = ("mouse", "usb-mouse,port=2");
+/// Dispositivi presenti all'avvio: nome e tipo. Senza una porta precisa QEMU aggiunge un concentratore prima di usare
+/// l'ultima.
 pub(crate) const DEVICES: [(&str, &str); 2] = [KEYBOARD, MOUSE];
 /// Come sopra, per lo scenario con le chiavette.
 pub(crate) const DISK_DEVICES: [(&str, &str); 2] =
-    [KEYBOARD, ("chiavetta", "usb-storage,drive=disco0")];
+    [KEYBOARD, ("chiavetta", "usb-storage,port=2,drive=disco0")];
 
 /// Cuffie dello scenario `audio-usb`, le prime presenti all'avvio. Ognuna scrive ciò che suona in un file.
 pub(crate) const HEADPHONES: [(&str, &str); 2] = [
@@ -41,12 +42,17 @@ pub(crate) fn oldest_controller() -> String {
     format!("pci-ohci,id={CONTROLLER},num-ports=4")
 }
 
+/// Controller USB 1.1 dei computer Intel, con due sole porte. I suoi registri non sono in memoria.
+pub(crate) fn oldest_intel_controller() -> String {
+    format!("piix3-usb-uhci,id={CONTROLLER}")
+}
+
 /// Dispositivo presente all'avvio.
 pub(crate) fn attached((name, kind): (&str, &str)) -> String {
     format!("{kind},id={name},bus={CONTROLLER}.0")
 }
 
-/// Il tipo può essere seguito da altre proprietà, come "usb-hub,port=4".
+/// Il tipo può essere seguito da altre proprietà, come "usb-hub,port=1".
 pub(crate) fn plug(qmp: &mut Qmp, (name, kind): (&str, &str)) -> Result<(), Error> {
     let mut properties = kind.split(',');
     let driver = properties.next().unwrap_or_default();
@@ -124,7 +130,7 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     unplug(&mut qmp, MOUSE)?;
 
     wait("Mouse USB tolto")?;
-    plug(&mut qmp, ("tavoletta", "usb-tablet"))?;
+    plug(&mut qmp, ("tavoletta", "usb-tablet,port=2"))?;
     wait("0627:0001, tavoletta")?;
     wait_reading(&mut qmp, "QEMU HID Tablet", end)?;
     let position = |x, y| [axis("abs", "x", x), axis("abs", "y", y)];
@@ -135,20 +141,21 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
 
     wait("Tavoletta USB provata")?;
     let wait_count = |message: &str, count| wait_count(log, message, count, end);
-    plug(&mut qmp, ("concentratore", "usb-hub,port=4"))?;
-    wait_count("0409:55aa, concentratore", 1)?;
+    // Il concentratore prende il posto della tastiera: alcuni controller hanno solo due porte.
     unplug(&mut qmp, KEYBOARD)?;
     wait_count("libera", 2)?;
-    let keyboard = (KEYBOARD.0, "usb-kbd,port=4.1");
+    plug(&mut qmp, ("concentratore", "usb-hub,port=1"))?;
+    wait_count("0409:55aa, concentratore", 1)?;
+    let keyboard = (KEYBOARD.0, "usb-kbd,port=1.1");
     plug(&mut qmp, keyboard)?;
     wait(".1: 0627:0001, tastiera")?;
     send(&mut qmp, &[key("a", true)])?;
     send(&mut qmp, &[key("a", false)])?;
 
     wait("Tastiera provata dietro un concentratore")?;
-    plug(&mut qmp, ("secondo", "usb-hub,port=4.2"))?;
+    plug(&mut qmp, ("secondo", "usb-hub,port=1.2"))?;
     wait_count("0409:55aa, concentratore", 2)?;
-    plug(&mut qmp, (MOUSE.0, "usb-mouse,port=4.2.3"))?;
+    plug(&mut qmp, (MOUSE.0, "usb-mouse,port=1.2.3"))?;
     wait(".2.3: 0627:0001, mouse")?;
     wait_reading(&mut qmp, "QEMU HID Mouse", end)?;
     let [x, y] = moved(3, 4);
@@ -243,9 +250,9 @@ fn replace_disk(
     unplug(&mut qmp, DISK_DEVICES[1])?;
     wait("Chiavetta tolta")?;
     if has_hub {
-        plug(&mut qmp, ("concentratore", "usb-hub,port=4"))?;
+        plug(&mut qmp, ("concentratore", "usb-hub,port=2"))?;
         wait("0409:55aa, concentratore")?;
-        plug(&mut qmp, ("seconda", "usb-storage,port=4.1,drive=disco1"))?;
+        plug(&mut qmp, ("seconda", "usb-storage,port=2.1,drive=disco1"))?;
     } else {
         plug(&mut qmp, ("seconda", "usb-storage,drive=disco1"))?;
     }

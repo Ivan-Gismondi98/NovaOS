@@ -23,7 +23,7 @@ use nova_partition::Guid;
 use nova_recovery::{Damage, Losses};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle};
-use nova_supervision::rescue::{DISK, MEDIUM, PROTOCOL, RESTART_CODE, START};
+use nova_supervision::rescue::{DISK, MEDIUM, PROTOCOL, RESTART_CODE, START, WITHOUT_UEFI};
 use nova_vfs::FileSystem;
 
 #[global_allocator]
@@ -69,6 +69,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     };
     let mut medium = None;
     let mut disks = Vec::new();
+    let mut has_uefi = true;
     loop {
         let received = match owner.receive(&mut [], TIMEOUT) {
             Ok(received) => received,
@@ -82,6 +83,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
         match (received.protocol, received.kind, handle) {
             (PROTOCOL, MEDIUM, Some(handle)) => medium = Some(open(handle)),
             (PROTOCOL, DISK, Some(handle)) => disks.push(open(handle)),
+            (PROTOCOL, WITHOUT_UEFI, None) => has_uefi = false,
             (PROTOCOL, START, None) => break,
             _ => panic!("richiesta inattesa"),
         }
@@ -99,7 +101,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
         medium.is_read_only() && medium.write(0, &[0; 512]).is_err(),
         "supporto modificabile"
     );
-    if let Err(problem) = work(&mut medium, disk, target) {
+    if let Err(problem) = work(&mut medium, disk, target, has_uefi) {
         panic!("operazione non riuscita: {problem:?}");
     }
     nova_rt::exit(RESTART_CODE)
@@ -131,9 +133,23 @@ fn is_blank(disk: &mut Remote) -> bool {
     found.is_ok_and(|found| found.content == Content::Blank)
 }
 
-fn work(medium: &mut Remote, disk: &mut Remote, target: Option<Remote>) -> Result<(), Problem> {
+fn work(
+    medium: &mut Remote,
+    disk: &mut Remote,
+    target: Option<Remote>,
+    has_uefi: bool,
+) -> Result<(), Problem> {
     let description = Medium::read(medium).map_err(Problem::Medium)?;
     let selector = description.read_selector(medium).map_err(Problem::Medium)?;
+    let old_start = if has_uefi {
+        None
+    } else {
+        Some(
+            description
+                .read_old_start(medium)
+                .map_err(Problem::Medium)?,
+        )
+    };
     let mut content = description.open_system(medium);
     let mut head = vec![0; nova_system_image::PREFIX];
     if !content.fill(&mut head) {
@@ -149,6 +165,7 @@ fn work(medium: &mut Remote, disk: &mut Remote, target: Option<Remote>) -> Resul
         efi: &selector,
         head: &head,
         key: &description.key,
+        old_start: old_start.as_deref(),
     };
 
     match nova_recovery::inspect(disk) {
@@ -157,6 +174,9 @@ fn work(medium: &mut Remote, disk: &mut Remote, target: Option<Remote>) -> Resul
                 nova_recovery::restore_table(disk, &report).map_err(Problem::Recovery)?;
                 report = nova_recovery::inspect(disk).map_err(Problem::Recovery)?;
                 log!("Tabella delle partizioni ricostruita");
+                if let Some(program) = &old_start {
+                    nova_recovery::restore_old_start(disk, program).map_err(Problem::Recovery)?;
+                }
             }
             resolve_losses(disk, &report, target)?;
             let data = nova_recovery::repair_data(disk, &report, now).map_err(Problem::Recovery)?;

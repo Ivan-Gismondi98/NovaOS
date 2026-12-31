@@ -2,7 +2,7 @@
 
 use core::ptr::{self, NonNull};
 
-use nova_abi::{Call, CallError, ScreenMode};
+use nova_abi::{Call, CallError, PortRegister, ScreenMode};
 pub use nova_abi::{DevicePort, KEYBOARD_CONTROLLER};
 
 use crate::call;
@@ -47,6 +47,37 @@ pub struct DeviceMemory {
     pub address: u64,
 }
 
+/// Registri di un dispositivo che si raggiungono con le porte, finché esiste il [`Control`] da cui vengono.
+#[derive(Clone, Copy, Debug)]
+pub struct DevicePorts {
+    control: u64,
+    region: u8,
+}
+
+impl DevicePorts {
+    fn number(self, offset: u16, width: u8) -> u64 {
+        let region = self.region;
+        PortRegister {
+            region,
+            offset,
+            width,
+        }
+        .number()
+    }
+
+    /// Legge un registro di `width` byte: 1, 2 o 4.
+    pub fn read(self, offset: u16, width: u8) -> Result<u32, CallError> {
+        let number = self.number(offset, width);
+        simple(Call::ReadPort, self.control, number).map(|value| value as u32)
+    }
+
+    pub fn write(self, offset: u16, width: u8, value: u32) -> Result<(), CallError> {
+        let arguments = [self.control, self.number(offset, width), value.into()];
+        // SAFETY: il kernel non accede alla memoria del programma.
+        unsafe { call(Call::WritePort as u64, arguments) }.map(drop)
+    }
+}
+
 impl Control {
     pub fn read_configuration(&self, offset: u16) -> Result<u32, CallError> {
         read_configuration(&self.0, offset)
@@ -57,6 +88,15 @@ impl Control {
     pub fn map_registers(&self, region: u8) -> Result<(NonNull<u8>, usize), CallError> {
         let (start, length) = self.map(Call::MapRegisters, region.into())?;
         Ok((start, length as usize))
+    }
+
+    /// Registri di una regione che si raggiungono con le porte.
+    #[must_use]
+    pub fn ports(&self, region: u8) -> DevicePorts {
+        DevicePorts {
+            control: self.0.raw(),
+            region,
+        }
     }
 
     /// Legge un byte da una porta del controller PS/2.

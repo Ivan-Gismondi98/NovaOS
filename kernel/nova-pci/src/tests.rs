@@ -80,7 +80,13 @@ fn regions_are_measured_and_restored() {
             None
         ]
     );
+    let ports = PortRange {
+        start: 0xc000,
+        length: 0x80,
+    };
+    assert_eq!(function.ports, [None, Some(ports), None, None, None, None]);
     assert_eq!(machine.read(FIRST, 0x10), 0xfe00_1000);
+    assert_eq!(machine.read(FIRST, 0x14), 0xc001);
     assert_eq!(machine.read(FIRST, 0x1c), 8);
     assert_eq!(machine.read(FIRST, 0x04) & 0xffff, 3);
 }
@@ -270,6 +276,62 @@ fn reset_restores_the_configuration() {
 }
 
 #[test]
+fn ports_of_the_board_never_belong_to_a_device() {
+    let measured = PortRange::measured;
+    let range = |start, length| Some(PortRange { start, length });
+    assert_eq!(measured(0xc041, 0xffff_ffe1), range(0xc040, 32));
+    // La parte alta della dimensione può mancare.
+    assert_eq!(measured(0xc041, 0x0000_ffe1), range(0xc040, 32));
+    assert_eq!(measured(0xff01, 0xffff_ff01), range(0xff00, 256));
+    for (value, size) in [
+        // Senza indirizzo, tra i componenti della scheda madre, sopra la configurazione PCI.
+        (0x1, 0xffff_ffe1),
+        (0x61, 0xffff_ffe1),
+        (0x3e1, 0xffff_ffe1),
+        (0xcf9, 0xffff_fff9),
+        (0xc01, 0xffff_ff01),
+        // Troppo lunga, non allineata, oltre le porte esistenti, senza dimensione.
+        (0xc001, 0xffff_f001),
+        (0xc011, 0xffff_ffe1),
+        (0x1_c001, 0xffff_ffe1),
+        (0xc001, 0x1),
+    ] {
+        assert_eq!(measured(value, size), None, "{value:#x} {size:#x}");
+    }
+
+    let ports = PortRange {
+        start: 0xc040,
+        length: 32,
+    };
+    assert_eq!(ports.port(0, 2), Some(0xc040));
+    assert_eq!(ports.port(28, 4), Some(0xc05c));
+    for (offset, width) in [
+        (32, 1),
+        (31, 2),
+        (30, 4),
+        (1, 2),
+        (2, 4),
+        (0, 3),
+        (0, 0),
+        (u16::MAX, 1),
+    ] {
+        assert_eq!(ports.port(offset, width), None, "{offset} {width}");
+    }
+    let other = |start| PortRange { start, length: 32 };
+    assert!(ports.overlaps(&other(0xc040)) && !ports.overlaps(&other(0xc060)));
+}
+
+#[test]
+fn silences_the_firmware_of_an_old_usb_controller() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    // I segnali già inviati si azzerano scrivendoli; la macchina simulata li mostra invece come sono stati scritti.
+    machine.set(FIRST, 0xc0, 0x1234_00bf, 0xffff_ffff);
+    exclude_old_usb_firmware(&mut machine, FIRST);
+    assert_eq!(machine.read(FIRST, 0xc0), 0x1234_8f00);
+}
+
+#[test]
 fn takes_a_usb_controller_from_the_firmware() {
     let mut machine = Machine::default();
     machine.add_device(FIRST);
@@ -316,6 +378,7 @@ fn a_device_alone_on_its_bus_is_reset_by_the_bridge() {
         subclass: 0,
         kind,
         regions: [None; 6],
+        ports: [None; 6],
         interrupts: None,
     };
     let itself = function(device, Kind::Device);

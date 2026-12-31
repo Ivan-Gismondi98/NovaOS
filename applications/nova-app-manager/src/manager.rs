@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-use nova_app_manifest::{Manifest, Platform};
+use nova_app_manifest::{Kind, Manifest, Platform};
 use nova_app_protocol::{
     DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, OPEN, Opening, Outcome, PROTOCOL, Refusal,
     Reply, Request, SERVICE, SHOW_PAGE,
@@ -104,6 +104,8 @@ const _: () = assert!(
         <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+/// Tempo concesso a un servizio che nessuno usa più, per concludere ciò che stava scrivendo.
+const SERVICE_END: Duration = Duration::from_secs(5);
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
 const RETRY: Option<Duration> = Some(Duration::from_millis(100));
@@ -130,6 +132,25 @@ struct Running {
     uses_intelligence: bool,
     /// L'utente ha chiesto di fermarla.
     is_stopped: bool,
+    /// Servizi di altri pacchetti che ha ricevuto.
+    services: Vec<String>,
+    /// Presente se è a sua volta un servizio.
+    offer: Option<Offer>,
+}
+
+impl Running {
+    /// È il servizio di questo pacchetto.
+    fn offers(&self, name: &str) -> bool {
+        self.offer.is_some() && self.name == name
+    }
+}
+
+/// Un servizio avviato, visto da qui.
+enum Offer {
+    /// Il canale con cui gli si presentano le applicazioni.
+    Open(Channel),
+    /// Nessuna lo usa più. Da allora ha poco tempo per finire.
+    Closing(Instant),
 }
 
 /// Applicazione del sistema che può chiedere qualcosa al gestore.
@@ -235,6 +256,8 @@ struct Manager {
     /// In ordine di avvio.
     running: Vec<Running>,
     last_id: u32,
+    /// Servizi che si stanno avviando, ognuno per quello che lo precede.
+    starting: Vec<String>,
     /// Servizi che riparano un disco. Ognuno finisce da sé dopo la propria finestra.
     repairs: Vec<Child>,
     /// Presente finché una finestra lo usa.
@@ -272,6 +295,7 @@ pub fn run(
         fonts: Fonts::default(),
         running: Vec::new(),
         last_id: 0,
+        starting: Vec::new(),
         repairs: Vec::new(),
         intelligence: None,
         pressure: Pressure::new(),
@@ -447,9 +471,16 @@ impl Manager {
         handles.extend(requests.map(|channel| &channel.0));
         handles.extend(self.relays.iter().flat_map(Relay::handles));
         handles.extend(self.pressure.handle());
+        let closing = self.running.iter().filter_map(|running| {
+            let Some(Offer::Closing(since)) = running.offer else {
+                return None;
+            };
+            Some(SERVICE_END.saturating_sub(since.elapsed()))
+        });
         let limit = [limit, self.pressure.alert_delay()]
             .into_iter()
             .flatten()
+            .chain(closing)
             .min();
         let timeout = if self.ended.is_empty() { limit } else { RETRY };
         if handles.is_empty() {
@@ -483,7 +514,7 @@ impl Manager {
         Err(refusal)
     }
 
-    /// Toglie le applicazioni finite.
+    /// Toglie le applicazioni finite, e chiude i servizi che usavano solo loro.
     fn collect(&mut self) -> io::Result<()> {
         if let Some(chooser) = &mut self.chooser
             && chooser.child.try_wait()?.is_some()
@@ -493,6 +524,12 @@ impl Manager {
                 relay.close(CHOOSER);
             }
         }
+        self.remove_ended()?;
+        self.close_services();
+        Ok(())
+    }
+
+    fn remove_ended(&mut self) -> io::Result<()> {
         let mut index = 0;
         while index < self.running.len() {
             let Some(status) = self.running[index].child.try_wait()? else {
@@ -511,6 +548,71 @@ impl Manager {
             self.ended.push_back(Ended { id, outcome });
         }
         self.release_intelligence();
+        Ok(())
+    }
+
+    /// Chiude il canale dei servizi che nessuna applicazione usa più: finiscono da soli. Ferma quelli che non lo fanno.
+    fn close_services(&mut self) {
+        for index in 0..self.running.len() {
+            let name = &self.running[index].name;
+            let is_used = self
+                .running
+                .iter()
+                .any(|other| other.services.contains(name));
+            let running = &mut self.running[index];
+            match running.offer {
+                Some(Offer::Open(_)) if !is_used => {
+                    running.offer = Some(Offer::Closing(Instant::now()));
+                }
+                Some(Offer::Closing(since)) if since.elapsed() >= SERVICE_END => {
+                    // Può essere già finito.
+                    let _ = running.child.kill();
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Avvia i servizi che un'applicazione richiede e che nessuna sta usando.
+    fn start_services(&mut self, application: &Application) -> Result<(), Refusal> {
+        for name in &application.services {
+            // Due servizi che si richiedono a vicenda.
+            if self.starting.contains(name) {
+                return Err(Refusal::Application);
+            }
+            let old = self.running.iter_mut().find(|running| running.offers(name));
+            if let Some(old) = old {
+                let Some(Offer::Closing(since)) = old.offer else {
+                    continue;
+                };
+                // Due insieme scriverebbero gli stessi file.
+                finish(&mut old.child, since + SERVICE_END);
+                self.remove_ended().map_err(|_| Refusal::Unavailable)?;
+            }
+            let service = open(name)?;
+            self.starting.push(name.clone());
+            let result = self.launch_open(service, None);
+            self.starting.pop();
+            result?;
+        }
+        Ok(())
+    }
+
+    /// Presenta un'applicazione ai servizi che richiede, già avviati, e glieli consegna.
+    fn give_services(&self, command: &mut Command, application: &Application) -> io::Result<()> {
+        for name in &application.services {
+            let mut running = self.running.iter();
+            let running = running.find(|running| running.offers(name));
+            let Some(Offer::Open(door)) = running.and_then(|running| running.offer.as_ref()) else {
+                return Err(io::ErrorKind::NotFound.into());
+            };
+            let failed = |error| io::Error::other(format!("servizio {name}: {error:?}"));
+            let [near, far] = Channel::pair().map_err(failed)?;
+            nova_app_service::introduce(door, &application.name, near).map_err(failed)?;
+            // Ora appartiene al comando.
+            let far = ManuallyDrop::new(far);
+            command.service(&nova_app_service::service_name(name), far.0.raw());
+        }
         Ok(())
     }
 
@@ -828,6 +930,20 @@ impl Manager {
     /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni o di RustyFiles: ha effetto solo per il programma che lo apre.
     fn launch(&mut self, name: &str, subject: Option<PathBuf>) -> Result<u32, Refusal> {
         let application = open(name)?;
+        // Un servizio si avvia solo per chi lo richiede.
+        if application.manifest.kind == Kind::Service {
+            return Err(Refusal::Application);
+        }
+        self.launch_open(application, subject)
+    }
+
+    fn launch_open(
+        &mut self,
+        application: Application,
+        subject: Option<PathBuf>,
+    ) -> Result<u32, Refusal> {
+        let name = &*application.name.clone();
+        let is_service = application.manifest.kind == Kind::Service;
         let is_settings = application.is_system && name == SETTINGS;
         let is_files = application.is_system && name == FILES;
         let is_monitor = application.is_system && name == MONITOR;
@@ -853,6 +969,7 @@ impl Manager {
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
         }
+        self.start_services(&application)?;
         if self.running.len() >= MAX_RUNNING {
             return Err(Refusal::Limit);
         }
@@ -887,7 +1004,8 @@ impl Manager {
         };
         // È l'utente ad aprirla per questo: solo la scrivania può avviare un'applicazione.
         program.rights.can_capture |= is_shot;
-        let (display, channel) = open_entrance(self.display.as_ref(), program);
+        let (display, channel) =
+            open_entrance(self.display.as_ref().filter(|_| !is_service), program);
         let command = nova_launcher::command(
             &application,
             Path::new(HOME),
@@ -911,7 +1029,16 @@ impl Manager {
             && !is_settings
             && !is_assistant;
         let mut requests = None;
+        let mut offer = None;
         let command = command.and_then(|mut command| {
+            self.give_services(&mut command, &application)?;
+            if is_service {
+                let [near, far] = Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory)?;
+                // Ora appartiene al comando.
+                let far = ManuallyDrop::new(far);
+                command.service(nova_app_service::SERVICE, far.0.raw());
+                offer = Some(Offer::Open(near));
+            }
             if can_ask_model {
                 self.give_intelligence(&mut command, Client::Application);
             }
@@ -983,6 +1110,8 @@ impl Manager {
             is_single,
             uses_intelligence: is_settings || is_assistant || can_ask_model,
             is_stopped: false,
+            services: application.services,
+            offer,
         });
         Ok(id)
     }
@@ -1186,6 +1315,19 @@ fn keep_restored() -> io::Result<()> {
         fs::rename(entry.path(), free_name(&target, name)?)?;
     }
     Ok(())
+}
+
+/// Attende la fine di un servizio che non serve più, al massimo fino a `end`. Poi lo ferma.
+fn finish(child: &mut Child, end: Instant) {
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= end {
+            // Può essere già finito.
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// Percorso e tipo di ciò che la scrivania o un'applicazione chiede di mostrare. Assente se non è un file o una cartella

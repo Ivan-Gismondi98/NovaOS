@@ -47,7 +47,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Programmi per Linux | VSCodium, Claude Code, ArtCraft e Brave, in un recinto |
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione che si può cambiare |
-| Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
+| Installazione | Su disco, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
 | AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti, propone di riordinare una cartella e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Le applicazioni possono fargli domande, con un permesso. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
 | ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi, programmi per Linux |
 
@@ -61,7 +61,7 @@ Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
 ## Difetti e limiti aperti
 
-- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
+- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi. In QEMU senza KVM l'avvio dei suoi processi è passato [da 59 a 41 secondi](decisions/0364-servizio-dei-file-piu-pronto.md), anche questo da riprovare; niente notifiche dei siti; non si aggiorna da solo.
 - **NOVA Browser, film:** in finestra da 6 a 24 immagini al secondo nei primi 80 secondi, con attese fino a 0,4 secondi. Senza finestra 30 stabili. La correzione della memoria (#379) va ancora provata con la finestra. Durante un film la memoria di QEMU cresce di circa 25 MB al minuto.
 - **NOVA Browser, molti video:** dopo 24 tra video e audio aperti in poco tempo nello stesso motore, i seguenti possono non partire.
 - **NOVA Browser, funzioni assenti:** WebGL e IndexedDB, che mancano in Servo.
@@ -82,10 +82,8 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | AI nel cloud | 17 | 0,46 |
 | ARM64: applicazioni per più processori, installazione, sospensione | 18 | 0,31 ciascuna |
 | Gli altri permessi per sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
-| Installazione senza UEFI | 15 | 0,13 |
+| Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
-| Servizi per sviluppatori | 14 | 0,11 |
-| Tastiere sui controller USB più vecchi (UHCI) | 7 | 0,09 |
 | Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
 | Suoni di sospensione e risveglio, parte dei 9 eventi mancanti | 11 | 0,07 per tutti e 9 |
 | Testi cinesi, giapponesi e coreani, e la loro scrittura | 13 | 0,06 ciascuna |

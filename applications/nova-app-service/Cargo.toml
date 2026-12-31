@@ -1,0 +1,18 @@
+[package]
+name = "nova-app-service"
+description = "Servizi offerti da un pacchetto alle applicazioni che lo richiedono: domande e risposte in memoria"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+bench = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

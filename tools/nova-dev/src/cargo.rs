@@ -552,6 +552,8 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "--package",
         "nova-app-client",
         "--package",
+        "nova-app-service",
+        "--package",
         "nova-driver",
         "--package",
         "nova-device-manager",

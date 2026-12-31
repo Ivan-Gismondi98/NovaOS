@@ -334,6 +334,7 @@ fn run(
         devices,
         disk,
         slots,
+        can_update: resources.has_uefi,
         clock: clock.transpose()?,
     };
     let mut services = Services::start(resources, &base, limit)?;
@@ -439,6 +440,8 @@ struct Base {
     disk: Disk,
     /// Assente se sul disco non ci sono due versioni del sistema.
     slots: Option<Slots>,
+    /// Falso senza firmware UEFI: manca il programma che sceglie la versione, e una nuova non si avvierebbe mai.
+    can_update: bool,
     /// Permette di correggere la data e di cambiare il profilo di sistema. Assente se il kernel non lo ha consegnato.
     clock: Option<Handle>,
 }
@@ -447,7 +450,7 @@ impl Base {
     /// Vero se un servizio può ricevere questa risorsa.
     fn has(&self, kind: Kind) -> bool {
         match kind {
-            Kind::Versions => self.slots.is_some(),
+            Kind::Versions => self.can_update && self.slots.is_some(),
             Kind::Clock => self.clock.is_some(),
             kind => self.devices.has(kind),
         }

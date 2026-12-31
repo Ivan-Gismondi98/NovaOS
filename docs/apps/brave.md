@@ -53,6 +53,7 @@ I browser correggono difetti di sicurezza quasi ogni settimana, e questo pacchet
 ## Limiti attuali
 
 - Mentre un altro programma usa molto il disco, una lettera può impiegare più del solito a comparire: in QEMU senza KVM 0,4 secondi invece di 0,15, [prima erano più di cinque](../decisions/0361-attese-del-disco-nei-programmi-linux.md).
+- È lento ad avviarsi: un centinaio di librerie per ogni processo. La parte che dipendeva dal servizio dei file è [stata ridotta](../decisions/0364-servizio-dei-file-piu-pronto.md).
 - Non sono stati provati: accesso a un account, videochiamate, stampa, estensioni e film protetti.
 - La sua barra ha un proprio pulsante per chiudere, oltre a quelli della finestra.
 - Le notifiche dei siti non arrivano a NOVA OS.

@@ -9,6 +9,8 @@
 
 extern crate alloc;
 
+pub mod old_start;
+
 use alloc::vec;
 use core::cell::RefCell;
 
@@ -16,7 +18,7 @@ use nova_boot_slots::{COPIES, SECTORS as STATE_SECTORS, Sector, Slot, State, Ver
 pub use nova_disk_format::Area;
 use nova_encrypted_volume::{Cost, EncryptedDisk, Error as VolumeError, Header};
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
-use nova_install_plan::{Plan, Role};
+use nova_install_plan::{Mode, Plan, Role};
 use nova_package::PublicKey;
 use nova_partition::{Partition, SECTOR};
 use nova_system_image::{BLOCK, Image, ImageError, Refusal, Target, Updater};
@@ -33,6 +35,8 @@ pub struct Source<'a> {
     pub head: &'a [u8],
     /// Chi deve averla firmata.
     pub key: &'a PublicKey,
+    /// Programma del primo settore, vedere [`old_start`]. Presente se il computer non ha il firmware UEFI.
+    pub old_start: Option<&'a [u8]>,
 }
 
 impl Source<'_> {
@@ -43,7 +47,9 @@ impl Source<'_> {
             .iter()
             .zip(image.parts)
             .all(|(partition, blocks)| u64::from(blocks) <= partition.sectors / SECTORS_PER_BLOCK);
-        if fits && self.efi.len() as u64 <= efi.sectors * SECTOR as u64 {
+        let program = self.old_start.unwrap_or(&[0; SECTOR]);
+        let has_room = old_start::merge(&[0; SECTOR], program).is_some();
+        if fits && has_room && self.efi.len() as u64 <= efi.sectors * SECTOR as u64 {
             Ok(image)
         } else {
             Err(Error::Size)
@@ -75,6 +81,9 @@ pub enum Error {
     Image(ImageError),
     /// Il sistema non entra nelle partizioni previste. Il disco non è cambiato.
     Size,
+    /// Senza firmware UEFI serve tutto il disco: il programma di avvio prenderebbe il posto di quello di un altro sistema.
+    /// Il disco non è cambiato.
+    Shared,
     /// Il disco non è più quello mostrato all'utente. Non è cambiato.
     Changed,
     /// La tabella delle partizioni non si può scrivere. Il disco non è cambiato.
@@ -149,6 +158,9 @@ pub fn install<D: Disk>(
         partition(Role::Data)?,
     ];
     source.check(efi, [boot, system])?;
+    if source.old_start.is_some() && plan.mode() != Mode::WholeDisk {
+        return Err(Error::Shared);
+    }
 
     let shared = RefCell::new(&mut *disk);
     let applied = plan.apply(
@@ -175,6 +187,10 @@ pub fn install<D: Disk>(
         let (sector, data) = state.next_copy();
         state_area.write(sector, &data)?;
         state_area.flush()?;
+    }
+    if let Some(program) = source.old_start {
+        // Per ultimo: questi computer partono senza guardare lo stato.
+        old_start::write(disk, program)?;
     }
     Ok(version)
 }

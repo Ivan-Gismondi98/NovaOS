@@ -356,7 +356,7 @@ impl<S: Storage> Packages<S> {
         }
         // I caratteri li interpreta ogni applicazione, anche quelle del sistema, e un modello risponde a nome di NOVA OS:
         // non basta che l'utente accetti chi li pubblica.
-        if new.kind != Kind::Application && self.project != Some(package.key) {
+        if !new.kind.is_program() && self.project != Some(package.key) {
             return Err(Refusal::Publisher);
         }
         match self.publishers.get(&new.name) {

@@ -128,7 +128,7 @@ Peso 4, conclusa.
 - da fare: gesti con più dita sui touchpad dei portatili
 - QEMU, `chiavetta-usb2`: porte USB dei computer senza controller 3.0 (EHCI)
 - QEMU, `usb1`: tastiere, mouse e chiavette collegati ai controller USB 1.1 di tipo OHCI
-- da fare: tastiere collegate ai controller USB 1.1 di tipo UHCI, nei computer Intel precedenti al 2009 circa
+- QEMU, `usb1-intel`: tastiere, mouse e chiavette collegati ai controller USB 1.1 di tipo UHCI, nei computer Intel precedenti al 2009 circa
 - da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 
@@ -355,7 +355,7 @@ Peso 3, conclusa.
 - QEMU, `kit`: applicazione creata, provata, compilata e firmata senza rete con il kit per gli sviluppatori, poi installata e usata
 - QEMU, `kit`: suono e microfono per chi scrive applicazioni
 - QEMU, `kit`: appunti e immagini dello schermo per chi scrive applicazioni
-- da fare: altre interfacce per gli sviluppatori: servizi
+- QEMU, `kit`: servizi per chi scrive applicazioni
 - QEMU, `impostazioni-applicazioni`: applicazioni installate, aggiornate e rimosse dalle Impostazioni con un file
 - QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
 - QEMU, `aggiornamento-rete`: ricerca giornaliera delle nuove versioni, solo con il consenso dell'utente
@@ -411,7 +411,8 @@ Peso 3, in corso.
 - QEMU, `sistema-usb`: sistema avviato da una chiavetta USB, che riprende se viene tolta e ricollegata
 - QEMU, `portatile`: file per una chiavetta con il sistema completo, che conserva utenti e file
 - QEMU, `portatile-bios`: la stessa chiavetta nei computer senza firmware UEFI, con processori senza numeri casuali
-- da fare: installazione sul disco dei computer senza firmware UEFI
+- QEMU, `supporto-bios`: installazione e riparazione sul disco dei computer senza firmware UEFI, che occupa tutto il disco
+- da fare: aggiornamenti nei computer senza firmware UEFI, dove parte sempre la prima versione
 - QEMU, `copie`: copie di sicurezza automatiche su un disco esterno ext4
 - QEMU, `impostazioni-copie`: scelta del disco delle copie e ripristino dei documenti dalle Impostazioni
 - QEMU, `impostazioni-copie`: ripristino di un singolo file dalle copie di sicurezza

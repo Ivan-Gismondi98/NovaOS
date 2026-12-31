@@ -274,6 +274,7 @@ impl Reply {
                         Kind::Application => 0,
                         Kind::Fonts => 1,
                         Kind::Model => 2,
+                        Kind::Service => 3,
                     },
                 ])?;
                 writer.bytes(application.name.as_bytes())?;
@@ -320,6 +321,7 @@ impl Reply {
                     [0] => Kind::Application,
                     [1] => Kind::Fonts,
                     [2] => Kind::Model,
+                    [3] => Kind::Service,
                     _ => return None,
                 };
                 Self::Application(Application {

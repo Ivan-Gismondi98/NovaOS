@@ -138,8 +138,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             assert!(result.is_ok(), "computer non sospeso: {result:?}");
             check_ps2(info);
         }
-        "usb" | "usb1" => check_usb(info, Behavior::UseUsb),
-        "chiavetta" | "chiavetta-usb2" | "chiavetta-usb1" => check_usb(info, Behavior::UseUsbDisks),
+        "usb" | "usb1" | "usb1-intel" => check_usb(info, Behavior::UseUsb),
+        "chiavetta" | "chiavetta-usb2" | "chiavetta-usb1" | "chiavetta-usb1-intel" => {
+            check_usb(info, Behavior::UseUsbDisks)
+        }
         "dischi-esterni" => check_external_disks(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
@@ -301,6 +303,9 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "sospensione-nvme"
         | "sospensione-sata"
         | "portatile"
+        | "supporto-bios"
+        | "recupero-bios"
+        | "installazione-bios"
         | "portatile-bios" => {
             check_sessions(info);
             power::off()
@@ -1555,7 +1560,7 @@ fn expect_no_objects() {
     // L'evento degli alloggiamenti serve finché il computer è acceso.
     let own = usize::from(device::has_slots());
     for _ in 0..200 {
-        if object::live_objects() == own && channel::queued_bytes() == 0 {
+        if object::live_objects() == own + device::lost_objects() && channel::queued_bytes() == 0 {
             return;
         }
         sleep(5);
@@ -2413,7 +2418,7 @@ fn check_external_disks(info: &BootInfo<'_>) {
     send(&near, 0, &[], [storage, volumes]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 40 * PROCESS_PAGES,
+        pages: 48 * PROCESS_PAGES,
         is_supervisor: true,
         ..Setup::new(module(info, "programma"), Behavior::UseExternalDisks, 0)
     }

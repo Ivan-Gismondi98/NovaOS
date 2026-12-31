@@ -35,6 +35,8 @@ pub struct Application {
     pub directory: PathBuf,
     /// Cartelle delle applicazioni richieste nel manifesto, nello stesso ordine.
     pub requirements: Vec<PathBuf>,
+    /// Quelle, tra le applicazioni richieste, che sono servizi: il loro nome.
+    pub services: Vec<String>,
     /// Cartelle che un'applicazione per Linux vede nella radice, con il loro nome.
     pub roots: Vec<(String, PathBuf)>,
 }
@@ -126,6 +128,9 @@ impl Application {
                 return Err(OpenError::Requirement);
             }
             application.add_roots(&other.directory.join(ROOT))?;
+            if other.manifest.kind == Kind::Service {
+                application.services.push(other.name);
+            }
             application.requirements.push(other.directory);
         }
         Ok(application)
@@ -199,6 +204,7 @@ impl Application {
             manifest,
             directory,
             requirements: Vec::new(),
+            services: Vec::new(),
             roots: Vec::new(),
         })
     }
@@ -313,6 +319,7 @@ mod tests {
         let application = open().unwrap();
         assert_eq!(application.profile, Profile::Standard);
         assert_eq!(application.requirements, [engine]);
+        assert!(application.services.is_empty());
 
         // Un permesso aggiunto, un programma sostituito, una firma assente o di un'altra applicazione.
         let changes = [
@@ -339,6 +346,19 @@ mod tests {
             fs::write(&path, original).unwrap();
             open().unwrap();
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn required_services_are_known() {
+        let root = env::temp_dir().join(format!("nova-launcher-services-{}", process::id()));
+        let needs = "richiede = dizionari 1.0.0\nrichiede = correttore 1.0.0\n";
+        install(&root, "editor", "1.0.0", needs);
+        install(&root, "dizionari", "1.0.0", "");
+        install(&root, "correttore", "1.0.0", "tipo = servizio\n");
+        let application = Application::signed("editor", &root).unwrap();
+        assert_eq!(application.requirements.len(), 2);
+        assert_eq!(application.services, ["correttore"]);
         fs::remove_dir_all(&root).unwrap();
     }
 
