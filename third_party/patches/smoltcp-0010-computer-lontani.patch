@@ -1,0 +1,111 @@
+--- a/src/socket/tcp.rs
++++ b/src/socket/tcp.rs
+@@ -473,6 +473,8 @@ pub struct Socket<'a> {
+     rtte: RttEstimator,
+     assembler: Assembler,
+     rx_buffer: SocketBuffer<'a>,
++    /// NOVA OS: the receive buffer may grow up to this size. The window scale is agreed on when connecting.
++    rx_limit: usize,
+     rx_fin_received: bool,
+     tx_buffer: SocketBuffer<'a>,
+     /// Interval after which, if no inbound packets are received, the connection is aborted.
+@@ -593,6 +595,7 @@ impl<'a> Socket<'a> {
+             assembler: Assembler::new(),
+             tx_buffer,
+             rx_buffer,
++            rx_limit: 0,
+             rx_fin_received: false,
+             timeout: None,
+             keep_alive: None,
+@@ -632,6 +635,37 @@ impl<'a> Socket<'a> {
+         }
+     }
+ 
++    /// NOVA OS: allow the receive buffer to grow up to `limit` bytes, at most 1 GiB, with
++    /// [`Self::grow_recv_buffer`]. It must be called before connecting or listening.
++    pub fn set_recv_limit(&mut self, limit: usize) {
++        debug_assert!(!self.is_open());
++        self.rx_limit = limit.min(1 << 30);
++    }
++
++    /// NOVA OS: enlarge the receive buffer of an open connection. Returns false if the other side could
++    /// not be told about the additional space.
++    #[cfg(feature = "alloc")]
++    pub fn grow_recv_buffer(&mut self, capacity: usize) -> bool {
++        let is_useful = capacity >> self.remote_win_shift <= usize::from(u16::MAX) + 1;
++        if is_useful {
++            self.rx_buffer.grow(capacity);
++        }
++        is_useful
++    }
++
++    /// NOVA OS: enlarge the transmit buffer.
++    #[cfg(feature = "alloc")]
++    pub fn grow_send_buffer(&mut self, capacity: usize) {
++        self.tx_buffer.grow(capacity);
++    }
++
++    /// NOVA OS: the average round-trip time, if it has already been measured.
++    pub fn round_trip(&self) -> Option<Duration> {
++        self.rtte
++            .have_measurement
++            .then(|| Duration::from_millis(self.rtte.srtt.into()))
++    }
++
+     /// Enable or disable TCP Timestamp.
+     pub fn set_tsval_generator(&mut self, generator: Option<TcpTimestampGenerator>) {
+         self.tsval_generator = generator;
+@@ -909,8 +943,8 @@ impl<'a> Socket<'a> {
+     }
+ 
+     fn reset(&mut self) {
+-        let rx_cap_log2 =
+-            mem::size_of::<usize>() * 8 - self.rx_buffer.capacity().leading_zeros() as usize;
++        let rx_capacity = self.rx_buffer.capacity().max(self.rx_limit);
++        let rx_cap_log2 = mem::size_of::<usize>() * 8 - rx_capacity.leading_zeros() as usize;
+ 
+         self.state = State::Closed;
+         self.timer = Timer::new();
+--- a/src/socket/tcp/congestion/reno.rs
++++ b/src/socket/tcp/congestion/reno.rs
+@@ -57,8 +57,9 @@ impl Controller for Reno {
+         }
+ 
+         let inc = if self.cwnd < self.ssthresh {
+-            // Slow start: increase `cwnd` by 1 MSS per ACK.
+-            len.min(self.mss)
++            // NOVA OS: slow start counts the acknowledged bytes, as in RFC 3465, instead of the ACKs. A
++            // remote that acknowledges a whole burst at once would otherwise add 1 MSS per round trip.
++            len
+         } else {
+             // Congestion avoidance: increase by ~1 MSS per RTT.
+             (self.mss * self.mss / self.cwnd).max(1)
+--- a/src/storage/ring_buffer.rs
++++ b/src/storage/ring_buffer.rs
+@@ -67,6 +67,26 @@ impl<'a, T: 'a> RingBuffer<'a, T> {
+         }
+     }
+ 
++    /// NOVA OS: enlarge the storage, keeping also what was written past the end with `write_unallocated`.
++    /// Does nothing if the storage is borrowed, already that large, or if there is not enough memory.
++    #[cfg(feature = "alloc")]
++    pub fn grow(&mut self, capacity: usize)
++    where
++        T: Clone + Default,
++    {
++        if capacity <= self.capacity() {
++            return;
++        }
++        if let ManagedSlice::Owned(storage) = &mut self.storage {
++            if storage.try_reserve_exact(capacity - storage.len()).is_err() {
++                return;
++            }
++            storage.rotate_left(self.read_at);
++            storage.resize(capacity, T::default());
++            self.read_at = 0;
++        }
++    }
++
+     /// Return the current number of elements in the ring buffer.
+     pub fn len(&self) -> usize {
+         self.length

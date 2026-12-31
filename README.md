@@ -182,6 +182,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate, con server simulati.*
 
 - Con i nomi cifrati accesi, NOVA Browser [nasconde anche il nome del sito](docs/network/connessioni-cifrate.md#nome-del-sito-nascosto) che ogni connessione direbbe all'inizio. Vale solo per i siti che lo permettono, e l'indirizzo del server resta visibile. Provato in QEMU con siti simulati, cercando il nome in ogni pacchetto uscito.
+- Le connessioni con [computer lontani](docs/decisions/0402-connessioni-con-computer-lontani.md) si velocizzano da sole. In una rete simulata, 5 MB da un server a 100 millisecondi arrivano in 1,5 secondi invece di 16. Con siti veri non è ancora misurato.
 - Riconosce il cavo scollegato e ricollegato.
 - Può far passare il traffico da una [VPN WireGuard](docs/network/vpn-wireguard.md), cifrato da un programma separato. Se la VPN cade la rete si ferma e nessun dato esce in chiaro, nemmeno se un servizio si interrompe. Le chiavi restano cifrate con la password dell'utente, e ogni VPN va confermata da un amministratore. Provato in QEMU con un server simulato.
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.

@@ -30,7 +30,11 @@ const MAX_MESSAGE: usize = 1472;
 /// Cavo comune: ogni pacchetto raggiunge tutti gli altri.
 #[derive(Default)]
 struct Cable {
-    queues: Vec<VecDeque<Vec<u8>>>,
+    /// Pacchetti in viaggio verso ogni computer, e quando arrivano.
+    queues: Vec<VecDeque<(Duration, Vec<u8>)>>,
+    now: Duration,
+    /// Tempo di viaggio.
+    delay: Duration,
     sent: usize,
     /// Perde un pacchetto ogni tanti; zero per nessuno.
     loss: usize,
@@ -56,7 +60,8 @@ impl Plug {
 impl Link for Plug {
     fn has_room(&self) -> bool {
         let cable = self.cable.borrow();
-        cable.queues.iter().all(|queue| queue.len() < 64)
+        let most = if cable.delay.is_zero() { 64 } else { 4096 };
+        cable.queues.iter().all(|queue| queue.len() < most)
     }
 
     fn send(&mut self, packet: &[u8]) {
@@ -65,15 +70,18 @@ impl Link for Plug {
         if cable.disconnected || cable.loss > 0 && cable.sent.is_multiple_of(cable.loss) {
             return;
         }
+        let due = cable.now + cable.delay;
         for (index, queue) in cable.queues.iter_mut().enumerate() {
             if index != self.index {
-                queue.push_back(packet.to_vec());
+                queue.push_back((due, packet.to_vec()));
             }
         }
     }
 
     fn receive(&mut self, target: &mut [u8; MAX_PACKET]) -> Option<usize> {
-        let packet = self.cable.borrow_mut().queues[self.index].pop_front()?;
+        let mut cable = self.cable.borrow_mut();
+        let now = cable.now;
+        let (_, packet) = cable.queues[self.index].pop_front_if(|(due, _)| *due <= now)?;
         target[..packet.len()].copy_from_slice(&packet);
         Some(packet.len())
     }
@@ -152,6 +160,7 @@ impl Network {
 
     fn step(&mut self) {
         self.now += Duration::from_millis(1);
+        self.cable.borrow_mut().now = self.now;
         for computer in &mut self.computers {
             computer.stack.poll(self.now, &mut computer.plug);
         }
@@ -1161,7 +1170,7 @@ fn malformed_packets_are_harmless() {
             if random(8) != 0 {
                 fix_checksums(&mut packet[14..]);
             }
-            network.cable.borrow_mut().queues[1].push_back(packet);
+            network.cable.borrow_mut().queues[1].push_back((Duration::ZERO, packet));
             let computer = &mut network.computers[0];
             network.now += Duration::from_micros(100);
             computer.stack.poll(network.now, &mut computer.plug);
@@ -1309,4 +1318,60 @@ fn ipv4_name_servers_come_first() {
     assert_eq!(stack.configuration(), None);
     assert_eq!(stack.name_servers(), [IpAddr::V6(ROUTER_V6)]);
     assert_eq!(network.resolve(ONLY_V6), Ok(vec![ROUTER_V6.into()]));
+}
+
+const SHARED: usize = 8 << 20;
+
+/// Tempo per mandare `length` byte dal secondo computer al primo, lontani `delay`.
+fn time_to_send(length: usize, delay: Duration, loss: usize, shared: usize) -> Duration {
+    let mut network = Network::new(2);
+    for computer in &mut network.computers {
+        computer.stack.share(shared);
+    }
+    let server = SocketAddr::new(Ipv4Addr::new(10, 0, 0, 11).into(), 80);
+    let mut listener = network.computers[1].stack.listen(any(80)).unwrap();
+    let client = network.computers[0].stack.connect(server).unwrap();
+    let mut accepted = None;
+    network.cable.borrow_mut().delay = delay;
+    network.run_until("accettazione", |network| {
+        accepted = network.computers[1].stack.accept(&mut listener);
+        accepted.is_some()
+    });
+    let (sender, _) = accepted.unwrap();
+    network.cable.borrow_mut().loss = loss;
+    let data: Vec<u8> = (0..length).map(|index| ((index * 31) >> 3) as u8).collect();
+    let (mut count, mut received) = (0, Vec::new());
+    let start = network.now;
+    network.run_until("dati lontani", |network| {
+        count += network.computers[1]
+            .stack
+            .send(&sender, &data[count..])
+            .unwrap();
+        let mut target = [0; 5000];
+        let stack = &mut network.computers[0].stack;
+        while let Ok(length @ 1..) = stack.receive(&client, &mut target) {
+            received.extend_from_slice(&target[..length]);
+        }
+        received.len() == data.len()
+    });
+    assert!(received == data, "dati diversi");
+    network.now - start
+}
+
+/// Con 32 KiB per viaggio, cinque milioni di byte vogliono almeno 153 viaggi: più di 15 secondi.
+#[test]
+fn distant_computers_are_not_slow() {
+    let delay = Duration::from_millis(50);
+    let time = time_to_send(5_000_000, delay, 0, SHARED);
+    let before = time_to_send(5_000_000, delay, 0, 0);
+    std::println!("5 MB da un computer lontano 100 ms: {time:?}, senza altra memoria {before:?}");
+    assert!(time * 8 < before);
+}
+
+/// Con pacchetti persi e fuori ordine la memoria cresce mentre ci sono vuoti: i dati devono restare giusti.
+#[test]
+fn growing_keeps_lost_and_misplaced_data() {
+    for loss in [40, 97, 311] {
+        time_to_send(1_000_000, Duration::from_millis(5), loss, SHARED);
+    }
 }
