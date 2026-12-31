@@ -16,12 +16,14 @@ use nova_clock_protocol::network::{Failure as TimeFailure, State as NetworkTime}
 use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
-use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News, Passage, Permits};
+use nova_intelligence::{
+    Assistant, Choice as IntelligenceChoice, Engine, News, Passage, Permits, Window as Asker,
+};
 use nova_intelligence_protocol::engine::{
     Ending, Question as ModelQuestion, Reason, Reply as ModelReply,
 };
 use nova_intelligence_protocol::{
-    Failure as ModelFailure, Memory, Model as LanguageModel, Reply as IntelligenceReply,
+    Client, Failure as ModelFailure, Memory, Model as LanguageModel, Reply as IntelligenceReply,
     Request as IntelligenceRequest, Source,
 };
 use nova_net_protocol::Status;
@@ -641,6 +643,18 @@ impl Services {
         self.0.borrow_mut().request = Some((owner, FileRequest::Save(file)));
     }
 
+    /// Una richiesta della finestra con questo numero.
+    pub(crate) fn ask_model(
+        &self,
+        number: u32,
+        client: Client,
+        request: &IntelligenceRequest,
+    ) -> Option<IntelligenceReply> {
+        let assistant = &mut self.0.borrow_mut().assistant;
+        let window = Asker { number, client };
+        Some(assistant.answer(window, request.clone(), Instant::now()))
+    }
+
     /// Un'applicazione chiede un file da leggere.
     pub(crate) fn ask_file(&self, owner: &'static str, wanted: Wanted) {
         self.0.borrow_mut().request = Some((owner, FileRequest::Open(wanted)));
@@ -1039,8 +1053,7 @@ impl rusty_settings::Services for Services {
     fn stop_update(&mut self) {}
 
     fn intelligence(&mut self, request: &IntelligenceRequest) -> Option<IntelligenceReply> {
-        let assistant = &mut self.0.borrow_mut().assistant;
-        Some(assistant.answer(request.clone(), Instant::now()))
+        self.ask_model(1, Client::Settings, request)
     }
 
     /// Uno scaricamento finisce appena qualcuno l'ha visto cominciare, come [`Self::install_update`].

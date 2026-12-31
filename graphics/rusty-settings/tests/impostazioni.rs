@@ -27,12 +27,14 @@ use nova_display_protocol::{
     TransparencyCost,
 };
 use nova_file_choice::{Chosen, Wanted};
-use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News, Passage, Permits};
+use nova_intelligence::{
+    Assistant, Choice as IntelligenceChoice, Engine, News, Passage, Permits, Window as Asker,
+};
 use nova_intelligence_protocol::engine::{
     Ending, Question as ModelQuestion, Reason, Reply as ModelReply,
 };
 use nova_intelligence_protocol::{
-    Failure as ModelFailure, Memory, Model, Reply as IntelligenceReply,
+    Client, Failure as ModelFailure, Memory, Model, Reply as IntelligenceReply,
     Request as IntelligenceRequest, Source,
 };
 use nova_interaction::Operation;
@@ -661,7 +663,11 @@ impl Services for Fake {
     fn intelligence(&mut self, request: &IntelligenceRequest) -> Option<IntelligenceReply> {
         let mut world = self.0.borrow_mut();
         let assistant = world.assistant.as_mut()?;
-        Some(assistant.answer(request.clone(), Instant::now()))
+        let window = Asker {
+            number: 1,
+            client: Client::Settings,
+        };
+        Some(assistant.answer(window, request.clone(), Instant::now()))
     }
 
     fn search(&mut self) -> Option<SearchState> {

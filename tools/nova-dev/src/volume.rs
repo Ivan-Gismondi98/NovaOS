@@ -1437,6 +1437,7 @@ const SECURITY: &str = include_str!("../../../graphics/rusty-security/applicazio
 const PAST_OPERATIONS: &str =
     include_str!("../../../graphics/nova-desktop-test/examples/scrivania/registro.txt");
 /// Manifesto di RustyMonitor.
+const ASSISTANT: &str = include_str!("../../../graphics/nova-assistant/applicazione.txt");
 const MONITOR: &str = include_str!("../../../graphics/rusty-monitor/applicazione.txt");
 /// Manifesto della shell in RustyTerminal.
 const TERMINAL: &str = include_str!("../../../terminal/nova-brush/applicazione.txt");
@@ -1903,6 +1904,14 @@ fn prepare_desktop<'a>(
             install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
+        Script::Assistant => {
+            install_system(&content, programs, "nova-assistant", ASSISTANT)?;
+            install_files(&content, programs)?;
+            intelligence::add(&content, find(programs, "intelligenza")?)?;
+            intelligence::install_trial(&content)?;
+            let favorites = "preferita = nova-assistant\npreferita = rustyfiles\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
+        }
         Script::Intelligence => {
             install_documents(&content, &[])?;
             intelligence::add(&content, find(programs, "intelligenza")?)?;
@@ -2110,6 +2119,7 @@ fn prepare_real<'a>(
     let content = content_path(directory);
     let applications = [
         ("impostazioni", SETTINGS),
+        ("nova-assistant", ASSISTANT),
         ("rustydisks", DISKS),
         ("rustyfiles", FILES),
         ("rustymonitor", MONITOR),

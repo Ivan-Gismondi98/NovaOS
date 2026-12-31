@@ -547,8 +547,41 @@ impl Ended {
 /// dall'utente altrove. Quelle di RustyFiles sono [`FilesPage`]. Chi si apre per mostrarne una la riceve come argomento.
 pub const SHOW_PAGE: u32 = 201;
 
-/// Messaggio che il gestore invia alla scrivania dopo [`Request::Open`]: il nome dell'applicazione da aprire.
+/// Messaggio che il gestore invia alla scrivania quando un'applicazione chiede di aprirne un'altra: vedere [`Opening`].
 pub const OPEN: u32 = 203;
+
+/// Che cosa aprire, come se l'utente l'avesse scelto nella scrivania.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opening<'a> {
+    pub name: &'a str,
+    /// Solo per le impostazioni e RustyFiles, come in [`SHOW_PAGE`].
+    pub page: Option<&'a str>,
+}
+
+impl fmt::Display for Opening<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name)?;
+        self.page
+            .map_or(Ok(()), |page| write!(formatter, " {page}"))
+    }
+}
+
+impl<'a> Opening<'a> {
+    /// Un identificativo non contiene spazi.
+    #[must_use]
+    pub fn parse(text: &'a str) -> Self {
+        match text.split_once(' ') {
+            Some((name, page)) => Self {
+                name,
+                page: Some(page),
+            },
+            None => Self {
+                name: text,
+                page: None,
+            },
+        }
+    }
+}
 
 /// Che cosa deve mostrare RustyFiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -606,6 +639,17 @@ mod tests {
         }
         assert_eq!(FilesPage::parse("altro testo"), None);
         assert_eq!(FilesPage::parse("cerca"), None);
+    }
+
+    #[test]
+    fn an_opening_survives_the_round_trip() {
+        for page in [None, Some("cerca due parole")] {
+            let opening = Opening {
+                name: "rustyfiles",
+                page,
+            };
+            assert_eq!(Opening::parse(&opening.to_string()), opening);
+        }
     }
 
     #[test]

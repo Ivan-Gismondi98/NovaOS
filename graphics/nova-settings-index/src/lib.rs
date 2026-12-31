@@ -376,6 +376,49 @@ pub fn find(text: &str) -> Vec<(&'static str, Page)> {
         .collect()
 }
 
+/// Parole troppo comuni in una domanda per dire di che cosa parla.
+const COMMON: [&str; 25] = [
+    "alla", "anche", "avere", "chi", "come", "computer", "cosa", "dalla", "della", "delle", "devo",
+    "dove", "essere", "faccio", "fare", "nella", "nova", "perche", "posso", "puoi", "quale",
+    "quando", "quanto", "questo", "sono",
+];
+
+/// Impostazioni di cui parla una domanda, la più vicina per prima, al massimo due. Nel nome ce n'è almeno una parola:
+/// altrimenti non sarebbe che un'ipotesi. Le parole valgono anche con un'altra fine, come «collego» per «collega».
+#[must_use]
+pub fn about(question: &str) -> Vec<(&'static str, Page)> {
+    let question = fold(question);
+    let words = question.split(|letter: char| !letter.is_alphanumeric());
+    let stems: Vec<(&str, &str)> = words
+        .filter(|word| word.len() >= 3 && !COMMON.contains(word))
+        .filter_map(|word| match word.len() {
+            ..=4 => Some((word, word)),
+            // Una fine diversa, ma non la metà della parola.
+            length => Some((word.get(..length - 1 - usize::from(length > 6))?, word)),
+        })
+        .collect();
+    // La stessa parola vale più di una con un'altra fine: «VPN» dice di che cosa si parla, «collego» no.
+    let count = |text: &str| -> usize {
+        let parts = text.split(|letter: char| !letter.is_alphanumeric());
+        let points = stems.iter().map(|(stem, word)| {
+            let is_same = parts.clone().any(|part| part == *word);
+            usize::from(has_words(text, &[stem])) + usize::from(is_same)
+        });
+        points.sum()
+    };
+    let mut found: Vec<_> = SETTINGS
+        .iter()
+        .filter_map(|(name, others, page)| {
+            let named = count(&fold(name));
+            (named > 0).then(|| (2 * named + count(&fold(others)), *name, *page))
+        })
+        .collect();
+    found.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
+    let best = found.first().map_or(0, |(score, ..)| *score);
+    let near = found.into_iter().take_while(|(score, ..)| *score == best);
+    near.take(2).map(|(_, name, page)| (name, page)).collect()
+}
+
 /// Vero se ogni parola cercata inizia una parola del testo: due lettere in mezzo a una parola non dicono nulla. Testo e
 /// parole sono già senza accenti e maiuscole, vedere [`fold`].
 #[must_use]
@@ -396,6 +439,23 @@ mod tests {
             assert!(page.name().bytes().all(|byte| byte.is_ascii_lowercase()));
         }
         assert_eq!(Page::from_name("altro"), None);
+    }
+
+    #[test]
+    fn a_question_leads_to_a_setting() {
+        for (question, expected) in [
+            ("Come cambio la password?", Page::Account),
+            ("Come si alza il volume del computer", Page::Sounds),
+            ("Come collego una VPN?", Page::Vpn),
+            ("Il testo è troppo piccolo", Page::Look),
+        ] {
+            let found = about(question);
+            let first = found.first().map(|(_, page)| *page);
+            assert_eq!(first, Some(expected), "{question}: {found:?}");
+        }
+        for question in ["", "Chi sei?", "Chi ha scritto I promessi sposi?"] {
+            assert_eq!(about(question), [], "{question}");
+        }
     }
 
     #[test]

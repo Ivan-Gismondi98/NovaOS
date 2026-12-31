@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="assistant-b" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="58"><stop offset="0" stop-color="#7A5CFF"/><stop offset="1" stop-color="#2F6BFF"/></linearGradient>
+    <linearGradient id="assistant-s" gradientUnits="userSpaceOnUse" x1="16" y1="14" x2="48" y2="50"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D8E8FF"/></linearGradient>
+  </defs>
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#assistant-b)"/>
+  <path d="M20 15h24a7 7 0 0 1 7 7v14a7 7 0 0 1-7 7H31l-8.300 7.400a1.200 1.200 0 0 1-2-.9V43H20a7 7 0 0 1-7-7V22a7 7 0 0 1 7-7z" fill="url(#assistant-s)"/>
+  <path d="M32 19c1.100 6.700 3.300 8.900 10 10-6.700 1.100-8.900 3.300-10 10-1.100-6.700-3.300-8.900-10-10 6.700-1.100 8.900-3.300 10-10z" fill="#4A5CF5"/>
+</svg>

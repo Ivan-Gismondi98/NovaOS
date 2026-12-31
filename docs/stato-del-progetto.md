@@ -48,18 +48,13 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
 | Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
-| AI | Un modello locale risponde a una domanda, senza rete, e legge solo ciò che l'utente permette. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
+| AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
 | ARM64 | Processori, memoria, programmi isolati, interrupt e driver dei dispositivi |
 
 ## Lavoro non ancora in `main`
 
 | Dove | Contenuto | Punto |
 |---|---|---|
-<<<<<<< HEAD
-| `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta; prove in QEMU in corso |
-=======
-| `claude/project-thread-5surkn` | Browser: nome del sito nascosto all'inizio delle connessioni | Provato su Linux; mancano la prova in QEMU e i documenti |
->>>>>>> d69040ba (docs: avanzamento con i consigli)
 | `claude/arm64-tappe-4-6` | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux | Scritte; si riallineano a `main` una alla volta |
 
 Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
@@ -84,7 +79,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 
 | Voce | Fase | Punti |
 |---|---|---:|
-| Assistente, automazioni, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
+| Automazioni, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
 | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux, sospensione | 18 | 0,31 ciascuna |
 | Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
