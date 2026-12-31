@@ -657,10 +657,11 @@ pub(crate) fn repair(output: &Path, is_encrypted: bool) -> Outcome<String> {
     room.look("riparato")?;
     let expected = if is_encrypted {
         // Il riavvio dal disco con i dati cifrati è di `install_encrypted`.
-        for label in ["Indietro", "Indietro", "Spegni"] {
-            room.click(label)?;
-            room.settle()?;
+        for name in ["computer-riparato", "di-nuovo-inizio"] {
+            room.click("Indietro")?;
+            room.look(name)?;
         }
+        room.click("Spegni")?;
         End::ShutDown
     } else {
         // Il primo pulsante da usare ha già il focus.
