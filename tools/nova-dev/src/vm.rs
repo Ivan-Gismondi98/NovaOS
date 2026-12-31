@@ -448,6 +448,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
         Devices::Desktop(Script::VaultCopy) => Some(desktop::check_vault_copy),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
+        Devices::Desktop(Script::Advice) => Some(desktop::check_advice),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
@@ -520,6 +521,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserVideo) => 240,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
+        // Un consiglio arriva dopo un minuto di lavoro senza sosta.
+        Devices::Desktop(Script::Advice) => 90,
         // Python e git leggono molti file.
         Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.

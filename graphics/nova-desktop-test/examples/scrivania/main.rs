@@ -644,6 +644,10 @@ fn mario_monitor(session: &mut Session) -> Outcome {
     session.look("appunti")?;
     session.click(Part::Dock, "RustyMonitor")?;
     session.look("misure")?;
+    session.click_in(Role::Button, "Consigli")?;
+    session.look("consigli")?;
+    session.click_in(Role::Button, "Torna all'elenco")?;
+    session.look("elenco")?;
     session.click_in(Role::ListItem, "Appunti")?;
     session.look("scelta")?;
     session.click_in(Role::Button, "Ferma…")?;
@@ -660,6 +664,37 @@ fn mario_monitor(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Un comando che non finisce mai occupa un processore: RustyMonitor lo nota, e l'utente ferma il terminale.
+fn mario_advice(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.write("while true; do true; done")?;
+    session.key(ENTER)?;
+    session.look("ciclo")?;
+    session.click(Part::Dock, "RustyMonitor")?;
+    session.look("misure")?;
+    session.stay_busy(session::TERMINAL, 90)?;
+    session.look("uno")?;
+    session.click_in(Role::Button, "Consigli: 1")?;
+    session.look("consiglio")?;
+    session.click_in(Role::Button, "Mostra l'applicazione")?;
+    session.look("scelta")?;
+    session.click_in(Role::Button, "Ferma…")?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Ferma")?;
+    session.look("fermata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Con il tocco.
@@ -818,17 +853,21 @@ fn mario_security(session: &mut Session) -> Outcome {
     session.look("scelta")?;
     session.click_in(Role::Radio, "Accessi e utenti")?;
     session.look("accessi")?;
-    session.wheel(40)?;
+    session.wheel(90)?;
     session.look("in-fondo")?;
     session.click_in(Role::Button, "Mostra altre")?;
     session.look("altre")?;
-    session.wheel(-80)?;
+    session.wheel(-180)?;
     session.look("in-cima")?;
     session.click_in(Role::TextField, "Cerca nel registro, poi Invio")?;
     session.look("cerca")?;
     session.write("accesso anna")?;
     session.key(ENTER)?;
     session.look("trovate")?;
+    session.click_in(Role::Radio, "Consigli")?;
+    session.look("consigli")?;
+    session.click_in(Role::Button, "Mostra nel registro")?;
+    session.look("dal-consiglio")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -4636,6 +4675,7 @@ const RUSTY_FILES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_files, End::ShutDown),
 ];
 
+const ADVICE: [Turn; 1] = [("mario", "", mario_advice, End::ShutDown)];
 const MEASURES: [Turn; 2] = [
     ("mario", "", mario_monitor, End::LogOut),
     ("anna", DEEP_BLUE, anna_monitor, End::ShutDown),
@@ -5243,6 +5283,7 @@ fn main() -> Outcome {
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
+        Some("consigli") => (ADVICE.to_vec(), &[TERMINAL, MONITOR]),
         Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustysecurity-protetto") => (PROTECTED.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),

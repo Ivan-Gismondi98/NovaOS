@@ -321,6 +321,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `rustyvault-copia` | [RustyVault](../apps/rustyvault.md): archivio ripreso da una copia tra i documenti, dopo il rifiuto di una alterata e di una password sbagliata, e ritrovato riaprendo il programma |
 | `rustyphotos` | [RustyPhotos](../apps/rustyphotos.md): immagini aperte da RustyFiles e dal dock, ingrandite, trascinate e ruotate |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
+| `consigli` | [RustyMonitor](../apps/rustymonitor.md#consigli) nota un'applicazione che lavora senza sosta, e l'utente la ferma |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni, tastiera spagnola e greca con il passaggio alle lettere latine, ebraica e araba con il testo da destra a sinistra |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |
 | `nomi-cifrati` | [Nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati): server con il certificato di un altro, poi quello giusto, e nessun nome in chiaro sul cavo |

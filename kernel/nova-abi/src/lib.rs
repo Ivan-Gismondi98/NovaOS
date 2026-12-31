@@ -20,7 +20,7 @@ mod usage;
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
 pub use process::{
     DEFAULT_STACK_PAGES, Limits, MANY_THREADS, MAX_STACK_PAGES, Outcome, PROCESS_THREADS, Priority,
-    Profile, START_VERSION, StartHeader,
+    Profile, START_VERSION, StartHeader, WITH_DESCENDANTS,
 };
 pub use record::{
     MAX_NOTE, MAX_RECORD, MAX_RECORD_HANDLES, MAX_RECORDS, QUEUE_CAPACITY, RECORD_VERSION,
@@ -82,7 +82,7 @@ pub enum Call {
     /// Avvia un programma e restituisce l'handle del processo. Argomenti: handle del programma e
     /// indirizzo di una [`StartHeader`].
     Start = 16,
-    /// Ferma un processo. Argomento: handle.
+    /// Ferma un processo. Argomenti: handle, e zero oppure [`WITH_DESCENDANTS`].
     Stop = 17,
     /// Restituisce l'esito di un processo terminato, vedere [`Outcome`]. Se è ancora attivo l'errore
     /// è [`CallError::Busy`]. Argomento: handle.

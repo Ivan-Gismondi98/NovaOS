@@ -48,6 +48,7 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         is_supervisor: true,
         limits: None,
         charge,
+        parent: None,
     };
     let image = match process::load(&program, STACK_PAGES, false, Budget::new(pages)) {
         Ok(image) => image,

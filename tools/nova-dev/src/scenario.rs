@@ -3690,6 +3690,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "consigli",
+        description: "RustyMonitor nota un'applicazione che lavora senza sosta, e l'utente la ferma",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Advice),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "rustyphotos",
         description: "immagini aperte da RustyFiles e dal launcher, ingrandite, spostate e girate",
         program: Program::Kernel,

@@ -278,6 +278,43 @@ fn filters_and_updates_start_from_the_last_operation() {
 }
 
 #[test]
+fn advice_comes_from_the_protections_and_the_whole_log() {
+    // Il firewall del computer finto non risponde.
+    let mut window = Window::new(Some(Viewer::Administrator), 60);
+    window.press("Consigli");
+    assert!(window.has_text("Il firewall non risponde"));
+    assert!(window.has_text("Apri il registro per controllare"));
+    assert!(!window.has_text("password sbagliate"));
+    window.open_log();
+    // Un filtro non toglie i consigli.
+    window.press("Accessi e utenti");
+    window.press("Consigli");
+    assert!(window.has_text("Molte password sbagliate per «mario»"));
+    // Una su quattro, in sessanta minuti.
+    assert!(
+        window.has_text(
+            "15 password sbagliate in meno di un'ora. L'ultima volta: 26/12/2026, 01:00."
+        )
+    );
+    window.press("Mostra nel registro");
+    let rows = window.rows();
+    assert_eq!(rows.len(), 30);
+    assert!(rows[0].starts_with("Accesso: non riuscita"));
+    // Il registro si è chiuso: di ciò che conteneva non si parla più.
+    window.fake.0.borrow_mut().is_gone = true;
+    window.press("Aggiorna");
+    window.press("Consigli");
+    assert!(!window.has_text("password sbagliate"));
+}
+
+#[test]
+fn others_know_who_can_check_the_log() {
+    let mut window = Window::new(Some(Viewer::Other), 60);
+    window.press("Consigli");
+    assert!(window.has_text("li può controllare solo un amministratore"));
+}
+
+#[test]
 fn words_are_searched_in_the_whole_log() {
     let mut window = Window::new(Some(Viewer::Administrator), 2000);
     window.open_log();
@@ -319,4 +356,5 @@ fn everything_fits_with_large_text() {
     window.press("Da controllare");
     window.press("Password di amministratore");
     assert_eq!(window.rows().len(), 10);
+    window.press("Consigli");
 }
