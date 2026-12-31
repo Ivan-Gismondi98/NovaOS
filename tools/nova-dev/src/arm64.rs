@@ -92,7 +92,7 @@ pub(crate) fn qemu_args(
     }
     if let Devices::Desktop(_) = scenario.devices {
         // La barra mostra l'ora.
-        add("-rtc", desktop::CLOCK.into());
+        add("-rtc", desktop::clock(None));
     }
     // Altrimenti il firmware parte dal disco preparato con `installed` o `installation`.
     if !scenario.devices.has_slots() {

@@ -294,6 +294,9 @@ pub(crate) fn boot(
             ) {
                 network::start_sites(&work_dir.0)?;
             }
+            if script == Script::BrowserReal {
+                network::start_real_sites(&work_dir.0)?;
+            }
             if script == Script::BrowserHidden {
                 network::start_hidden(&work_dir.0)?;
             }
@@ -505,6 +508,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserPasswords) => Some(desktop::check_browser_passwords),
+        Devices::Desktop(Script::BrowserReal) => Some(desktop::check_browser_real),
         Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
@@ -579,7 +583,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserFaults) => 90,
         Devices::Desktop(Script::Browser | Script::BrowserPasswords | Script::BrowserVideo) => 240,
         // Quasi ogni sito attende un motore nuovo.
-        Devices::Desktop(Script::BrowserSites) => 900,
+        Devices::Desktop(Script::BrowserSites | Script::BrowserReal) => 900,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
         // Un consiglio arriva dopo un minuto di lavoro senza sosta.
@@ -1045,7 +1049,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
             ),
         ) => "2048",
         // Più di un motore, uno per ogni sito.
-        Some(Devices::Desktop(Script::BrowserSites)) => "6144",
+        Some(Devices::Desktop(Script::BrowserSites | Script::BrowserReal)) => "6144",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(
             Script::NaturalVoice | Script::SlowVoice | Script::Craft(_) | Script::ClaudeCode,
@@ -1192,7 +1196,11 @@ fn qemu_args(
             Devices::Desktop(_) | Devices::Blank(Medium::Encrypted)
         ) {
             // La barra mostra l'ora.
-            args.extend(["-rtc", desktop::CLOCK].map(OsString::from));
+            let script = match scenario.devices {
+                Devices::Desktop(script) => Some(script),
+                _ => None,
+            };
+            args.extend(["-rtc".into(), desktop::clock(script).into()]);
         }
         args.extend(device_args(
             scenario.devices,
@@ -1920,6 +1928,7 @@ fn device_args(
                     | Script::Suspension(_)
                     | Script::Browser
                     | Script::BrowserSites
+                    | Script::BrowserReal
                     | Script::BrowserHidden
                     | Script::BrowserPasswords
                     | Script::BrowserVideo
@@ -1958,6 +1967,7 @@ fn device_args(
                         | Script::NetworkTime
                         | Script::Names
                         | Script::BrowserSites
+                        | Script::BrowserReal
                         | Script::BrowserHidden
                         | Script::BrowserPasswords
                         | Script::BrowserVideo
