@@ -492,3 +492,30 @@ fn an_engine_is_always_ready_for_the_next_site() {
     assert!(test.commands(0).contains(&Command::Finish));
     assert!(!test.commands(1).contains(&Command::Finish));
 }
+
+#[test]
+fn a_site_that_never_arrived_is_not_a_page_to_go_back_to() {
+    let mut test = Test::new(3);
+    test.window.visit(SHOP);
+    test.arrive(0, SHOP, false);
+    let lose = |test: &mut Test| {
+        test.window.visit(BANK);
+        let address = Event::Address {
+            address: BANK.into(),
+            has_back: false,
+            has_forward: false,
+        };
+        test.tell(1, [visit(BANK, true), Event::Failed(BANK.into()), address]);
+        assert!(test.window.has("La risposta si è interrotta"));
+    };
+    lose(&mut test);
+    test.commands(1);
+    test.window.visit(SHOP);
+    // Il motore ne aveva solo un avviso suo.
+    assert!(test.commands(1).contains(&Command::Close(FIRST_TAB)));
+    test.arrive(0, SHOP, true);
+    lose(&mut test);
+    test.window.click(RETURN);
+    assert_eq!(test.window.address(), SHOP);
+    assert!(!test.window.has("La risposta si è interrotta"));
+}

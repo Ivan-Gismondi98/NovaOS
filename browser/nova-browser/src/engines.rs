@@ -12,7 +12,7 @@ use nova_browser_network::{Reason, Server};
 use nova_engine_client::{Command, FIRST_TAB, OWN_TABS, Site};
 
 use crate::address::site;
-use crate::browser::{Browser, Motor, Page, Shown, Tab};
+use crate::browser::{Browser, Motor, Notice, Page, Shown, Tab};
 use crate::programs::Programs;
 
 /// Memoria da cui conviene avviare un motore in più: ne usa circa la metà per un sito comune.
@@ -241,7 +241,11 @@ impl Browser {
 
     /// Mette da parte la pagina della scheda corrente, che resta nel suo motore. Se non ne ha una, la chiude.
     fn park(&mut self) -> Option<View> {
-        let is_page = !["", "about:blank"].contains(&self.tab.page.address.as_str());
+        let address = &self.tab.page.address;
+        // Di un sito mai arrivato il motore ha solo un avviso suo: tornandoci si vedrebbe quello.
+        let is_lost = matches!(&self.tab.shown, Shown::Notice(Notice::Lost(lost, _)) if lost == address)
+            && !self.tab.page.has_back;
+        let is_page = !["", "about:blank"].contains(&address.as_str()) && !is_lost;
         let picture = self.tab.page.picture.take();
         let page = mem::take(&mut self.tab.page);
         let engine = self.tab.engine.filter(|_| self.has_engine());

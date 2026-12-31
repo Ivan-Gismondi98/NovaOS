@@ -42,6 +42,7 @@ Poiché la richiesta attende il browser, Web Shield avvisa di un nome sospetto p
 - Con meno di 2 GiB per la sessione resta un motore solo, come prima.
 - Il motore di un sito mai visitato va avviato: la prima pagina arriva più tardi.
 - Un motore chiuso per fare posto perde ciò che le pagine non avevano salvato: testo scritto a metà, dati della sessione, suoni in sottofondo.
+- Quando una scheda torna a un sito già visitato riprende la sua pagina di prima, perché il sito conserva lì i dati della sessione, per esempio di un accesso. «Indietro» percorre quindi prima le pagine di quel sito, poi quelle viste nel frattempo.
 - Passando da un motore all'altro il sito nuovo non sa da quale pagina si arriva (`Referer`).
 - `psl` contiene l'elenco di una certa data: i nomi condivisi più recenti si riconoscono solo aggiornandola.
 
