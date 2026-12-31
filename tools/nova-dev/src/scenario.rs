@@ -366,7 +366,7 @@ impl Devices {
         matches!(
             self,
             Self::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
-                | Self::Damaged(Medium::Window)
+                | Self::Damaged(Medium::Window | Medium::Encrypted)
         )
     }
 }
@@ -2504,7 +2504,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "installazione-cifrata",
-        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase",
+        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase, e la frase si cambia",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2520,6 +2520,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Dati cifrati: in attesa della frase",
             "Frase non accettata",
+            "Frase dei dati cambiata",
             "Dati cifrati aperti",
             "Schermata di accesso pronta",
             "Sistema chiuso",
@@ -2597,6 +2598,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
             "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "riparazione-cifrata",
+        description: "riparazione dal supporto di un disco con i documenti cifrati, aperti con la frase per copiarli e correggerli",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Damaged(Medium::Encrypted),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Dischi esaminati: 2",
+            "Riparazione non riuscita: WrongSecret",
+            "Documenti cifrati aperti",
+            "Dischi USB trovati: 1",
+            "Documenti copiati: 1 file",
+            "Correzione riuscita: Table",
+            "Documenti controllati: ",
+            "Correzione riuscita: Documents",
+            "Correzione riuscita: System",
             KERNEL_FINISHED,
         ],
     },

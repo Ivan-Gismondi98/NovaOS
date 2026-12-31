@@ -11,6 +11,7 @@ mod system;
 use std::mem;
 use std::time::{Duration, Instant};
 
+use nova_encrypted_volume::check_phrase;
 use nova_ui::core::{
     Action, ButtonStyle, EditCommand, Layer, Length, Modality, Node, Rect, Surface, TextEdit,
     TextRole, WidgetId,
@@ -35,6 +36,9 @@ pub const PANEL: WidgetId = WidgetId::new("accesso");
 pub const NAME: WidgetId = WidgetId::new("nome");
 pub const PASSWORD: WidgetId = WidgetId::new("password");
 pub const AGAIN: WidgetId = WidgetId::new("ripeti-password");
+pub const NEW: WidgetId = WidgetId::new("frase-nuova");
+pub const CHANGE: WidgetId = WidgetId::new("cambia-frase");
+pub const BACK: WidgetId = WidgetId::new("indietro");
 pub const ENTER: WidgetId = WidgetId::new("entra");
 pub const GUEST: WidgetId = WidgetId::new("ospite");
 pub const KEYBOARD: WidgetId = WidgetId::new("tastiera");
@@ -69,6 +73,11 @@ pub enum Request<'a> {
     OpenData {
         phrase: &'a str,
     },
+    /// Una frase nuova per i dati cifrati, che poi si aprono. `current` può essere la chiave di recupero.
+    ChangePhrase {
+        current: &'a str,
+        new: &'a str,
+    },
 }
 
 /// Motivo per cui non si entra.
@@ -84,8 +93,10 @@ pub enum Refusal {
     Password,
     /// La frase non apre i dati.
     Phrase,
-    /// I dati ci sono, ma le chiavi sul disco sono rovinate o di un tipo sconosciuto.
+    /// I dati ci sono, ma le chiavi sul disco sono rovinate.
     Damaged,
+    /// Le chiavi sono di un tipo sconosciuto, o le ha scritte un altro sistema e qui non si possono cambiare.
+    Unsupported,
     /// Il calcolo richiede più memoria di quella libera.
     Memory,
     Unavailable,
@@ -113,6 +124,8 @@ pub struct Login {
     name: TextEdit,
     password: TextEdit,
     again: TextEdit,
+    /// Frase nuova dei dati cifrati, mentre la si cambia.
+    new: Option<TextEdit>,
     is_waiting: bool,
     /// L'accesso è riuscito: tra poco lo schermo mostra altro.
     is_done: bool,
@@ -138,6 +151,7 @@ impl Login {
             name: TextEdit::default(),
             password: TextEdit::secret(),
             again: TextEdit::secret(),
+            new: None,
             is_waiting: false,
             is_done: false,
             problem: None,
@@ -167,6 +181,14 @@ impl Login {
         (*at == id).then(|| problem.clone())
     }
 
+    /// Vero se il campo c'è, ed è vuoto.
+    fn is_empty(&self, id: WidgetId) -> bool {
+        match id {
+            NEW => self.new.as_ref().is_some_and(|new| new.text().is_empty()),
+            _ => self.again.text().is_empty(),
+        }
+    }
+
     fn enter(&mut self) {
         if self.blocked_until.is_some() {
             return;
@@ -176,6 +198,19 @@ impl Login {
             let phrase = self.password.text();
             if phrase.is_empty() {
                 return self.refuse(PASSWORD, "Scrivi la frase");
+            }
+            if let Some(new) = &self.new {
+                let new = new.text();
+                if let Err(weak) = check_phrase(new) {
+                    return self.refuse(NEW, weak.text());
+                }
+                if self.again.text() != new {
+                    return self.refuse(AGAIN, "Le due frasi sono diverse");
+                }
+                let current = phrase;
+                self.accounts.ask(Request::ChangePhrase { current, new });
+                self.is_waiting = true;
+                return;
             }
             self.accounts.ask(Request::OpenData { phrase });
             self.is_waiting = true;
@@ -243,6 +278,9 @@ impl Login {
                 self.refuse(PASSWORD, "Frase errata");
             }
             Refusal::Damaged => self.refuse(PASSWORD, "Le chiavi sul disco sono danneggiate"),
+            Refusal::Unsupported => {
+                self.refuse(PASSWORD, "Queste chiavi sono di un tipo sconosciuto")
+            }
             Refusal::Memory => self.refuse(PASSWORD, "La memoria del computer non basta"),
             Refusal::Unavailable => self.refuse(PASSWORD, "Il controllo non è riuscito. Riprova"),
         }
@@ -272,6 +310,10 @@ impl Login {
                 "Crea il primo utente. Potrà installare applicazioni e creare altri utenti.",
             ),
             Purpose::LogIn => ("NOVA OS", "Scrivi nome e password per entrare."),
+            Purpose::OpenData if self.new.is_some() => (
+                "Cambia la frase",
+                "Se l'hai dimenticata, al posto di quella attuale scrivi la chiave di recupero, che resta valida.",
+            ),
             Purpose::OpenData => (
                 "Dati cifrati",
                 "Scrivi la frase del disco. Se l'hai dimenticata, usa la chiave di recupero.",
@@ -306,8 +348,16 @@ impl Application for Login {
         if !is_unlock && !is_data {
             rows.push(field(NAME, "Nome", &self.name));
         }
-        let label = if is_data { "Frase" } else { "Password" };
+        let label = match &self.new {
+            Some(_) => "Frase attuale",
+            None if is_data => "Frase",
+            None => "Password",
+        };
         rows.push(field(PASSWORD, label, &self.password));
+        if let Some(new) = &self.new {
+            rows.push(field(NEW, "Frase nuova", new));
+            rows.push(field(AGAIN, "Ripeti la frase nuova", &self.again));
+        }
         if self.purpose == Purpose::SetUp {
             rows.push(field(AGAIN, "Ripeti la password", &self.again));
         }
@@ -316,6 +366,7 @@ impl Application for Login {
             _ if is_busy => "Controllo in corso",
             Purpose::SetUp => "Crea ed entra",
             Purpose::LogIn => "Entra",
+            Purpose::OpenData if self.new.is_some() => "Cambia e apri",
             Purpose::OpenData => "Apri",
             Purpose::Unlock(_) => "Sblocca",
         };
@@ -333,6 +384,14 @@ impl Application for Login {
             let mut others = Vec::new();
             if self.purpose == Purpose::LogIn {
                 others.push(Node::button(GUEST, "Ospite", ButtonStyle::Plain).disabled(is_busy));
+            }
+            if is_data {
+                let (id, label) = if self.new.is_some() {
+                    (BACK, "Indietro")
+                } else {
+                    (CHANGE, "Cambia la frase")
+                };
+                others.push(Node::button(id, label, ButtonStyle::Plain).disabled(is_busy));
             }
             others.extend([
                 Node::spacer(),
@@ -366,6 +425,10 @@ impl Application for Login {
                     NAME => &mut self.name,
                     PASSWORD => &mut self.password,
                     AGAIN => &mut self.again,
+                    NEW => match &mut self.new {
+                        Some(new) => new,
+                        None => return,
+                    },
                     _ => return,
                 };
                 // Oltre questa lunghezza il servizio rifiuta la richiesta.
@@ -384,11 +447,22 @@ impl Application for Login {
             {
                 self.focus_on(AGAIN);
             }
+            Action::Submit(PASSWORD) if self.is_empty(NEW) => self.focus_on(NEW),
+            Action::Submit(PASSWORD | NEW) if self.new.is_some() && self.is_empty(AGAIN) => {
+                self.focus_on(AGAIN);
+            }
             Action::Submit(_) | Action::Activate(ENTER) => self.enter(),
             Action::Activate(GUEST) => {
                 self.problem = None;
                 self.accounts.ask(Request::Guest);
                 self.is_waiting = true;
+            }
+            Action::Activate(id @ (CHANGE | BACK)) if self.purpose == Purpose::OpenData => {
+                self.problem = None;
+                self.new = (id == CHANGE).then(TextEdit::secret);
+                self.password = TextEdit::secret();
+                self.again = TextEdit::secret();
+                self.focus_on(PASSWORD);
             }
             Action::Activate(KEYBOARD) => {
                 self.has_asked_keyboard = true;

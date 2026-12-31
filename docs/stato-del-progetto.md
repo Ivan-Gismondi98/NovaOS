@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **30 dicembre 2026, ore 23:20**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 1:25**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **39,2% fatto.** Su 364 voci, 8 sono complete, 290 funzionano solo in QEMU e valgono metà, 66 sono da fare.
+- **40,9% fatto.** Su 364 voci, 8 sono complete, 295 funzionano solo in QEMU e valgono metà, 61 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -18,9 +18,9 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 5 | Thread, processi e scheduler | 50% |
 | 6 | Comunicazione e servizi isolati | 50% |
 | 7 | Driver e dispositivi virtuali | 42% |
-| 8 | Archiviazione e filesystem | 44% |
+| 8 | Archiviazione e filesystem | 47% |
 | 9 | Servizi di base, identità e sicurezza | 43% |
-| 10 | Rete | 36% |
+| 10 | Rete | 37% |
 | 11 | Audio | 42% |
 | 12 | Schermo, finestre e input | 35% |
 | 13 | Desktop e applicazioni | 46% |
@@ -28,7 +28,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 14B | Compatibilità con Linux | 37% |
 | 15 | Installazione, riparazione e copie | 43% |
 | 16 | Browser e password | 40% |
-| 17 | AI facoltativa | 5% |
+| 17 | AI facoltativa | 38% |
 | 18 | ARM64 | 31% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
 
@@ -46,7 +46,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Browser | NOVA Browser: schede, preferiti, cronologia cifrata, Web Shield contro tracciatori e nomi ingannevoli, scaricamenti, cookie, audio e video nei formati liberi, WebAssembly. Provato anche con siti veri, in una macchina virtuale con virtualizzazione |
 | Programmi per Linux | VSCodium, Claude Code, ArtCraft e Brave, in un recinto |
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
-| Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
+| Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione che si può cambiare |
 | Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
 | AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti, propone di riordinare una cartella e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Le applicazioni possono fargli domande, con un permesso. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
 | ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi, programmi per Linux |
@@ -55,6 +55,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 
 | Dove | Contenuto | Punto |
 |---|---|---|
+| in arrivo | NOVA Browser: un motore per ogni sito, password di RustyVault e certificati revocati | Scritti; provati su Linux con il motore vero |
 
 Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 

@@ -59,6 +59,12 @@ impl Channels {
         self.forget_door(answer).flatten()
     }
 
+    /// Vero se i dati di questo computer sono cifrati sul disco. Assente se non si sa.
+    pub(crate) fn has_encrypted_data(&mut self) -> Option<bool> {
+        let answer = self.door.as_ref().map(Services::has_encrypted_data);
+        self.forget_door(answer)
+    }
+
     /// Chiede di sospendere il computer.
     pub(crate) fn suspend(&mut self) -> Suspension {
         let answer = self.door.as_ref().map(Services::suspend);

@@ -38,6 +38,10 @@ const MAX_LOOKUPS: usize = 16;
 const MAX_LOOKUPS_PER_CLIENT: usize = 8;
 /// Porte in ascolto, in tutto e per ogni client. Il servizio attende anche sui loro canali.
 const MAX_LISTENERS: usize = 8;
+/// Pagine che bastano al servizio, come in `servizio.txt`. Le altre velocizzano le connessioni con i server lontani.
+const PAGES: u64 = 3600;
+/// Pagine che servono per un momento mentre la memoria di una connessione cresce, con un margine.
+const SPARE_PAGES: u64 = 512;
 const MAX_LISTENERS_PER_CLIENT: usize = 4;
 
 /// Client a cui appartiene qualcosa.
@@ -104,6 +108,12 @@ impl<'a> Filter<'a> {
         };
         !stack.is_own(remote.ip()) && self.guard.blocks(&traffic)
     }
+}
+
+/// Byte per velocizzare le connessioni, se il servizio può usare `limit` pagine.
+fn shared_bytes(limit: u64) -> usize {
+    let pages = limit.saturating_sub(PAGES + SPARE_PAGES);
+    usize::try_from(pages * 4096).unwrap_or(usize::MAX)
 }
 
 /// Fiducia nella rete a cui il computer è collegato.
@@ -207,6 +217,7 @@ impl Network {
         nova_rt::random(&mut identifier)?;
         let address = card.address();
         let mut stack = Stack::new(address, seed, identifier, nova_rt::now(), &mut card);
+        stack.share(shared_bytes(nova_rt::process::own_usage()?.limit));
         let tunnel = Tunnel::open(folder, &mut stack);
         Ok(Self {
             cable: card.cable(),

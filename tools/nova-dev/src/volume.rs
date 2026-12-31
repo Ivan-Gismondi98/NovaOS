@@ -1886,6 +1886,7 @@ fn prepare_desktop<'a>(
         | Script::SpokenSetup
         | Script::EncryptedSetup
         | Script::Repair
+        | Script::EncryptedRepair
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",

@@ -29,6 +29,7 @@ struct World {
     secrets: Option<Secrets>,
     looks: usize,
     checks: Vec<usize>,
+    unlocks: Vec<(usize, String)>,
     fixes: Vec<(usize, Fix)>,
     searches: usize,
     saves: Vec<(usize, usize)>,
@@ -54,6 +55,11 @@ impl Computer for Fake {
         let mut world = self.0.borrow_mut();
         world.installed.push((number, plan.clone()));
         world.secrets = secrets;
+    }
+
+    fn unlock_documents(&mut self, number: usize, secret: Zeroizing<String>) {
+        let secret = secret.to_string();
+        self.0.borrow_mut().unlocks.push((number, secret));
     }
 
     fn check_documents(&mut self, number: usize) {
@@ -432,6 +438,7 @@ fn broken() -> Drive {
             previous: None,
             has_documents: true,
             is_encrypted: false,
+            is_locked: false,
             available: [1, 2, 3],
         }),
         ..drive(
@@ -450,6 +457,7 @@ fn intact() -> Drive {
         previous: Some([1, 1, 0]),
         has_documents: true,
         is_encrypted: false,
+        is_locked: false,
         available: [1, 2, 3],
     });
     drive
@@ -635,15 +643,41 @@ fn a_failed_copy_can_be_repeated() {
     assert!(user.has("2 elementi") && user.has("è finito il posto"));
 }
 
-/// Su un disco cifrato si può ancora reinstallare il sistema, ma non toccare i documenti.
+/// Finché i documenti sono cifrati si può reinstallare il sistema, ma non toccarli.
 #[test]
-fn encrypted_documents_are_not_repaired() {
-    let mut drive = intact();
-    if let Some(existing) = &mut drive.existing {
+fn encrypted_documents_are_opened_before_anything_else() {
+    let mut locked = intact();
+    if let Some(existing) = &mut locked.existing {
         existing.is_encrypted = true;
+        existing.is_locked = true;
         existing.has_documents = false;
     }
-    let mut user = repair(drive);
+    let mut opened = intact();
+    if let Some(existing) = &mut opened.existing {
+        existing.is_encrypted = true;
+    }
+    let mut user = repair(locked.clone());
     assert!(user.has("I documenti sono cifrati"));
     assert!(user.is_disabled("Copia i documenti") && user.is_disabled("Controlla i documenti"));
+
+    user.click("Apri i documenti cifrati");
+    user.click("Apri");
+    assert!(user.describes("Scrivi la frase") && user.world.borrow().unlocks.is_empty());
+    user.write("Frase o chiave di recupero", "sbagliata");
+    assert!(!user.describes("sbagliata"));
+    user.click("Apri");
+    assert!(user.has("Controllo della frase"));
+    user.tell(News::Unlocked(Err(Trouble::Secret), Box::new(locked)));
+    assert!(user.describes("Frase errata"));
+    user.write("Frase o chiave di recupero", "giusta");
+    user.click("Apri");
+    user.tell(News::Unlocked(Ok(()), Box::new(opened)));
+    assert_eq!(
+        user.world.borrow().unlocks,
+        [(2, "sbagliata".into()), (2, "giusta".into())]
+    );
+    assert!(user.has("I documenti si aprono") && user.describes("dove non saranno cifrati"));
+    assert!(!user.has("Apri i documenti cifrati"));
+    user.click("Controlla i documenti");
+    assert_eq!(user.world.borrow().checks, [2]);
 }

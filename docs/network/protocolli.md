@@ -28,7 +28,7 @@ Nulla avviene da solo: chi usa la libreria la chiama quando arriva un pacchetto 
 - Una connessione senza risposte finisce dopo 60 secondi. Lo stesso tempo ha per concludersi quella che il programma ha lasciato.
 - Numeri iniziali TCP, numeri e porte delle domande DNS vengono da un generatore ChaCha20 con 32 byte casuali: vederne alcuni non permette di prevedere gli altri.
 - Un pacchetto per questo stesso computer (`127.0.0.1`, `::1` o un suo indirizzo) non passa dalla scheda. Uno arrivato dalla rete che usa `127.0.0.0/8` o `::1` è falso e si scarta, come questi indirizzi nelle risposte DNS e DHCP.
-- Al massimo 128 tra connessioni e porte, con 32 KiB per direzione per ogni connessione TCP. Una porta in ascolto tiene in attesa fino a quattro connessioni.
+- Al massimo 128 tra connessioni e porte, con 32 KiB per direzione per ogni connessione TCP. Se il computer è lontano e i dati sono molti [crescono da sole](../decisions/0402-connessioni-con-computer-lontani.md), fino a 1 MiB per direzione e 8 MB in tutto. Una porta in ascolto tiene in attesa fino a quattro connessioni.
 - A ogni chiamata si elaborano al massimo 64 pacchetti: un traffico continuo non blocca il resto.
 
 ## Prove
@@ -37,6 +37,7 @@ Su Linux, con la rete di `network/nova-net-simulator` e un orologio simulato:
 
 - indirizzo ricevuto, rinnovato, scaduto e ripreso; indirizzi e router impossibili, anche IPv6;
 - 200.000 byte inviati e ricevuti uguali, anche perdendo un pacchetto su 13;
+- cinque milioni di byte da un computer lontano 100 millisecondi in 1,5 secondi, e in 16 se le connessioni non possono crescere; dati uguali anche perdendo pacchetti mentre crescono;
 - indirizzi della rete locale distinti da quelli di Internet e dal computer stesso;
 - connessioni in ingresso, anche con richieste ripetute o false, rifiutate, senza risposta, verso un computer che non esiste; porte già in uso; troppe connessioni;
 - confini dei messaggi UDP, e un destinatario assente che non ferma gli altri;

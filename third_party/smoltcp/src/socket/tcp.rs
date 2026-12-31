@@ -473,6 +473,8 @@ pub struct Socket<'a> {
     rtte: RttEstimator,
     assembler: Assembler,
     rx_buffer: SocketBuffer<'a>,
+    /// NOVA OS: the receive buffer may grow up to this size. The window scale is agreed on when connecting.
+    rx_limit: usize,
     rx_fin_received: bool,
     tx_buffer: SocketBuffer<'a>,
     /// Interval after which, if no inbound packets are received, the connection is aborted.
@@ -593,6 +595,7 @@ impl<'a> Socket<'a> {
             assembler: Assembler::new(),
             tx_buffer,
             rx_buffer,
+            rx_limit: 0,
             rx_fin_received: false,
             timeout: None,
             keep_alive: None,
@@ -630,6 +633,37 @@ impl<'a> Socket<'a> {
             #[cfg(feature = "socket-tcp-pause-synack")]
             synack_paused: false,
         }
+    }
+
+    /// NOVA OS: allow the receive buffer to grow up to `limit` bytes, at most 1 GiB, with
+    /// [`Self::grow_recv_buffer`]. It must be called before connecting or listening.
+    pub fn set_recv_limit(&mut self, limit: usize) {
+        debug_assert!(!self.is_open());
+        self.rx_limit = limit.min(1 << 30);
+    }
+
+    /// NOVA OS: enlarge the receive buffer of an open connection. Returns false if the other side could
+    /// not be told about the additional space.
+    #[cfg(feature = "alloc")]
+    pub fn grow_recv_buffer(&mut self, capacity: usize) -> bool {
+        let is_useful = capacity >> self.remote_win_shift <= usize::from(u16::MAX) + 1;
+        if is_useful {
+            self.rx_buffer.grow(capacity);
+        }
+        is_useful
+    }
+
+    /// NOVA OS: enlarge the transmit buffer.
+    #[cfg(feature = "alloc")]
+    pub fn grow_send_buffer(&mut self, capacity: usize) {
+        self.tx_buffer.grow(capacity);
+    }
+
+    /// NOVA OS: the average round-trip time, if it has already been measured.
+    pub fn round_trip(&self) -> Option<Duration> {
+        self.rtte
+            .have_measurement
+            .then(|| Duration::from_millis(self.rtte.srtt.into()))
     }
 
     /// Enable or disable TCP Timestamp.
@@ -909,8 +943,8 @@ impl<'a> Socket<'a> {
     }
 
     fn reset(&mut self) {
-        let rx_cap_log2 =
-            mem::size_of::<usize>() * 8 - self.rx_buffer.capacity().leading_zeros() as usize;
+        let rx_capacity = self.rx_buffer.capacity().max(self.rx_limit);
+        let rx_cap_log2 = mem::size_of::<usize>() * 8 - rx_capacity.leading_zeros() as usize;
 
         self.state = State::Closed;
         self.timer = Timer::new();

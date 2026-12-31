@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-encrypted-volume = { path = "../../storage/nova-encrypted-volume" }
 nova-ui = { path = "../nova-ui" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
@@ -16,6 +17,7 @@ nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }

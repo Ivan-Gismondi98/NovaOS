@@ -119,7 +119,7 @@ fn now() -> u64 {
 const NEW: usize = 1 + size_of::<Seed>();
 
 fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
-    let mut data = Zeroizing::new([0; size_of::<u32>() + owner::MAX_SECRET]);
+    let mut data = Zeroizing::new([0; size_of::<u32>() + 1 + owner::MAX_SECRET]);
     let received = owner.receive(&mut data[..], None);
     let received = received.map_err(|_| Error::Request)?;
     let (owner::PROTOCOL, kind, [Some(disk), board, clients, None]) =
@@ -132,6 +132,9 @@ fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
     }
     if kind == owner::DERIVE {
         encryption::derive(owner, Channel(disk), &data[..received.length]);
+    }
+    if kind == owner::CHANGE {
+        encryption::change(owner, Channel(disk), &data[..received.length]);
     }
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let content = &data[..received.length];
