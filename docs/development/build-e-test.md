@@ -258,6 +258,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `caratteri` | [Pacchetti di caratteri](../apps/pacchetti.md#caratteri) alterati, incompleti o di altri rifiutati; quelli validi installati, prestati in sola lettura, aggiornati e rimossi |
+| `scritture` | Una finestra con testi giapponesi, cinesi e coreani, scritti con i [caratteri installati](../apps/pacchetti.md#caratteri) e confrontati punto per punto con l'immagine attesa |
 | `kit` | Cinque applicazioni e un servizio creati, provati, compilati e firmati senza rete con il solo [kit](kit-applicazioni.md), poi installati e usati con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, e un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti. La quarta fa domande al servizio, che parte con lei, resta uno solo con due finestre aperte e finisce dopo l'ultima. La quinta fa domande al modello locale, senza e con il permesso |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |

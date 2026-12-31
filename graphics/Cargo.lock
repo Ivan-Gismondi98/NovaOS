@@ -1322,6 +1322,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-app-fonts"
+version = "0.0.0"
+dependencies = [
+ "nova-app-protocol",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-app-manifest"
 version = "0.0.0"
 dependencies = [
@@ -2308,6 +2316,7 @@ dependencies = [
 name = "nova-ui"
 version = "0.0.0"
 dependencies = [
+ "nova-app-fonts",
  "nova-display-client",
  "nova-display-protocol",
  "nova-icons",
@@ -2323,6 +2332,7 @@ name = "nova-ui-core"
 version = "0.0.0"
 dependencies = [
  "nova-theme",
+ "unicode-linebreak",
 ]
 
 [[package]]

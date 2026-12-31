@@ -18,7 +18,7 @@ use crate::{
     Error, arm64, backups, components, crafts, desktop, disk, encrypted, external, host_text,
     hotplug, input, installation, installed, interaction, known_cards, linux, local_store,
     messages, network, portable, preferences, qmp, repairs, screen, sdk, secure_boot, sharing,
-    sound, std_library, suspension, timing, usb, volume, wifi, windows,
+    sound, std_library, suspension, timing, usb, volume, wifi, windows, writings,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -315,6 +315,14 @@ pub(crate) fn boot(
             )?;
             sound::create(&work_dir.0)?;
         }
+        Devices::Writings => {
+            volume::create_writings(
+                &work_dir.0,
+                &std_library::programs(architecture)?,
+                architecture,
+            )?;
+            writings::prepare(&work_dir.0)?;
+        }
         Devices::Fonts => volume::create_fonts(
             &work_dir.0,
             &std_library::programs(architecture)?,
@@ -433,6 +441,7 @@ pub(crate) fn boot(
         Devices::KnownCards => Some(known_cards::check),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
+        Devices::Writings => Some(writings::check),
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Finder) => Some(desktop::check_finder),
@@ -1026,6 +1035,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
             | Devices::Kit
             | Devices::Blank(_)
             | Devices::Damaged(_)
+            | Devices::Writings
             | Devices::Sharing { .. },
         ) => "4096",
         Some(
@@ -1255,6 +1265,7 @@ pub(crate) fn needs_isolation(devices: Devices) -> bool {
             | Devices::Sharing { .. }
             | Devices::Applications
             | Devices::Fonts
+            | Devices::Writings
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
@@ -1533,6 +1544,7 @@ fn device_args(
         | Devices::Sharing { .. }
         | Devices::Applications
         | Devices::Fonts
+        | Devices::Writings
         | Devices::LinuxApplications
         | Devices::LinuxTools(_)
         | Devices::LinuxSound(_)
@@ -1683,6 +1695,7 @@ fn device_args(
             | Devices::HotPlug { .. }
             | Devices::Timing
             | Devices::Components
+            | Devices::Writings
             | Devices::Desktop(_)
             | Devices::Kit
             | Devices::Blank(_)

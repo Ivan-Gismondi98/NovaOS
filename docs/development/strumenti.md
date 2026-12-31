@@ -87,6 +87,7 @@ il 26 dicembre 2026.
 | Node.js | 22.24.0 | nodejs.org | esecuzione del generatore di mockup | MIT |
 | Playwright con Chromium | 1.63.0 | npm, `playwright` | cattura dei mockup | Apache-2.0 (Chromium: BSD-3-Clause e altre) |
 | Noto Sans variabile | pacchetto 6.0.0 | npm, `@fontsource-variable/noto-sans` | testo dei mockup e, convertito, dell'interfaccia in `graphics/nova-renderer/assets` | OFL-1.1 |
+| Noto Sans CJK variabile | 2.004 | GitHub, `notofonts/noto-cjk`, etichetta `Sans2.004`, impronte SHA-256 in `tools/nova-dev/src/writings.rs` | scenario `scritture`: scaricato in `target/nova/caratteri`, mai nel repository | OFL-1.1 |
 | fontTools | 4.69.1 | PyPI | contorni del logo e conversione del font del prototipo | MIT |
 | Pillow | 13.0.0 | pacchetto Python | conversione in JPEG di sfondi e mockup | MIT-CMU |
 | skia-pathops | 0.9.2 | PyPI | usato una volta per i contorni del logo | BSD-3-Clause |
