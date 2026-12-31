@@ -13,7 +13,9 @@ use nova_usb_engine::Area;
 use nova_xhci::{Command, Contexts, Event, Location, Outcome, PAGE, Place, Port, Ring, Work};
 
 use crate::attach::Job;
-use crate::controller::{Controller, Events, Started, start_ehci, start_ohci, start_xhci};
+use crate::controller::{
+    Controller, Events, Started, start_ehci, start_ohci, start_uhci, start_xhci,
+};
 use crate::disks::{Disks, Flow, MAX_DISKS};
 use crate::hubs::{Hubs, MAX_HUBS};
 use crate::inputs::{Inputs, MAX_INPUTS};
@@ -29,6 +31,9 @@ pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(1);
 /// Tempo concesso al firmware per cedere il controller.
 pub(crate) const FIRMWARE_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// Avvia un controller con i registri in memoria.
+type StartController = fn(&Control, Registers) -> Result<Started, Error>;
+
 /// Pagine condivise con il controller.
 pub(crate) const DEVICES: usize = 0;
 pub(crate) const COMMANDS: usize = 1;
@@ -41,7 +46,7 @@ const FIRST_DEVICE: usize = 6;
 const FIRST_INPUT: usize = FIRST_DEVICE + MAX_DEVICES;
 const FIRST_DISK: usize = FIRST_INPUT + MAX_INPUTS;
 const FIRST_HUB: usize = FIRST_DISK + MAX_DISKS;
-const PAGES: usize = FIRST_HUB + MAX_HUBS;
+pub(crate) const PAGES: usize = FIRST_HUB + MAX_HUBS;
 /// Byte della descrizione di un dispositivo, al massimo.
 const CONTEXT: usize = 2048;
 const CONTROL_RING: usize = 1024;
@@ -126,27 +131,29 @@ impl Host {
     pub(crate) fn start(control: &Control) -> Result<Self, Error> {
         let interface = (control.read_configuration(8)? >> 8) as u8;
         let start_controller = match interface {
-            nova_xhci::INTERFACE => start_xhci,
-            nova_ehci::INTERFACE => start_ehci,
-            nova_ohci::INTERFACE => start_ohci,
-            _ => {
-                return Err(Error::Unusable(
-                    "controller USB di tipo UHCI non supportato",
-                ));
-            }
+            nova_xhci::INTERFACE => Some(start_xhci as StartController),
+            nova_ehci::INTERFACE => Some(start_ehci as StartController),
+            nova_ohci::INTERFACE => Some(start_ohci as StartController),
+            nova_uhci::INTERFACE => None,
+            _ => return Err(Error::Unusable("controller USB di tipo sconosciuto")),
         };
-        let (start, length) = control.map_registers(0)?;
-        // SAFETY: i registri restano accessibili fino alla fine del programma. La pagina con la tabella degli
-        // interrupt, che il kernel tiene per sé, non contiene quelli usati da `Controller`.
-        let registers = unsafe { Registers::new(start, length) };
-        let shared = Shared::new(control.map_memory(PAGES * PAGE)?);
         let Started {
             controller,
             commands,
             events,
             contexts,
+            shared,
             interrupt,
-        } = start_controller(control, &shared, registers)?;
+        } = match start_controller {
+            Some(start_controller) => {
+                let (start, length) = control.map_registers(0)?;
+                // SAFETY: i registri restano accessibili fino alla fine del programma. La pagina con la tabella degli
+                // interrupt, che il kernel tiene per sé, non contiene quelli usati da `Controller`.
+                let registers = unsafe { Registers::new(start, length) };
+                start_controller(control, registers)?
+            }
+            None => start_uhci(control)?,
+        };
 
         let mut ports = [PortState::default(); 256];
         for port in 1..=controller.ports() {
@@ -232,6 +239,11 @@ impl Host {
                         self.hubs.remove(job.slot());
                         self.sounds.remove(job.slot());
                         self.forget(job.slot())?;
+                        // Un errore arrivato durante la rimozione riguarda il dispositivo tolto, non quello che forse è già al
+                        // suo posto.
+                        if let Some(state) = self.state(job.location()) {
+                            state.is_lost = false;
+                        }
                     }
                 }
                 // Il controller continuerebbe a usare la memoria del dispositivo.

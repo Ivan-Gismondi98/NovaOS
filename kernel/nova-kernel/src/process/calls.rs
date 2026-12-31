@@ -10,12 +10,12 @@ use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, DEFAULT_STACK_PAGES, DevicePort, FOREVER, INTERRUPTION, MANY_THREADS,
-    MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_NOTE, MAX_RANDOM, MAX_RECORD, MAX_RECORD_HANDLES,
-    MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
-    PROCESS_THREADS, PagesHeader, PlacedAccess, Priority, Profile, RECORD_VERSION, RecordHeader,
-    Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage,
-    WITH_DESCENDANTS, encode,
+    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MANY_THREADS, MAX_DATA,
+    MAX_HANDLES, MAX_LOG, MAX_NOTE, MAX_RANDOM, MAX_RECORD, MAX_RECORD_HANDLES, MAX_SHARED_MEMORY,
+    MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome, PROCESS_THREADS,
+    PagesHeader, PlacedAccess, Priority, Profile, RECORD_VERSION, RecordHeader, Rights,
+    START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, WITH_DESCENDANTS,
+    encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -187,13 +187,12 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             Ok(address)
         }
         Call::ReadPort => {
-            let port = DevicePort::from_number(second).ok_or(CallError::Argument)?;
-            process.control(first)?.read_port(port).map(u64::from)
+            let value = process.control(first)?.read_port(second)?;
+            Ok(value.into())
         }
         Call::WritePort => {
-            let port = DevicePort::from_number(second).ok_or(CallError::Argument)?;
-            let value = u8::try_from(third).map_err(|_| CallError::Argument)?;
-            process.control(first)?.write_port(port, value)?;
+            let value = u32::try_from(third).map_err(|_| CallError::Argument)?;
+            process.control(first)?.write_port(second, value)?;
             Ok(0)
         }
         Call::WatchMemory => process.watch_memory(first, second, third),

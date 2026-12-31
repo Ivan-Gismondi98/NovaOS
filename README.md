@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 365 voci, 8 sono complete, 298 funzionano solo in QEMU e 59 sono da fare.
+Su 365 voci, 8 sono complete, 299 funzionano solo in QEMU e 58 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 365 voci, 8 sono complete, 298 funzionano solo in QEMU e 59 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 43% | 0 | 28 | 4 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 47% | 0 | 17 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
@@ -130,7 +130,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 | Rete | Schede VirtIO, Intel 82574L e 82576 e Realtek 8139C+, simulate. Le Realtek RTL8111 e 8169, molto diffuse, sono scritte ma non ancora provate: QEMU non le simula. Lo stesso vale per la scheda Wi-Fi Realtek RTL8821CE |
 | Audio | Scheda VirtIO e Intel HDA, il tipo presente in quasi tutti i computer, simulata. Cuffie e casse USB: il suono vi passa appena si collegano, e torna al computer quando si tolgono. Provate con un dispositivo simulato |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
-| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso; tastiera e mouse PS/2, il tipo interno dei portatili non recenti. Provati con dispositivi simulati |
+| Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso e con i controller USB 1.1 dei computer precedenti al 2009 circa; tastiera e mouse PS/2, il tipo interno dei portatili non recenti. Provati con dispositivi simulati |
 | Numeri casuali | Dispositivo VirtIO |
 
 Anche le schede PCI Express si collegano e si tolgono a computer acceso, dove l'alloggiamento lo permette: in una macchina simulata si può aggiungere una scheda audio, una scheda di rete, un disco NVMe o un controller USB. **Una scheda nuova resta ferma, senza driver e senza accesso alla memoria, finché un amministratore non la autorizza con la password**, per una volta o per sempre. L'autorizzazione si può revocare: i dischi in uso si chiudono in sicurezza prima che la scheda si fermi. Un avviso sulla scrivania porta alla pagina «Schede collegate» delle Impostazioni, dove si decide. Le prese Thunderbolt non sono ancora gestite. Un disco aggiunto così si usa come una chiavetta e non può mai prendere il posto di quello del sistema.
@@ -141,7 +141,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer Intel precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->

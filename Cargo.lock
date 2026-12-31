@@ -2785,6 +2785,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-uhci"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
+ "nova-usb-engine",
+ "nova-xhci",
+]
+
+[[package]]
 name = "nova-update-client"
 version = "0.0.0"
 dependencies = [
@@ -2878,6 +2888,7 @@ dependencies = [
  "nova-sound",
  "nova-sound-port",
  "nova-sound-server",
+ "nova-uhci",
  "nova-usb",
  "nova-usb-audio",
  "nova-usb-engine",

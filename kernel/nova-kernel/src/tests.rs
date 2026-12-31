@@ -138,8 +138,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             assert!(result.is_ok(), "computer non sospeso: {result:?}");
             check_ps2(info);
         }
-        "usb" | "usb1" => check_usb(info, Behavior::UseUsb),
-        "chiavetta" | "chiavetta-usb2" | "chiavetta-usb1" => check_usb(info, Behavior::UseUsbDisks),
+        "usb" | "usb1" | "usb1-intel" => check_usb(info, Behavior::UseUsb),
+        "chiavetta" | "chiavetta-usb2" | "chiavetta-usb1" | "chiavetta-usb1-intel" => {
+            check_usb(info, Behavior::UseUsbDisks)
+        }
         "dischi-esterni" => check_external_disks(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),

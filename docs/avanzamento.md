@@ -128,7 +128,7 @@ Peso 4, conclusa.
 - da fare: gesti con più dita sui touchpad dei portatili
 - QEMU, `chiavetta-usb2`: porte USB dei computer senza controller 3.0 (EHCI)
 - QEMU, `usb1`: tastiere, mouse e chiavette collegati ai controller USB 1.1 di tipo OHCI
-- da fare: tastiere collegate ai controller USB 1.1 di tipo UHCI, nei computer Intel precedenti al 2009 circa
+- QEMU, `usb1-intel`: tastiere, mouse e chiavette collegati ai controller USB 1.1 di tipo UHCI, nei computer Intel precedenti al 2009 circa
 - da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 

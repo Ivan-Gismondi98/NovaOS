@@ -24,6 +24,7 @@ nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-ehci = { path = "../nova-ehci" }
 nova-ohci = { path = "../nova-ohci" }
+nova-uhci = { path = "../nova-uhci" }
 nova-hid = { path = "../nova-hid" }
 nova-input = { path = "../nova-input" }
 nova-input-server = { path = "../nova-input-server" }

@@ -27,7 +27,7 @@ Il driver `usb` conosceva solo i controller xHCI, diffusi dal 2012 circa. I comp
 ## Conseguenze
 
 - Le cuffie USB non funzionano su questi controller: servirebbero trasferimenti a tempo, che `nova-ehci` non ha.
-- I dispositivi più lenti dell'USB 2.0 collegati direttamente al computer richiedono un altro controller, UHCI o OHCI. Per il secondo il driver c'è dalla decisione [0334](0334-porte-usb-1.md). Sui computer dal 2009 circa passano invece da un concentratore interno, che `nova-ehci` gestisce ma che QEMU non simula.
+- I dispositivi più lenti dell'USB 2.0 collegati direttamente al computer richiedono un altro controller, UHCI o OHCI. I driver sono nelle decisioni [0384](0384-porte-usb-1-intel.md) e [0334](0334-porte-usb-1.md). Sui computer dal 2009 circa passano invece da un concentratore interno, che `nova-ehci` gestisce ma che QEMU non simula.
 
 ## Verifica
 
