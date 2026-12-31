@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use nova_app_manifest::Processor;
 use nova_elf::Machine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,30 @@ impl Architecture {
     /// Cartella con kernel, driver e servizi compilati, da quella del repository.
     pub(crate) fn system_programs(self, root: &Path) -> PathBuf {
         root.join("target").join(self.system_target()).join("debug")
+    }
+
+    /// Target del compilatore per ciò che avvia il firmware.
+    pub(crate) const fn uefi_target(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x86_64-unknown-uefi",
+            Self::Arm64 => "aarch64-unknown-uefi",
+        }
+    }
+
+    /// Percorso che il firmware cerca su un supporto senza voci di avvio registrate.
+    pub(crate) const fn boot_file(self) -> &'static str {
+        match self {
+            Self::X86_64 => "::/EFI/BOOT/BOOTX64.EFI",
+            Self::Arm64 => "::/EFI/BOOT/BOOTAA64.EFI",
+        }
+    }
+
+    /// Come lo chiamano i pacchetti.
+    pub(crate) const fn processor(self) -> Processor {
+        match self {
+            Self::X86_64 => Processor::X86_64,
+            Self::Arm64 => Processor::Arm64,
+        }
     }
 
     pub(crate) const fn machine(self) -> Machine {

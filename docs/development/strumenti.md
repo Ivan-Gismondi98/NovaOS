@@ -56,7 +56,7 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 | `cargo-deny`, facoltativo | 0.22.3 | crates.io | `cargo install --locked cargo-deny --version 0.22.3`, nella home | non installato | MIT o Apache-2.0 |
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
-`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `x86_64-unknown-none` (dalla Fase 2), `x86_64-unknown-linux-musl` (dalla Fase 14B) `aarch64-unknown-none-softfloat`, `aarch64-unknown-linux-musl` e `aarch64-unknown-linux-gnu` (per la Fase 18), scaricati dalla stessa fonte. Quelli `musl` contengono la libreria C `musl` (licenza MIT): finisce solo nei programmi di prova per Linux, non nel sistema.
+`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `aarch64-unknown-uefi` (dalla Fase 18), `x86_64-unknown-none` (dalla Fase 2), `x86_64-unknown-linux-musl` (dalla Fase 14B) `aarch64-unknown-none-softfloat`, `aarch64-unknown-linux-musl` e `aarch64-unknown-linux-gnu` (per la Fase 18), scaricati dalla stessa fonte. Quelli `musl` contengono la libreria C `musl` (licenza MIT): finisce solo nei programmi di prova per Linux, non nel sistema.
 
 Gli scenari `linux-audio`, `linux-comandi` e `linux-strumenti` copiano nel disco di prova i [programmi di Ubuntu elencati](../compat/programmi-provati.md). `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell` e `linux-thread` copiano dal computer nel disco di prova `glibc` e `libgcc`, la shell `dash` e i comandi `cat`, `tr`, `wc` e `head`, già presenti in Ubuntu 24.04. Restano nella cartella temporanea della prova e non si distribuiscono.
 `rustup` aggiunge la cartella di Cargo al `PATH` nei file di avvio della shell.
@@ -87,6 +87,7 @@ il 26 dicembre 2026.
 | Node.js | 22.24.0 | nodejs.org | esecuzione del generatore di mockup | MIT |
 | Playwright con Chromium | 1.63.0 | npm, `playwright` | cattura dei mockup | Apache-2.0 (Chromium: BSD-3-Clause e altre) |
 | Noto Sans variabile | pacchetto 6.0.0 | npm, `@fontsource-variable/noto-sans` | testo dei mockup e, convertito, dell'interfaccia in `graphics/nova-renderer/assets` | OFL-1.1 |
+| Noto Sans CJK variabile | 2.004 | GitHub, `notofonts/noto-cjk`, etichetta `Sans2.004`, impronte SHA-256 in `tools/nova-dev/src/writings.rs` | scenario `scritture`: scaricato in `target/nova/caratteri`, mai nel repository | OFL-1.1 |
 | fontTools | 4.69.1 | PyPI | contorni del logo e conversione del font del prototipo | MIT |
 | Pillow | 13.0.0 | pacchetto Python | conversione in JPEG di sfondi e mockup | MIT-CMU |
 | skia-pathops | 0.9.2 | PyPI | usato una volta per i contorni del logo | BSD-3-Clause |

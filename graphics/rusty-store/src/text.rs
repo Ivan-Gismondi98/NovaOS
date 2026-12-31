@@ -78,6 +78,10 @@ pub(crate) fn explain(failure: &Failure, title: &str) -> String {
     let reason = match refusal {
         Refusal::Package => "Il pacchetto è rovinato o alterato.".into(),
         Refusal::System(version) => format!("Richiede NOVA OS {version} o successivo."),
+        Refusal::Processor(processor) => format!(
+            "È per i computer con un processore {}, e questo ne ha uno diverso.",
+            processor.title()
+        ),
         Refusal::Publisher => {
             "Porta il nome di un'applicazione già usata su questo computer, ma l'ha firmata qualcun altro. Oppure contiene \
              caratteri, che pubblica solo il progetto NOVA OS."

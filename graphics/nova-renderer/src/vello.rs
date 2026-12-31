@@ -122,6 +122,33 @@ struct TextState {
     cache: BTreeMap<TextKey, Rc<Layout<()>>>,
     /// Carattere delle griglie.
     grid_family: Option<String>,
+    /// Famiglie aggiunte con [`VelloEngine::add_font`].
+    added: Vec<String>,
+}
+
+/// Famiglie nell'ordine in cui cercare i caratteri di un testo.
+///
+/// Lo stesso ideogramma ha forme diverse in ogni paese, e il testo dice il suo solo con le lettere che lo accompagnano:
+/// senza, si usa la forma cinese.
+fn sorted<'a>(added: &'a [String], text: &str) -> Vec<&'a str> {
+    let has = |range: core::ops::RangeInclusive<char>| text.chars().any(|c| range.contains(&c));
+    let last = if has('\u{3041}'..='\u{30ff}') {
+        "JP"
+    } else if has('\u{ac00}'..='\u{d7a3}') || has('\u{1100}'..='\u{11ff}') {
+        "KR"
+    } else if has('\u{3105}'..='\u{312f}') {
+        "TC"
+    } else {
+        "SC"
+    };
+    let mut families: Vec<&str> = added.iter().map(String::as_str).collect();
+    // L'ordinamento conserva l'ordine di chi è pari.
+    families.sort_by_key(|family| match family.rsplit(' ').next() {
+        Some(end) if end == last => 0,
+        Some("TC") => 1,
+        _ => 2,
+    });
+    families
 }
 
 pub struct VelloEngine {
@@ -163,6 +190,7 @@ impl VelloEngine {
                 layouts: LayoutContext::new(),
                 cache: BTreeMap::new(),
                 grid_family: None,
+                added: Vec::new(),
             }),
             context: RenderContext::new_with(1, 1, settings),
             resources: Resources::new(),
@@ -189,6 +217,22 @@ impl VelloEngine {
         state.cache.clear();
     }
 
+    /// Carattere di altre scritture, da usare per ciò che manca in quelli dell'interfaccia. Falso se non si può leggere.
+    pub fn add_font(&mut self, font: &'static [u8]) -> bool {
+        let state = self.text.get_mut();
+        let collection = &mut state.fonts.collection;
+        let families = collection.register_fonts(Blob::new(Arc::new(font)), None);
+        let name = families
+            .first()
+            .and_then(|(family, _)| collection.family_name(*family));
+        let Some(name) = name else {
+            return false;
+        };
+        state.added.push(name.to_owned());
+        state.cache.clear();
+        true
+    }
+
     fn layout(&self, text: &str, face: Face, scale: f32) -> Rc<Layout<()>> {
         let Face { style, is_grid } = face;
         let key = (
@@ -204,6 +248,7 @@ impl VelloEngine {
             layouts,
             cache,
             grid_family,
+            added,
         } = state;
         let family = grid_family.as_deref().filter(|_| is_grid).unwrap_or(FAMILY);
         if cache.len() >= MAX_LAYOUTS {
@@ -214,7 +259,8 @@ impl VelloEngine {
             let [latin, greek, cyrillic, hebrew, arabic] =
                 OTHERS.map(|(name, _)| FontFamilyName::named(name));
             let first = FontFamilyName::named(family);
-            let families = [first, latin, greek, cyrillic, hebrew, arabic];
+            let mut families = [first, latin, greek, cyrillic, hebrew, arabic].to_vec();
+            families.extend(sorted(added, text).into_iter().map(FontFamilyName::named));
             builder.push_default(StyleProperty::FontFamily(FontFamily::List(
                 families.as_slice().into(),
             )));

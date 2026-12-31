@@ -122,7 +122,12 @@ pub(crate) fn act(user: &mut User<'_>, words: &[&str]) -> Result<(), Error> {
 }
 
 /// Attende che la finestra mostri l'immagine attesa.
-fn see(user: &mut User<'_>, expected: &Path, name: &str, place: &Place) -> Result<(), Error> {
+pub(crate) fn see(
+    user: &mut User<'_>,
+    expected: &Path,
+    name: &str,
+    place: &Place,
+) -> Result<(), Error> {
     let pixels = fs::read(expected.join(format!("{name}.rgba")))?;
     let end = user.limit();
     loop {

@@ -1,6 +1,8 @@
 //! Memoria condivisa tra programmi e con i dispositivi.
 
+use core::mem::ManuallyDrop;
 use core::ptr::{self, NonNull};
+use core::slice;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use nova_abi::{Call, CallError};
@@ -35,6 +37,19 @@ impl SharedMemory {
             length: length as usize,
             write,
         })
+    }
+
+    /// Rende leggibile tutta la memoria fino alla fine del programma, senza copiarla.
+    ///
+    /// # Safety
+    ///
+    /// Nessuno deve più modificarla, nemmeno gli altri programmi: di solito non vale, vedere [`Mapping`].
+    pub unsafe fn into_constant(self) -> Result<&'static [u8], CallError> {
+        let mapping = ManuallyDrop::new(self.map(false)?);
+        let start = mapping.start.as_ptr();
+        // SAFETY: il kernel ha appena mappato `length` byte da `start`, e nessuno li toglie: `Mapping` non viene
+        // rilasciato. Che non cambino lo garantisce chi chiama.
+        Ok(unsafe { slice::from_raw_parts(start, mapping.length) })
     }
 }
 

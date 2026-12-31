@@ -18,6 +18,12 @@ path = "src/preferences.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "nova-writings-test"
+path = "src/writings_window.rs"
+test = false
+bench = false
+
 [dependencies]
 nova-ui = { path = "../nova-ui" }
 nova-preferences = { path = "../../services/nova-preferences" }

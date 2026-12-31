@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "applications/nova-app-client",
+    "applications/nova-app-fonts",
     "applications/nova-app-manager",
     "applications/nova-app-manifest",
     "applications/nova-app-protocol",

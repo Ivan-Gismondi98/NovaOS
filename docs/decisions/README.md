@@ -108,7 +108,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 |---|---|---|
 | Caricatore di avvio | Programma proprio in Rust, per ora in prova. Limine resta il loader del sistema | [0182](0182-caricatore-in-rust.md) |
 | Shell | `brush`, compatibile con bash e in Rust. Si usa in RustyTerminal, con comandi propri per i file; da rivedere | [0251](0251-shell.md), [0284](0284-shell-dal-vivo.md), [0295](0295-comandi-per-i-file.md) |
-| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano approvato, prima tappa realizzata | [0252](0252-caratteri-cjk.md) |
+| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano approvato, prime due tappe realizzate | [0252](0252-caratteri-cjk.md) |
 | Rendering | `wgpu`, da validare | Cap. 17 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
@@ -366,7 +366,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0249](0249-una-parte-dello-schermo.md) | RustyShot conserva una parte dello schermo | Presa per delega, da rivedere |
 | [0250](0250-ebraico-e-arabo.md) | Ebraico, arabo e scrittura da destra a sinistra | Presa per delega, da rivedere |
 | [0251](0251-shell.md) | Shell di NOVA OS | Piano approvato; tappe realizzate, da rivedere |
-| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | Piano approvato; prima tappa realizzata |
+| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | Piano approvato; prime due tappe realizzate, scelte della seconda da rivedere |
 | [0219](0219-pagina-delle-schede.md) | Finestre per autorizzare le schede | Approvata; dettagli per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
@@ -521,5 +521,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0382](0382-riordino-delle-cartelle.md) | Un riordino sposta solo ciò che l'utente ha visto e confermato | Da rivedere |
 | [0383](0383-ai-per-le-applicazioni.md) | Le applicazioni possono fare domande al modello locale, con un permesso | Da rivedere |
 | [0384](0384-porte-usb-1-intel.md) | Porte USB 1.1 con controller UHCI: il kernel usa le porte al posto del driver | Da rivedere |
+| [0390](0390-pacchetti-per-piu-processori.md) | Pacchetti per più processori | Da rivedere |
+| [0391](0391-installazione-su-arm64.md) | Installazione, versioni e avvio protetto su ARM64 | Da rivedere |
 | [0400](0400-cambio-della-frase-e-riparazione.md) | Cambio della frase del disco e riparazione dei documenti cifrati | Piano approvato, dettagli da rivedere |
 | [0402](0402-connessioni-con-computer-lontani.md) | Connessioni con computer lontani: memoria che cresce quando serve | Da rivedere |

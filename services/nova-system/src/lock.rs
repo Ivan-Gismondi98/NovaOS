@@ -80,8 +80,8 @@ impl Lock {
                 Some(news) => wait(&[news], Some(Duration::ZERO)).is_ok(),
                 None => false,
             };
-        if has_news {
-            self.lock(system);
+        if has_news && self.lock(system) {
+            system.services.signals.send(signals::LOCKED);
         }
         let [link, _] = system.services.look_links();
         if link.is_none() || link != self.link {
@@ -109,15 +109,16 @@ impl Lock {
         self.news.is_some()
     }
 
-    fn lock(&mut self, system: &mut System<'_>) {
+    /// Falso se lo schermo era già bloccato.
+    fn lock(&mut self, system: &mut System<'_>) -> bool {
         if self.is_locked {
-            return;
+            return false;
         }
         self.is_locked = true;
         self.next = Duration::ZERO;
         let audit = &mut system.services.audit;
         audit.record("schermo-bloccato", &self.name, Outcome::Success);
-        system.services.signals.send(signals::LOCKED);
+        true
     }
 
     /// Nasconde subito le finestre, prima che il computer si sospenda. Falso se non è possibile. La schermata che chiede

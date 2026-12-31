@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
+use nova_app_manifest::Processor;
+
 use crate::Error;
 
-/// Nome che il compilatore dà a NOVA OS.
-pub const TARGET: &str = "x86_64-unknown-nova";
 /// Versione del compilatore con cui è stata preparata la libreria standard: un'altra non la sa leggere.
 pub const RUST: &str = "rust.txt";
-/// Libreria standard di NOVA OS, da indicare con `--sysroot`.
+/// Libreria standard di NOVA OS per ogni processore, da indicare con `--sysroot`.
 pub const SYSROOT: &str = "libreria-standard";
 /// Descrizione di NOVA OS per il compilatore, e disposizione dei programmi in memoria.
 pub const TARGETS: &str = "sistema";
@@ -23,6 +23,15 @@ pub const VENDOR: &str = "terze-parti";
 /// Versioni di queste librerie, da cui parte ogni progetto.
 pub const LOCK: &str = "Cargo.lock";
 pub const TOOL: &str = "nova-sdk";
+
+/// Nome che il compilatore dà a NOVA OS su quel processore.
+#[must_use]
+pub const fn target(processor: Processor) -> &'static str {
+    match processor {
+        Processor::X86_64 => "x86_64-unknown-nova",
+        Processor::Arm64 => "aarch64-unknown-nova",
+    }
+}
 
 /// Un kit già preparato.
 #[derive(Clone, Debug)]
@@ -91,6 +100,7 @@ impl Kit {
         &self,
         arguments: &[&str],
         project: &Path,
+        processor: Processor,
         is_online: bool,
     ) -> Result<Command, Error> {
         let mut flags = vec![
@@ -114,7 +124,7 @@ impl Kit {
         }
         let mut command = self.host(arguments, is_online)?;
         command
-            .args(["--target", TARGET])
+            .args(["--target", target(processor)])
             // Per la libreria standard modificata e la descrizione del sistema, che Rust non conosce.
             .env("RUSTC_BOOTSTRAP", "1")
             .env("RUST_TARGET_PATH", self.0.join(TARGETS))

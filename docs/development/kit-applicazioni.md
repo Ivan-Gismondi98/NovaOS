@@ -17,7 +17,7 @@ La cartella non deve esistere. Serve la rete solo se mancano le librerie di terz
 | Nel kit | Contenuto |
 |---|---|
 | `nova-sdk` | Il programma con cui si lavora |
-| `libreria-standard` | La libreria standard di Rust per NOVA OS, già compilata |
+| `libreria-standard` | La libreria standard di Rust per NOVA OS, già compilata per x86-64 e ARM64 |
 | `sistema` | Descrizione di NOVA OS per il compilatore |
 | `librerie` | Sorgenti di `nova-app` e delle librerie del sistema che usa |
 | `terze-parti`, `Cargo.lock` | Librerie di terze parti, con le proprie licenze, nelle versioni provate |
@@ -67,6 +67,14 @@ nova-sdk package --key ~/chiavi/editor             # crea editor-0.1.0.nova
 ```
 
 La chiave dimostra che gli aggiornamenti vengono da chi ha pubblicato l'applicazione. **Va conservata al sicuro e fuori dal progetto**: chi la perde non può più aggiornare l'applicazione. Chi la possiede può cederla con `nova-sdk change-key`.
+
+Il pacchetto è per i computer con processore x86-64. Per quelli ARM64 se ne crea un altro, dallo stesso progetto e con la stessa chiave:
+
+```sh
+nova-sdk package --key ~/chiavi/editor --processor arm64   # crea editor-0.1.0-arm64.nova
+```
+
+Non serve un computer ARM64. I due pacchetti possono stare nello stesso archivio: ogni computer riceve il proprio.
 
 Per un aggiornamento si aumenta `versione` in `applicazione.txt`.
 

@@ -867,6 +867,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-app-fonts"
+version = "0.0.0"
+dependencies = [
+ "nova-app-protocol",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-app-manager"
 version = "0.0.0"
 dependencies = [
@@ -2639,6 +2647,7 @@ dependencies = [
 name = "nova-system-image"
 version = "0.0.0"
 dependencies = [
+ "nova-app-manifest",
  "nova-boot-slots",
  "nova-package",
  "nova-partition",

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 366 voci, 8 sono complete, 301 funzionano solo in QEMU e 57 sono da fare.
+Su 368 voci, 8 sono complete, 304 funzionano solo in QEMU e 56 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -47,15 +47,15 @@ Su 366 voci, 8 sono complete, 301 funzionano solo in QEMU e 57 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 47% | 0 | 17 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
-| 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
+| 11 | Audio | `████░░░░░░` 43% | 0 | 19 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 93 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 43% | 0 | 19 | 3 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
-| 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
+| 18 | ARM64 | `████░░░░░░` 40% | 0 | 9 | 2 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -108,7 +108,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; mancano l'installazione e la sospensione.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; manca la sospensione. L'installazione, gli aggiornamenti del sistema e l'avvio protetto funzionano su dischi virtuali, con chiavi di prova.
 
 ![Il desktop di NOVA OS su un computer ARM64 simulato: il menu dell'utente e una finestra Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-arm64.jpg)
 
@@ -213,7 +213,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche. Se esclude un suono del sistema, il registro ne dice il motivo.
 - I suoni hanno volumi simili tra loro: avvisi ed errori si sentono un poco di più, quelli dell'interfaccia un poco di meno. I file originali non cambiano.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
-- Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
+- Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la sospensione e il risveglio del computer, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema. Quelli della sospensione si sentono solo con il profilo Completo.
 - Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu, volume, copie e conferme sono spenti finché l'utente non li accende.
 - Nelle Impostazioni si scelgono volume, silenzio e profilo, e ogni evento si può accendere, spegnere e ascoltare.
 - Senza il suono di spegnimento, o con il computer in silenzio, NOVA OS si spegne e si riavvia circa 5 secondi prima. Provato in QEMU.
@@ -222,7 +222,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** 9 suoni su 40 aspettano le funzioni a cui appartengono. L'audio è stato ascoltato su un computer vero solo con NOVA OS in una macchina virtuale; le prove automatiche confrontano i campioni prodotti da schede virtuali.
+**Limiti:** 7 suoni su 40, di batteria, alimentatore e Bluetooth, aspettano le funzioni a cui appartengono. L'audio è stato ascoltato su un computer vero solo con NOVA OS in una macchina virtuale; le prove automatiche confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->
@@ -604,14 +604,18 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Un amministratore la installa dalle Impostazioni, da un file: prima vede versione, firma e permessi, poi conferma con la password. Nello stesso posto si aggiorna e si rimuove.
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
-- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi delle finestre li useranno con la prossima tappa.
+- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi cinesi, giapponesi e coreani si leggono così nelle finestre delle applicazioni; non ancora nei titoli delle finestre, nella scrivania e nel terminale.
 - Quando la memoria sta finendo le applicazioni aperte liberano ciò che possono preparare di nuovo, prima quelle nascoste. Nessuna viene chiusa: se non basta, una notifica dice quali ne usano di più. In QEMU, con 918 MiB, si apre così una finestra che prima veniva rifiutata.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
-- Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
+- Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`. Lo stesso progetto si compila per i processori x86-64 e ARM64, e un computer rifiuta il pacchetto dell'altro.
 - Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.
 - Un'applicazione copia un testo negli appunti e, se l'utente lo consente, legge lo schermo. Il sistema avvisa ogni volta che succede.
 - Un'applicazione può usare un servizio, cioè un altro pacchetto senza finestra. Parte con la prima che lo richiede, finisce dopo l'ultima e sa sempre chi gli sta chiedendo qualcosa. Il kit contiene un modello per il servizio e uno per chi lo usa.
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
+
+![Finestra «Scritture» su NOVA OS, con lo stesso testo in giapponese, cinese semplificato, cinese tradizionale e coreano](docs/design/prototipo/nova-os-scritture.jpg)
+
+*Schermata reale in QEMU, scenario `scritture`: i caratteri arrivano dai pacchetti installati, non dal sistema.*
 
 ![Finestra «Contatore» su NOVA OS, con i pulsanti Aggiungi e Azzera](docs/development/kit-contatore.jpg)
 

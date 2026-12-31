@@ -93,7 +93,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | gcc-aarch64-linux-gnu | verificato con 13.3.0 (Ubuntu 24.04), facoltativo | scenari `arm64-linux*`, che `scenarios` tralascia con un messaggio se manca |
 | e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `disco-cifrato`, `installazione-cifrata`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `appunti-condivisi`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
-| sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
+| sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenari `avvio-protetto` e `arm64-avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
 | cryptsetup | verificato con 2.7.0 (Ubuntu 24.04), facoltativo | confronto dei volumi cifrati nelle prove di `nova-encrypted-volume` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
@@ -128,7 +128,7 @@ Prima di aprire una pull request è sufficiente `cargo nova check`. Per corregge
 
 I comandi terminano con codice 0 se tutto è riuscito, 1 se un controllo fallisce e 2 se gli argomenti non sono validi.
 
-I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila per `x86_64-unknown-none` e, [in parte](../kernel/arm64.md), per `aarch64-unknown-none-softfloat`, il programma UEFI per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
+I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila per `x86_64-unknown-none` e, [in parte](../kernel/arm64.md), per `aarch64-unknown-none-softfloat`, i programmi UEFI per `x86_64-unknown-uefi` e, in parte, `aarch64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
 
 ## Avvio di NOVA OS in QEMU
 
@@ -255,9 +255,10 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `permessi` | [Applicazioni isolate](../services/permessi.md) con i soli permessi scelti dall'utente, e [segreti](../services/segreti.md) |
 | `suoni-guasto` | Il servizio audio si interrompe durante un [suono di sistema](../audio/suoni-di-sistema.md), poi i suoni riprendono |
 | `servizi-ritrovati` | Rete e audio si interrompono durante la sessione, che li [ritrova](../apps/gestore-delle-applicazioni.md#se-un-servizio-si-interrompe) per le applicazioni avviate dopo |
-| `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
+| `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore; una per un altro processore è rifiutata |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `caratteri` | [Pacchetti di caratteri](../apps/pacchetti.md#caratteri) alterati, incompleti o di altri rifiutati; quelli validi installati, prestati in sola lettura, aggiornati e rimossi |
+| `scritture` | Una finestra con testi giapponesi, cinesi e coreani, scritti con i [caratteri installati](../apps/pacchetti.md#caratteri) e confrontati punto per punto con l'immagine attesa |
 | `kit` | Cinque applicazioni e un servizio creati, provati, compilati e firmati senza rete con il solo [kit](kit-applicazioni.md), poi installati e usati con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, e un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti. La quarta fa domande al servizio, che parte con lei, resta uno solo con due finestre aperte e finisce dopo l'ultima. La quinta fa domande al modello locale, senza e con il permesso |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |
@@ -392,9 +393,10 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `arm64-dispositivi` | Come `dispositivi`, con gli interrupt che passano dal controller ITS |
 | `arm64-iommu` | Come `iommu`, con l'unità SMMUv3 |
 | `arm64-driver`, `arm64-disco`, `arm64-disco-nvme`, `arm64-file`, `arm64-volumi`, `arm64-rete`, `arm64-rete-intel`, `arm64-input`, `arm64-usb`, `arm64-chiavetta`, `arm64-dischi-esterni`, `arm64-schermo`, `arm64-audio`, `arm64-audio-hda` | Come gli scenari senza prefisso, con i [driver](../kernel/arm64.md#driver) compilati per ARM64 |
-| `arm64-sistema`, `arm64-std`, `arm64-shell`, `arm64-identita`, `arm64-permessi`, `arm64-pacchetti`, `arm64-copie`, `arm64-riparazione-esterna` | Come gli scenari senza prefisso, con il [sistema completo](../kernel/arm64.md#sistema-completo) |
+| `arm64-sistema`, `arm64-std`, `arm64-shell`, `arm64-identita`, `arm64-permessi`, `arm64-pacchetti`, `arm64-archivio`, `arm64-kit`, `arm64-copie`, `arm64-riparazione-esterna` | Come gli scenari senza prefisso, con il [sistema completo](../kernel/arm64.md#sistema-completo) |
 | `arm64-grafica`, `arm64-finestre`, `arm64-interazione`, `arm64-accesso`, `arm64-desktop`, `arm64-launcher`, `arm64-impostazioni`, `arm64-impostazioni-rete`, `arm64-controlli`, `arm64-rustyfiles`, `arm64-rustystore`, `arm64-shell-dal-vivo`, `arm64-nomi-cifrati` | Come gli scenari senza prefisso, con finestre e desktop. `arm64-grafica` ammette pochi punti diversi di un'unità; senza sospensione, il menu dell'utente ha una voce in meno |
 | `arm64-linux`, `arm64-linux-dinamico`, `arm64-linux-thread`, `arm64-linux-segnali`, `arm64-linux-rete`, `arm64-linux-shell`, `arm64-linux-terminale`, `arm64-linux-pacchetti` | Come gli scenari senza prefisso, con [programmi per Linux ARM64](../compat/programmi-linux.md#processori-arm64). Il primo avvio scarica pacchetti di Ubuntu |
+| `arm64-installazione`, `arm64-installazione-nvme`, `arm64-installazione-guidata`, `arm64-supporto`, `arm64-sistema-usb`, `arm64-spegnimento`, `arm64-riparazione`, `arm64-recupero`, `arm64-versione-nuova`, `arm64-versione-errata`, `arm64-versione-fallita`, `arm64-aggiornamento`, `arm64-aggiornamento-rete`, `arm64-avvio-protetto` | Come gli scenari senza prefisso, per l'[installazione e le versioni](../kernel/arm64.md#installazione-e-versioni) su dischi virtuali |
 | `arm64-difese`, `arm64-difese-thread` | Come sopra, con un processore esposto a Meltdown |
 | `arm64-spegnimento-diretto` | Il kernel ferma gli altri processori e spegne la macchina attraverso il firmware |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |

@@ -35,11 +35,12 @@ fn key(byte: u8) -> SecretKey {
 
 fn image(version: Version, signer: u8) -> Vec<u8> {
     let parts: [&[u8]; 2] = [&[1; 1000], &[2; 2000]];
-    nova_system_image::build(version, parts, &key(signer)).unwrap()
+    nova_system_image::build(version, Processor::OWN, parts, &key(signer)).unwrap()
 }
 
 fn announce(version: Version, length: usize) -> Announcement {
     Announcement {
+        processor: Processor::OWN,
         version,
         expires: NOW + 1,
         length: length as u64,
