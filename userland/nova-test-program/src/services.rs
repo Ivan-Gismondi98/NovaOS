@@ -306,6 +306,7 @@ fn place_memory(program: &Program) {
         (placed::WRITE_CODE, arch::MEMORY_ERROR),
         (placed::EXECUTE_DATA, arch::EXECUTION_ERROR),
         (placed::CALL_UNHANDLED, arch::CALL_ERROR),
+        (placed::RESUME_NOWHERE, arch::calls::RESUME_ERROR),
         (placed::USE_TOO_MUCH, arch::MEMORY_ERROR),
     ] {
         let outcome = start(misuse, true);

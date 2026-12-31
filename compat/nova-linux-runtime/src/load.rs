@@ -2,9 +2,10 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::x86_64::__cpuid;
 
-use nova_linux_abi::{Auxiliary, Errno, Executable, MAX_PATH, PAGE, ProgramError, Start, absolute};
+use nova_linux_abi::{
+    Auxiliary, Errno, Executable, MAX_PATH, Machine, PAGE, ProgramError, Start, absolute,
+};
 use nova_rt::PLACED_START;
 
 use crate::calls;
@@ -19,6 +20,11 @@ pub(crate) const STACK: u64 = 1 << 20;
 const MOVABLE_START: u64 = 0x4_0000_0000;
 /// ...fino a un numero casuale di pagine dopo. Vale anche per la fine degli indirizzi disponibili.
 const SHIFT_PAGES: u64 = 1 << 20;
+
+const NOT_FOR_LINUX: &str = match Machine::OWN {
+    Machine::X86_64 => "non è un programma per Linux x86-64",
+    Machine::Arm64 => "non è un programma per Linux ARM64",
+};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Refusal {
@@ -39,7 +45,7 @@ impl Refusal {
         match self {
             Self::NotFound => "programma non trovato",
             Self::Unreadable => "programma non leggibile",
-            Self::Program(ProgramError::Format) => "non è un programma per Linux x86-64",
+            Self::Program(ProgramError::Format) => NOT_FOR_LINUX,
             Self::Program(ProgramError::WritableCode) => {
                 "il programma ha memoria scrivibile ed eseguibile insieme, non permessa"
             }
@@ -102,7 +108,7 @@ pub(crate) fn examine(
         files.close(file).map_err(|_| Refusal::Unreadable)?;
         (file, head, length) = open(files, &path)?;
     }
-    let result = Executable::parse(&head, length, PLACED_START..MOVABLE_START)
+    let result = Executable::parse(&head, length, PLACED_START..MOVABLE_START, Machine::OWN)
         .map_err(Refusal::Program)
         .and_then(|program| {
             let interpreter = find_interpreter(files, &program, file)?;
@@ -139,7 +145,7 @@ fn find_interpreter(
     // Il nome termina con uno zero.
     let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
     let (file, head, length) = open(files, path).map_err(|_| Refusal::Interpreter)?;
-    match Executable::parse(&head, length, 0..PROGRAM_END) {
+    match Executable::parse(&head, length, 0..PROGRAM_END, Machine::OWN) {
         Ok(program) if program.is_movable && program.interpreter.is_none() => {
             Ok(Some((program, file)))
         }
@@ -234,7 +240,7 @@ impl Image {
             (Auxiliary::EffectiveUser, calls::USER),
             (Auxiliary::Group, calls::USER),
             (Auxiliary::EffectiveGroup, calls::USER),
-            (Auxiliary::Capabilities, u64::from(__cpuid(1).edx)),
+            (Auxiliary::Capabilities, calls::arch::capabilities()),
             (Auxiliary::ClockTicks, 100),
             (Auxiliary::IsSecure, 0),
             (Auxiliary::ClockLibrary, clock),

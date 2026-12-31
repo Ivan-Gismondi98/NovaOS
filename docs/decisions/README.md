@@ -495,6 +495,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0342](0342-ai-locale.md) | Un modello linguistico locale, in un programma senza permessi | Da rivedere |
 | [0343](0343-sistema-completo-su-arm64.md) | Sistema completo su ARM64 | Da rivedere |
 | [0344](0344-isolamento-dei-dispositivi-su-arm64.md) | Isolamento dei dispositivi su ARM64 | Da rivedere |
+| [0345](0345-programmi-linux-su-arm64.md) | Programmi per Linux su ARM64 | Da rivedere |
 | [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0347](0347-programmi-su-arm64.md) | Programmi isolati e difese dall'esecuzione speculativa su ARM64 | Da rivedere |
 | [0348](0348-interrupt-dei-dispositivi-su-arm64.md) | Interrupt dei dispositivi su ARM64 | Da rivedere |

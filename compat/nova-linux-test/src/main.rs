@@ -324,6 +324,15 @@ impl Drop for Pages {
     }
 }
 
+/// Il numero di una chiamata, che dipende dal processore.
+const fn by_machine(x86_64: c_long, arm64: c_long) -> c_long {
+    if cfg!(target_arch = "aarch64") {
+        arm64
+    } else {
+        x86_64
+    }
+}
+
 fn done(result: c_int) -> io::Result<()> {
     if result == 0 {
         Ok(())
@@ -503,8 +512,8 @@ fn check_growing_memory() -> io::Result<()> {
 
 /// Richieste errate: ricevono un errore e il programma prosegue.
 fn check_errors() {
-    const WRITE_CALL: c_long = 1;
-    const CLOCK_GETTIME: c_long = 228;
+    const WRITE_CALL: c_long = by_machine(1, 64);
+    const CLOCK_GETTIME: c_long = by_machine(228, 113);
     const NOT_EXISTING: c_long = 5000;
     const IO_URING_SETUP: c_long = 425;
     let call = |number: c_long, first: usize, second: usize, third: usize| {

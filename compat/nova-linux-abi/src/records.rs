@@ -1,6 +1,9 @@
 //! Descrizione dei file nei formati di Linux.
 
+use alloc::vec;
 use alloc::vec::Vec;
+
+use crate::Machine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
@@ -62,14 +65,22 @@ impl FileRecord {
 
     /// Struttura di `stat`, `fstat` e `newfstatat`.
     #[must_use]
-    pub fn stat(&self) -> [u64; 18] {
+    pub fn stat(&self, machine: Machine) -> Vec<u64> {
         let owner = u64::from(self.owner);
-        let mut words = [0; 18];
+        let [mode, links] = [self.mode(), self.links].map(u64::from);
+        let mut words;
+        match machine {
+            Machine::X86_64 => {
+                words = vec![0; 18];
+                words[2..5].copy_from_slice(&[links, mode | owner << 32, owner]);
+            }
+            Machine::Arm64 => {
+                words = vec![0; 16];
+                words[2..4].copy_from_slice(&[mode | links << 32, owner | owner << 32]);
+            }
+        }
         words[0] = self.device.into();
         words[1] = self.node;
-        words[2] = self.links.into();
-        words[3] = u64::from(self.mode()) | owner << 32;
-        words[4] = owner;
         words[6] = self.length;
         words[7] = BLOCK.into();
         words[8] = self.length.div_ceil(512);
@@ -144,7 +155,7 @@ mod tests {
             links: 1,
         };
         let bytes: Vec<u8> = record
-            .stat()
+            .stat(Machine::X86_64)
             .iter()
             .flat_map(|word| word.to_le_bytes())
             .collect();
@@ -153,6 +164,18 @@ mod tests {
         assert_eq!((word(0), word(8), word(24)), (3, 77, 0o100_755));
         assert_eq!((word(28), word(32), word(48)), (1000, 1000, 1000));
         assert_eq!((word(56), word(64), word(88)), (4096, 2, 1_800_000_000));
+
+        let bytes: Vec<u8> = record
+            .stat(Machine::Arm64)
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        let word = |at: usize| u32::from_le_bytes(bytes[at..][..4].try_into().unwrap());
+        assert_eq!(bytes.len(), 128);
+        assert_eq!((word(0), word(8), word(16)), (3, 77, 0o100_755));
+        assert_eq!((word(20), word(24), word(28)), (1, 1000, 1000));
+        assert_eq!((word(48), word(56), word(64)), (1000, 4096, 2));
+        assert_eq!((word(72), word(88)), (1_800_000_000, 1_800_000_000));
 
         let bytes: Vec<u8> = record
             .statx()

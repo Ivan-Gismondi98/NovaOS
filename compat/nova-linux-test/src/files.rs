@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::{self, Command};
 use std::{env, io, ptr};
 
-use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code, syscall};
+use crate::{EXECUTE, PAGE, Pages, READ, WRITE, by_machine, code, syscall};
 
 const LINES: usize = 20_000;
 const PRIVATE: i32 = 2;
@@ -40,7 +40,7 @@ fn check_offered_socket() -> io::Result<()> {
     // Uno spostamento che non deve sostituire nulla.
     fs::write("lavoro/altro", "")?;
     let move_new = |to: &CStr| {
-        const RENAMEAT2: c_long = 316;
+        const RENAMEAT2: c_long = by_machine(316, 276);
         const CURRENT: i64 = -100;
         let from = c"lavoro/altro".as_ptr();
         // SAFETY: i due percorsi finiscono con uno zero e restano validi.
@@ -64,7 +64,7 @@ fn check_offered_socket() -> io::Result<()> {
 
 /// Un file riceve e consegna un elenco di parti in una volta sola: certi programmi non ripetono la chiamata.
 fn check_parts(path: &Path) -> io::Result<()> {
-    const WRITE_AT: c_long = 296;
+    const WRITE_AT: c_long = by_machine(296, 70);
     let mut file = OpenOptions::new();
     let mut file = file.read(true).write(true).create_new(true).open(path)?;
     let parts = ["uno", "", "due", "tre"].map(|part| IoSlice::new(part.as_bytes()));
@@ -156,7 +156,12 @@ pub(crate) fn check() -> io::Result<()> {
     assert!(!fs::exists("lavoro/copia.txt")?);
     assert!(fs::metadata("lavoro/interna")?.is_dir());
     assert_eq!(names("lavoro")?, ["interna", "righe.txt", "uno.txt"]);
-    assert_eq!(names("/")?, ["dati", "lib", "lib64", "programmi"]);
+    // Dove le librerie si cercano su x86-64.
+    let mut folders = vec!["dati", "lib", "lib64", "programmi"];
+    if cfg!(target_arch = "aarch64") {
+        folders.remove(2);
+    }
+    assert_eq!(names("/")?, folders);
     env::set_current_dir("lavoro")?;
     assert_eq!(fs::read_dir("..")?.count(), names("/dati")?.len());
     assert!(fs::exists("interna/copia.txt")?);
@@ -210,11 +215,11 @@ fn names(folder: &str) -> io::Result<Vec<String>> {
 
 /// Ciò che un programma sa di sé e dei propri file aperti.
 fn check_descriptors() -> io::Result<()> {
-    const STATFS: c_long = 137;
-    const PREADV2: c_long = 327;
-    const PWRITEV2: c_long = 328;
+    const STATFS: c_long = by_machine(137, 43);
+    const PREADV2: c_long = by_machine(327, 286);
+    const PWRITEV2: c_long = by_machine(328, 287);
     const CLOSE_RANGE: c_long = 436;
-    const CONTROL: c_long = 72;
+    const CONTROL: c_long = by_machine(72, 25);
     const GET_DESCRIPTOR: c_long = 1;
     const CURRENT: c_long = -1;
 
@@ -382,9 +387,9 @@ fn check_errors() {
 
 /// I file non hanno attributi: è diverso da una chiamata sconosciuta, davanti alla quale un programma non salva.
 fn check_attributes() {
-    const LIST: c_long = 194;
-    const GET: c_long = 191;
-    const SET: c_long = 188;
+    const LIST: c_long = by_machine(194, 11);
+    const GET: c_long = by_machine(191, 8);
+    const SET: c_long = by_machine(188, 5);
     let call = |number, path: &CStr, value: &[u8]| {
         let name = c"user.prova".as_ptr();
         // SAFETY: le stringhe finiscono con uno zero, e la lunghezza è quella di `value`, che il kernel legge soltanto o,

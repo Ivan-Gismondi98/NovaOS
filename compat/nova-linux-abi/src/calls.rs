@@ -1,4 +1,5 @@
-//! Numeri, nomi ed errori delle chiamate di Linux per x86-64.
+//! Numeri, nomi ed errori delle chiamate di Linux. I numeri sono quelli di x86-64, per ogni processore: gli altri li
+//! traduce [`crate::Machine`].
 
 /// Errori che un programma può ricevere, con i numeri di Linux.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +87,7 @@ pub enum Errno {
     InProgress = 115,
 }
 
-/// Valore da lasciare in `rax`.
+/// Valore da lasciare nel registro del risultato.
 #[must_use]
 pub fn encode(result: Result<u64, Errno>) -> u64 {
     result.unwrap_or_else(|error| u64::from(error as u16).wrapping_neg())

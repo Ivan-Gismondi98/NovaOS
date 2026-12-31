@@ -7,7 +7,9 @@
 
 use alloc::vec::Vec;
 
-use nova_linux_abi::{Errno, Filter, FilteredCall, INSTRUCTION, MAX_FILTER, Verdict, judge};
+use nova_linux_abi::{
+    Errno, Filter, FilteredCall, INSTRUCTION, MAX_FILTER, Machine, Verdict, judge,
+};
 use nova_rt::log_format;
 
 use super::signals::{Information, SYSTEM};
@@ -156,7 +158,8 @@ impl Linux {
             return false;
         }
         let call = FilteredCall {
-            number: registers.value,
+            machine: Machine::OWN,
+            number: registers.own_number(),
             instruction: registers.instruction,
             arguments: registers.arguments,
         };

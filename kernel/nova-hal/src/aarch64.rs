@@ -46,8 +46,8 @@ pub(crate) use processors::{is_controller, serve_requests};
 pub use serial::{SerialPort, board_pages, board_seconds};
 pub use startup::{STARTS_IN_LOW_MEMORY, reset_processor, start_processor, write_startup_page};
 pub use user::{
-    FAST_CALL, Position, Redirection, SystemCall, copy_shared, leave_user, publish_code, run_user,
-    set_thread_pointer, set_user_handlers, set_user_stack,
+    FOREIGN_CALL_BYTES, Position, Redirection, SystemCall, copy_shared, leave_user, publish_code,
+    run_user, set_thread_pointer, set_user_handlers, set_user_stack, thread_pointer,
 };
 pub use vectors::{VectorState, WIDE_VECTORS, has_wide_vectors};
 

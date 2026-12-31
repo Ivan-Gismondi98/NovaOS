@@ -2,16 +2,17 @@
 //!
 //! Le esegue un thread del programma, sul proprio stack e senza il blocco: non usano lo stato del processo.
 
-use nova_linux_abi::{CLOCK_FUNCTIONS, Errno};
+use nova_linux_abi::{CLOCK_ADDRESSES, Errno};
 
 use crate::calls::{clock, seconds_and_nanoseconds};
 
-/// Nell'ordine di [`CLOCK_FUNCTIONS`].
-pub(crate) fn addresses() -> [u64; CLOCK_FUNCTIONS.len()] {
+/// Nell'ordine di [`CLOCK_ADDRESSES`].
+pub(crate) fn addresses() -> [u64; CLOCK_ADDRESSES] {
     [
         clock_gettime as *const () as u64,
         gettimeofday as *const () as u64,
         time as *const () as u64,
+        clock_getres as *const () as u64,
     ]
 }
 
@@ -37,6 +38,17 @@ unsafe extern "C" fn gettimeofday(target: *mut [u64; 2], _zone: u64) -> i64 {
     if !target.is_null() {
         // SAFETY: garantito da chi chiama.
         unsafe { target.write_unaligned([now.as_secs(), now.subsec_micros().into()]) };
+    }
+    0
+}
+
+unsafe extern "C" fn clock_getres(id: u32, target: *mut [u64; 2]) -> i64 {
+    if clock(id.into()).is_err() {
+        return UNKNOWN;
+    }
+    if !target.is_null() {
+        // SAFETY: garantito da chi chiama.
+        unsafe { target.write_unaligned([0, 1]) };
     }
     0
 }
