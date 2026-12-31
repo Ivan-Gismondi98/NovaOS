@@ -17,7 +17,7 @@ use nova_pci::{
 use nova_scheduler::{Affinity, Class};
 
 use super::suspend::{NOTIFIERS, Notifier};
-use super::{DEVICES, Device, pause, reserve_interrupt, with_configuration};
+use super::{DEVICES, Device, Occupied, pause, reserve_interrupt, with_configuration};
 use crate::channel::{Endpoint, SendError};
 use crate::object::{Account, Event};
 use crate::{isolation, system, threads, time};
@@ -398,6 +398,11 @@ impl Bay {
         let functions: Vec<_> = addresses
             .iter()
             .filter_map(|address| Function::read(configuration, *address))
+            // Le finestre dei collegamenti offrono solo memoria: porte qui le dichiara il dispositivo, e potrebbe mentire.
+            .map(|function| Function {
+                ports: [None; 6],
+                ..function
+            })
             .collect();
         let all: Vec<_> = list
             .iter()
@@ -422,7 +427,17 @@ impl Bay {
                 return Err(Refusal::NoRoom);
             };
             let saved = SavedConfiguration::read(configuration, function.address, &all);
-            let device = Device::new(configuration, function, saved, identifier, &regions, None);
+            let device = Device::new(
+                configuration,
+                function,
+                saved,
+                identifier,
+                Occupied {
+                    regions: &regions,
+                    ports: &[],
+                },
+                None,
+            );
             added.push(Arc::new(device));
         }
         // In quest'ordine anche altrove: prima i dispositivi, poi le unità che li isolano.

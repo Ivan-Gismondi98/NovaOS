@@ -209,11 +209,12 @@ pub enum Call {
     /// Argomenti: handle dell'intero computer, con il diritto [`Rights::WRITE`], e secondi da aggiungere, in complemento
     /// a due.
     CorrectDate = 46,
-    /// Legge un byte da una porta del controller PS/2, un dispositivo che non ha registri in memoria. Argomenti: handle
-    /// dell'uso e [`DevicePort`].
+    /// Legge da una porta di un dispositivo che non ha registri in memoria: il controller PS/2 o un controller USB di
+    /// tipo UHCI. L'errore è [`CallError::Unavailable`] per gli altri. Argomenti: handle dell'uso e [`DevicePort`] per
+    /// il primo, [`PortRegister`] per il secondo.
     ReadPort = 47,
-    /// Scrive un byte in una porta del controller PS/2. L'errore è [`CallError::Rights`] per i comandi con cui il
-    /// controller può riavviare il computer. Argomenti: handle dell'uso, [`DevicePort`] e byte.
+    /// Scrive in una porta, come [`Self::ReadPort`]. L'errore è [`CallError::Rights`] per i comandi con cui il
+    /// controller PS/2 può riavviare il computer. Argomenti: handle dell'uso, porta e valore.
     WritePort = 48,
     /// Scrive numeri casuali adatti anche alla sicurezza, per i processori che non ne offrono. La prima volta può
     /// impiegare decine di millisecondi. L'errore è [`CallError::Unavailable`] se il kernel non riesce a raccogliere
@@ -327,7 +328,7 @@ pub const MAX_SHARED_PAGES: u64 = 1 << 24;
 /// Byte che si possono chiedere insieme a [`Call::Random`].
 pub const MAX_RANDOM: usize = 256;
 
-/// Porte di [`Call::ReadPort`] e [`Call::WritePort`].
+/// Porte del controller PS/2, per [`Call::ReadPort`] e [`Call::WritePort`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevicePort {
     /// Dati della tastiera e del mouse.
@@ -342,6 +343,36 @@ impl DevicePort {
         [Self::Data, Self::Command]
             .into_iter()
             .find(|port| *port as u64 == number)
+    }
+}
+
+/// Registro di un dispositivo PCI che si raggiunge con le porte, per [`Call::ReadPort`] e [`Call::WritePort`]. La
+/// posizione parte dall'inizio della regione: un programma non può indicare porte di altri.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortRegister {
+    /// Regione del dispositivo, da 0 a 5.
+    pub region: u8,
+    /// Posizione nella regione, multiplo di `width`.
+    pub offset: u16,
+    /// Byte: 1, 2 o 4.
+    pub width: u8,
+}
+
+impl PortRegister {
+    #[must_use]
+    pub fn number(self) -> u64 {
+        u64::from(self.offset) | u64::from(self.region) << 16 | u64::from(self.width) << 24
+    }
+
+    #[must_use]
+    pub fn from_number(number: u64) -> Option<Self> {
+        let [low, high, region, width] = u32::try_from(number).ok()?.to_le_bytes();
+        let offset = u16::from_le_bytes([low, high]);
+        (region < 6 && matches!(width, 1 | 2 | 4)).then_some(Self {
+            region,
+            offset,
+            width,
+        })
     }
 }
 

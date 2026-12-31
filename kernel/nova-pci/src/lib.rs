@@ -10,6 +10,7 @@
 mod interrupts;
 mod legacy;
 mod placement;
+mod ports;
 mod reset;
 mod slot;
 mod suspend;
@@ -17,6 +18,7 @@ mod suspend;
 pub use interrupts::{ENTRY_MASKED, ENTRY_SIZE, InterruptTable, Interrupts, SingleInterrupt};
 pub use legacy::FirmwareLock;
 pub use placement::{NoRoom, Windows};
+pub use ports::{PortRange, exclude_old_usb_firmware};
 pub use reset::SavedConfiguration;
 pub use slot::{Power, Slot, Status};
 pub use suspend::SuspendedConfiguration;
@@ -70,6 +72,8 @@ mod register {
 
 /// Interruttori del registro di comando.
 pub mod command {
+    /// Risponde agli accessi alle porte.
+    pub const PORTS: u16 = 1;
     /// Risponde agli accessi in memoria.
     pub const MEMORY: u16 = 1 << 1;
     /// Può leggere e scrivere la memoria da solo (DMA) e inviare interrupt come messaggi.
@@ -113,6 +117,8 @@ pub struct Function {
     /// Solo regioni in memoria a cui il firmware ha dato un indirizzo. Quelle a 64 bit occupano due
     /// posti, di cui il secondo resta vuoto.
     pub regions: [Option<Region>; 6],
+    /// Regioni che si raggiungono con le porte del processore, agli stessi posti.
+    pub ports: [Option<PortRange>; 6],
     pub interrupts: Option<Interrupts>,
 }
 
@@ -131,7 +137,8 @@ impl Function {
             1 => Kind::Bridge((configuration.read(address, register::BUSES) >> 8) as u8),
             _ => return None,
         };
-        let regions = measure(configuration, address, kind).map(|region| region?.placed());
+        let (measured, ports) = measure(configuration, address, kind);
+        let regions = measured.map(|region| region?.placed());
         Some(Self {
             address,
             vendor,
@@ -140,6 +147,7 @@ impl Function {
             subclass: class as u8,
             kind,
             regions,
+            ports,
             interrupts: Interrupts::read(configuration, address, &regions),
         })
     }
@@ -193,12 +201,13 @@ impl Measured {
     }
 }
 
-/// Misura le regioni in memoria: dopo aver scritto tutti uno, il dispositivo azzera i bit che ignora.
+/// Misura le regioni: dopo aver scritto tutti uno, il dispositivo azzera i bit che ignora. Prima quelle in memoria, poi
+/// quelle con le porte.
 fn measure(
     configuration: &mut impl Configuration,
     address: Address,
     kind: Kind,
-) -> [Option<Measured>; 6] {
+) -> ([Option<Measured>; 6], [Option<PortRange>; 6]) {
     const IO_SPACE: u32 = 1;
     const WIDTH: u32 = 0b110;
     const WIDE: u32 = 0b100;
@@ -213,7 +222,7 @@ fn measure(
     let [_, command] = halves(configuration.read(address, register::COMMAND));
     // Mentre gli indirizzi sono provvisori non deve rispondere a nessun accesso.
     change_command(configuration, address, 0b11, 0);
-    let mut regions = [None; 6];
+    let (mut regions, mut ports) = ([None; 6], [None; 6]);
     let mut index = 0;
     while index < count {
         let offset = register::REGIONS + 4 * index as u16;
@@ -228,6 +237,7 @@ fn measure(
         let slot = index;
         index += 1;
         if low & IO_SPACE != 0 {
+            ports[slot] = PortRange::measured(low, low_size);
             continue;
         }
         let is_wide = low & WIDTH == WIDE;
@@ -251,7 +261,7 @@ fn measure(
         });
     }
     change_command(configuration, address, 0, command);
-    regions
+    (regions, ports)
 }
 
 /// Cerca una funzionalità nell'elenco del dispositivo e ne restituisce la posizione.
