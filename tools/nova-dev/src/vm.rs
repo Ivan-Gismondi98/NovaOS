@@ -1092,6 +1092,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
             | Devices::Blank(_)
             | Devices::Damaged(_)
             | Devices::Writings
+            | Devices::SoundFault
             | Devices::Sharing { .. },
         ) => "4096",
         Some(
