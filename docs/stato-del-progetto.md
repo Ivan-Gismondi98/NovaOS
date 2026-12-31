@@ -61,7 +61,7 @@ Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
 ## Difetti e limiti aperti
 
-- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
+- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi. In QEMU senza KVM l'avvio dei suoi processi è passato [da 59 a 41 secondi](decisions/0364-servizio-dei-file-piu-pronto.md), anche questo da riprovare; niente notifiche dei siti; non si aggiorna da solo.
 - **NOVA Browser, film:** in finestra da 6 a 24 immagini al secondo nei primi 80 secondi, con attese fino a 0,4 secondi. Senza finestra 30 stabili. La correzione della memoria (#379) va ancora provata con la finestra. Durante un film la memoria di QEMU cresce di circa 25 MB al minuto.
 - **NOVA Browser, ricerca:** di rado, circa una prova su cinque in emulazione, una ricerca scritta subito dopo «Torna indietro» da un sito non raggiunto non parte. Causa non trovata.
 - **NOVA Browser, funzioni assenti:** WebGL e IndexedDB, che mancano in Servo.

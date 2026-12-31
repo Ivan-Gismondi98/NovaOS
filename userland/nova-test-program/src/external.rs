@@ -23,7 +23,7 @@ use crate::volumes::{Manager, expect_closed};
 
 const TEXT: &[u8] = b"scritto da un altro sistema\n";
 /// Bastano per tre volumi aperti insieme.
-const PAGES: u64 = 9600;
+const PAGES: u64 = 12_900;
 /// In settori.
 const MIB: u64 = 2048;
 /// Ogni parte del disco diviso.

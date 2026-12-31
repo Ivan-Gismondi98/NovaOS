@@ -21,7 +21,7 @@ use crate::Problem;
 use crate::devices::{CardDisk, Devices};
 
 /// Pagine del gestore, comprese quelle dei servizi dei file: bastano per due volumi in uso.
-pub(crate) const PAGES: u64 = 6600;
+pub(crate) const PAGES: u64 = 8800;
 const STACK_PAGES: u32 = 64;
 /// Per rendere permanenti le modifiche a un disco, se una copia di sicurezza era in corso.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);

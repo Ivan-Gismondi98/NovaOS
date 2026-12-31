@@ -64,6 +64,8 @@ unsafe extern "C" {
     fn getrusage(who: c_int, usage: *mut u64) -> c_int;
     fn sysinfo(computer: *mut u64) -> c_int;
     fn madvise(address: *mut c_void, length: usize, advice: c_int) -> c_int;
+    fn mincore(address: *mut c_void, length: usize, present: *mut u8) -> c_int;
+    fn setpriority(which: c_int, who: c_uint, priority: c_int) -> c_int;
     fn memfd_create(name: *const c_char, options: c_uint) -> c_int;
 }
 
@@ -361,6 +363,17 @@ fn check_memory() {
     done(unsafe { madvise(pages.0.byte_add(PAGE), PAGE, DISCARD) }).unwrap();
     assert_eq!(pages.content()[PAGE - 1..=PAGE], [5, 0]);
     assert_eq!(pages.content()[2 * PAGE - 1..=2 * PAGE], [0, 5]);
+
+    let mut present = [0; 8];
+    // SAFETY: l'elenco ha un posto per ogni pagina, e il sistema scrive solo lì.
+    done(unsafe { mincore(pages.0, 8 * PAGE, present.as_mut_ptr()) }).unwrap();
+    assert_eq!(present.map(|byte| byte & 1), [1; 8]);
+    let outside = ptr::without_provenance_mut(16 * PAGE);
+    // SAFETY: come sopra. Quella memoria non esiste.
+    let result = done(unsafe { mincore(outside, PAGE, present.as_mut_ptr()) });
+    assert_eq!(code(result), NO_MEMORY);
+    // SAFETY: la chiamata non usa la memoria del programma.
+    done(unsafe { setpriority(0, 0, 5) }).unwrap();
 
     let next = pages.0.wrapping_byte_add(8 * PAGE);
     let blocker = Pages::at(next, PAGE, READ, ANONYMOUS | FIXED_NO_REPLACE);
