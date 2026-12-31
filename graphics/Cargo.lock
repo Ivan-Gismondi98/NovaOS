@@ -1507,6 +1507,7 @@ dependencies = [
  "nova-permissions",
  "nova-preferences",
  "nova-preferences-client",
+ "nova-renderer",
  "nova-rt",
  "nova-settings-index",
  "nova-supervision",

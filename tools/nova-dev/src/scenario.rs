@@ -4642,7 +4642,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "scritture-scrivania",
-        description: "nomi e testi cinesi, giapponesi e coreani nel Launcher e nel terminale",
+        description: "nomi e testi cinesi, giapponesi e coreani nel Launcher, nel terminale e in un titolo",
         program: Program::Kernel,
         optional_data: false,
         programs: false,

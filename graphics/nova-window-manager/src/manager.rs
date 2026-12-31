@@ -364,6 +364,9 @@ impl WindowManager {
             Request::Close(window) => self.remove(key(window)),
             Request::SetTitle(window, title) => {
                 if let Some(window) = self.window_mut(key(window)) {
+                    if window.title != title {
+                        window.drawn_title = None;
+                    }
                     window.title = title;
                 }
             }
@@ -388,6 +391,7 @@ impl WindowManager {
             | Request::CopyBriefly(_)
             | Request::Paste
             | Request::Capture(_)
+            | Request::DrawTitle(_)
             | Request::DescribeScreens => {
                 return Err(Violation);
             }

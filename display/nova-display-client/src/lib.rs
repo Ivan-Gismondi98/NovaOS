@@ -26,7 +26,7 @@ pub use nova_display_protocol::{
     Modifiers, News, OpenWindow, Operation, Panel, Phase, Place, Point, SERVICE, Scale, Shortcut,
     Size, Title, WindowId,
 };
-pub use sharing::{Capture, Clipboard};
+pub use sharing::{Capture, Clipboard, draw_title};
 pub use window::Window;
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.

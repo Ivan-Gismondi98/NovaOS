@@ -308,6 +308,21 @@ impl Program {
                     .copy(self.client, until, read)
                     .map_err(|_| Reason::Wrong)?;
             }
+            (Request::DrawTitle(image), Some(memory)) => {
+                let memory = SharedMemory(memory).map(false).map_err(|_| Reason::Wrong)?;
+                if image.length() > memory.length() {
+                    return Err(Reason::Wrong);
+                }
+                // Una copia: la scrivania potrebbe ancora modificare la sua.
+                let read = || {
+                    let mut coverage = vec![0; image.length()];
+                    memory.read(0, &mut coverage);
+                    coverage
+                };
+                windows
+                    .draw_title(self.client, &image, read)
+                    .map_err(|_| Reason::Wrong)?;
+            }
             (Request::Paste, Some(memory)) => {
                 let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;
                 let source = windows.request_paste(self.client);

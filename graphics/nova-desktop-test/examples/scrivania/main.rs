@@ -2399,7 +2399,11 @@ fn mario_writings(session: &mut Session) -> Outcome {
         session.click(Part::Menu, "Consenti sempre")?;
     }
     session.look("aperta")?;
-    for (line, screen) in [("ls viaggio", "nomi"), ("cat lingue.txt", "testi")] {
+    for (line, screen) in [
+        ("ls viaggio", "nomi"),
+        ("cat lingue.txt", "testi"),
+        ("cat titolo.txt", "titolo"),
+    ] {
         session.write(line)?;
         session.key(ENTER)?;
         session.look(screen)?;

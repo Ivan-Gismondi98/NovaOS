@@ -79,7 +79,9 @@ fn font(name: &str, sha256: &str) -> Result<PathBuf, Error> {
 /// `examples/scrivania/session.rs`: vanno cambiati insieme.
 pub(crate) const NOTES: &str = "旅行ノート 여행";
 /// Documenti dello stesso scenario, vedere `shell.rs` nella stessa cartella.
-pub(crate) const DOCUMENTS: [(&str, &[u8]); 4] = [
+pub(crate) const DOCUMENTS: [(&str, &[u8]); 5] = [
+    // Sequenza che cambia il titolo della finestra del terminale.
+    ("titolo.txt", "\x1b]0;旅行ノート 여행 臺北\x07".as_bytes()),
     ("viaggio/東京.txt", "東京\n".as_bytes()),
     ("viaggio/서울.txt", "서울\n".as_bytes()),
     ("viaggio/北京.txt", "北京\n".as_bytes()),

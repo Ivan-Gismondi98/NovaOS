@@ -1,6 +1,6 @@
 use crate::{
     Area, Cargo, Destination, Image, Margins, Message, Panel, Previews, Size, Speech, Title,
-    WindowId, word,
+    TitleImage, WindowId, word,
 };
 
 /// Zone di un [`Damage`], al massimo.
@@ -11,6 +11,7 @@ pub const MAX_REQUEST_LENGTH: usize = 4 + Speech::MAX_LENGTH;
 const _: () = assert!(4 + Message::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + 2 * Size::LENGTH + Title::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(5 + MAX_AREAS * Area::LENGTH <= MAX_REQUEST_LENGTH);
+const _: () = assert!(TitleImage::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + Previews::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + Panel::LENGTH + Size::LENGTH <= MAX_REQUEST_LENGTH);
 
@@ -170,6 +171,9 @@ pub enum Request {
     /// Rimette negli appunti uno di quei testi e lo incolla nell'ultima finestra usata, che riprende la tastiera, come se
     /// l'utente premesse Ctrl+V. Spetta alla scrivania. Un testo che non c'è più non si incolla.
     PasteCopy(u32),
+    /// Mostra un titolo disegnato dalla scrivania, che ha anche i caratteri installati dall'utente, al posto di quello
+    /// che disegnerebbe il servizio. Handle: la memoria condivisa con l'immagine, leggibile, che il servizio copia subito.
+    DrawTitle(TitleImage),
 }
 
 impl Request {
@@ -183,6 +187,7 @@ impl Request {
                 | Self::CopyBriefly(_)
                 | Self::Paste
                 | Self::Capture(_)
+                | Self::DrawTitle(_)
         ))
     }
 
@@ -279,6 +284,10 @@ impl Request {
             Self::NextKeyboard => 25,
             Self::SwitchKeyboard => 26,
             Self::ListCopies => 30,
+            Self::DrawTitle(image) => {
+                image.encode(&mut put);
+                32
+            }
             Self::PasteCopy(number) => {
                 put(&number.to_le_bytes());
                 31
@@ -349,6 +358,7 @@ impl Request {
             (25, []) => return Some(Self::NextKeyboard),
             (26, []) => return Some(Self::SwitchKeyboard),
             (30, []) => return Some(Self::ListCopies),
+            (32, _) => return TitleImage::decode(data).map(Self::DrawTitle),
             (31, &[a, b, c, d]) => {
                 return Some(Self::PasteCopy(u32::from_le_bytes([a, b, c, d])));
             }
@@ -426,7 +436,7 @@ fn decode_damage(data: &[u8]) -> Option<Damage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Load, MAX_PREVIEWS, Place, Slot};
+    use crate::{Load, MAX_PREVIEWS, Place, Scale, Slot};
 
     const WINDOW: WindowId = WindowId(0x0102_0304);
 
@@ -474,6 +484,13 @@ mod tests {
             Request::NextKeyboard,
             Request::SwitchKeyboard,
             Request::ListCopies,
+            Request::DrawTitle(TitleImage {
+                number: u64::MAX - 1,
+                title: Title::new(longest),
+                scale: Scale::new(150).unwrap(),
+                width: 512,
+                height: 256,
+            }),
             Request::PasteCopy(u32::MAX - 6),
             Request::Copy(u32::MAX),
             Request::CopyBriefly(7),
@@ -562,6 +579,7 @@ mod tests {
                             | Request::ShowPreviews(..)
                             | Request::Describe(..)
                             | Request::Carry(..)
+                            | Request::DrawTitle(..)
                     ));
                 }
             }
@@ -578,7 +596,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 32, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 33, &data[..round % data.len()]);
         }
     }
 
@@ -592,6 +610,10 @@ mod tests {
             (30, &[0]),
             (31, &[0; 3]),
             (31, &[0; 5]),
+            // Senza ingrandimento, vuota, troppo grande.
+            (32, &[0; 14]),
+            (32, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 9, 0]),
+            (32, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 2, 1, 2]),
             (29, &[2]),
             (29, &[]),
             (18, &[0; 4]),

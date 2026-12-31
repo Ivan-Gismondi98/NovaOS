@@ -1,4 +1,4 @@
-use nova_display_protocol::{MAX_CLIPBOARD, PIXEL_LENGTH, Request, Size};
+use nova_display_protocol::{MAX_CLIPBOARD, PIXEL_LENGTH, Request, Size, TitleImage};
 use nova_rt::Rights;
 use nova_rt::memory::{Mapping, SharedMemory};
 
@@ -12,6 +12,13 @@ fn memory(length: usize, rights: Rights) -> Result<(Mapping, nova_rt::ipc::Handl
     let mapping = shared.map(true).map_err(|_| Error::Memory)?;
     let handle = shared.0.duplicate(rights | Rights::TRANSFER);
     Ok((mapping, handle.map_err(|_| Error::Memory)?))
+}
+
+/// Consegna un titolo disegnato dalla scrivania, lungo [`TitleImage::length`] byte.
+pub fn draw_title(display: &Display, image: TitleImage, coverage: &[u8]) -> Result<(), Error> {
+    let (mapping, handle) = memory(coverage.len(), Rights::READ)?;
+    mapping.write(0, coverage);
+    display.send(&Request::DrawTitle(image), Some(handle))
 }
 
 /// Lettura degli appunti in attesa di [`crate::EventKind::Pasted`].
