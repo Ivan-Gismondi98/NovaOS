@@ -6,6 +6,7 @@ use std::vec::Vec;
 use nova_install_plan::{Mode, Plan, Role, Sizes};
 use nova_package::{PublicKey, SecretKey};
 use nova_partition::WINDOWS_DATA;
+use nova_system_image::Processor;
 
 use nova_encrypted_volume::Cost;
 
@@ -66,7 +67,9 @@ impl System {
     fn new(version: Version, byte: u8) -> Self {
         let secret = SecretKey::new(&[7; 32]);
         let parts = [vec![byte; BLOCK], vec![byte + 1; 2 * BLOCK]];
-        let mut head = nova_system_image::build(version, [&parts[0], &parts[1]], &secret).unwrap();
+        let mut head =
+            nova_system_image::build(version, Processor::OWN, [&parts[0], &parts[1]], &secret)
+                .unwrap();
         let length = nova_system_image::head_length(head.first_chunk().unwrap()).unwrap();
         let content = head.split_off(length);
         Self(head, content, secret.public(), None)

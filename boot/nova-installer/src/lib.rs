@@ -226,7 +226,7 @@ pub fn write_system<D: Disk>(
     mut progress: impl FnMut(u64, u64),
 ) -> Result<Version, Error> {
     let image = Image::parse(source.head, source.key).map_err(Error::Image)?;
-    let mut updater = Updater::new(NewSlot::new(disk, parts), *source.key);
+    let mut updater = Updater::new(NewSlot::new(disk, parts), *source.key, image.processor);
     updater.begin(source.head)?;
     let total = image.content_length();
     let mut block = vec![0; BLOCK];

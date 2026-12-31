@@ -742,6 +742,113 @@ const REPOSITORY: &[&str] = &[
     "Sistema chiuso",
     KERNEL_FINISHED,
 ];
+const INSTALLED: &[&str] = &[
+    "Versione del sistema: 1.0.0",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const USB_SYSTEM: &[&str] = &[
+    "Il sistema è su un disco USB",
+    "Versione del sistema: 1.0.0",
+    "Sistema interrotto: ",
+    "Il sistema è su un disco USB",
+    "Sistema avviato",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const SHUTDOWN: &[&str] = &["Sistema chiuso", "Spegnimento del computer"];
+const MEDIUM: &[&str] = &[
+    "Ambiente di recupero avviato",
+    "NOVA OS installato: 1.0.0",
+    "NOVA OS: avvio della versione 1.0.0, posto A",
+    "Versione del sistema: 1.0.0",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const GUIDED_SETUP: &[&str] = &[
+    "Ambiente di recupero avviato",
+    "Servizio grafico pronto",
+    "Dischi esaminati: 2",
+    "Installazione confermata",
+    "NOVA OS installato: 1.0.0",
+    "NOVA OS: avvio della versione 1.0.0, posto A",
+    "Versione del sistema: 1.0.0",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const RESCUE: &[&str] = &[
+    "Ambiente di recupero avviato",
+    "Tabella delle partizioni ricostruita",
+    "Si perderebbe solo /prova del recupero/rovinato.txt: ",
+    "Recuperati su un altro disco: ",
+    "Senza conferma il disco non cambia",
+    "Eliminato con conferma: /prova del recupero/rovinato.txt: conservati ",
+    "Una conferma vale una volta sola",
+    "Dati riparati: ",
+    "NOVA OS reinstallato: 1.0.0",
+    "NOVA OS: avvio della versione 1.0.0, posto A",
+    "Versione del sistema: 1.0.0",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const VERSIONS: &[&str] = &[
+    // Lo stesso disco, con un firmware che non impone le firme.
+    "Secure Boot: spento",
+    "Versione del sistema: 1.1.0, in prova",
+    "Versione confermata",
+    "Suono aggiornamenti.completato: Unavailable",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const SIGNED_VERSION: &[&str] = &[
+    "NOVA OS: avvio della versione 1.1.0, posto B",
+    "Secure Boot: attivo",
+    "Versione del sistema: 1.1.0, in prova",
+    "Versione confermata",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const BROKEN_VERSION: &[&str] = &[
+    "Versione del sistema: 1.1.0, in prova",
+    "Riavvio del computer",
+    "Versione del sistema: 1.1.0, in prova",
+    "Riavvio del computer",
+    "Versione del sistema: 1.0.0",
+    "Suono aggiornamenti.fallito: Unavailable",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const FAILED_VERSION: &[&str] = &[
+    "Versione del sistema: 1.0.0",
+    "Suono alimentazione.avvio: Unavailable",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const UPDATE: &[&str] = &[
+    "Versione del sistema: 1.0.0",
+    "Immagini alterate rifiutate",
+    "Nuova versione installata: 1.1.0",
+    "Riavvio del computer",
+    "Versione del sistema: 1.1.0, in prova",
+    "Versione confermata",
+    "Nessun altro accesso",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const ONLINE_UPDATE: &[&str] = &[
+    "Versione del sistema: 1.0.0",
+    "Nessuna ricerca senza consenso",
+    "Nuova versione disponibile: 1.1.0",
+    "Scelta conservata",
+    "Scaricamento interrotto dall'utente",
+    "Nuova versione scaricata e installata",
+    "Riavvio del computer",
+    "Versione del sistema: 1.1.0, in prova",
+    "Versione confermata",
+    "Nessun altro accesso",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
 const WINDOWS: &[&str] = &[
     "Schermo 1: 1280x800",
     "Servizio grafico pronto",
@@ -2389,11 +2496,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.0.0",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: INSTALLED,
     },
     Scenario {
         name: "installazione-nvme",
@@ -2405,11 +2508,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.0.0",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: INSTALLED,
     },
     Scenario {
         name: "installazione-sata",
@@ -2437,15 +2536,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Il sistema è su un disco USB",
-            "Versione del sistema: 1.0.0",
-            "Sistema interrotto: ",
-            "Il sistema è su un disco USB",
-            "Sistema avviato",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: USB_SYSTEM,
     },
     Scenario {
         name: "sistema-usb2",
@@ -2524,7 +2615,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero: un riavvio la farebbe ripartire.
         exit_code: 0,
-        messages: &["Sistema chiuso", "Spegnimento del computer"],
+        messages: SHUTDOWN,
     },
     Scenario {
         name: "riparazione",
@@ -2536,11 +2627,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.0.0",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: INSTALLED,
     },
     Scenario {
         name: "supporto",
@@ -2552,14 +2639,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Ambiente di recupero avviato",
-            "NOVA OS installato: 1.0.0",
-            "NOVA OS: avvio della versione 1.0.0, posto A",
-            "Versione del sistema: 1.0.0",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: MEDIUM,
     },
     Scenario {
         name: "installazione-guidata",
@@ -2571,17 +2651,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Ambiente di recupero avviato",
-            "Servizio grafico pronto",
-            "Dischi esaminati: 2",
-            "Installazione confermata",
-            "NOVA OS installato: 1.0.0",
-            "NOVA OS: avvio della versione 1.0.0, posto A",
-            "Versione del sistema: 1.0.0",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: GUIDED_SETUP,
     },
     Scenario {
         name: "installazione-voce",
@@ -2724,21 +2794,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Ambiente di recupero avviato",
-            "Tabella delle partizioni ricostruita",
-            "Si perderebbe solo /prova del recupero/rovinato.txt: ",
-            "Recuperati su un altro disco: ",
-            "Senza conferma il disco non cambia",
-            "Eliminato con conferma: /prova del recupero/rovinato.txt: conservati ",
-            "Una conferma vale una volta sola",
-            "Dati riparati: ",
-            "NOVA OS reinstallato: 1.0.0",
-            "NOVA OS: avvio della versione 1.0.0, posto A",
-            "Versione del sistema: 1.0.0",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: RESCUE,
     },
     Scenario {
         name: "riparazione-guidata",
@@ -2802,15 +2858,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            // Lo stesso disco, con un firmware che non impone le firme.
-            "Secure Boot: spento",
-            "Versione del sistema: 1.1.0, in prova",
-            "Versione confermata",
-            "Suono aggiornamenti.completato: Unavailable",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: VERSIONS,
     },
     Scenario {
         name: "avvio-protetto",
@@ -2822,14 +2870,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "NOVA OS: avvio della versione 1.1.0, posto B",
-            "Secure Boot: attivo",
-            "Versione del sistema: 1.1.0, in prova",
-            "Versione confermata",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: SIGNED_VERSION,
     },
     Scenario {
         name: "versione-errata",
@@ -2841,16 +2882,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.1.0, in prova",
-            "Riavvio del computer",
-            "Versione del sistema: 1.1.0, in prova",
-            "Riavvio del computer",
-            "Versione del sistema: 1.0.0",
-            "Suono aggiornamenti.fallito: Unavailable",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: BROKEN_VERSION,
     },
     Scenario {
         name: "versione-danneggiata",
@@ -2881,12 +2913,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.0.0",
-            "Suono alimentazione.avvio: Unavailable",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: FAILED_VERSION,
     },
     Scenario {
         name: "aggiornamento",
@@ -2898,17 +2925,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.0.0",
-            "Immagini alterate rifiutate",
-            "Nuova versione installata: 1.1.0",
-            "Riavvio del computer",
-            "Versione del sistema: 1.1.0, in prova",
-            "Versione confermata",
-            "Nessun altro accesso",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: UPDATE,
     },
     Scenario {
         name: "aggiornamento-rete",
@@ -2920,20 +2937,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Versione del sistema: 1.0.0",
-            "Nessuna ricerca senza consenso",
-            "Nuova versione disponibile: 1.1.0",
-            "Scelta conservata",
-            "Scaricamento interrotto dall'utente",
-            "Nuova versione scaricata e installata",
-            "Riavvio del computer",
-            "Versione del sistema: 1.1.0, in prova",
-            "Versione confermata",
-            "Nessun altro accesso",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: ONLINE_UPDATE,
     },
     Scenario {
         name: "std",
@@ -5953,6 +5957,146 @@ pub(crate) const ALL: &[Scenario] = &[
             "ARM64: applicazioni installate, aggiornate e rimosse da pacchetti firmati",
             KERNEL_SUCCESS,
             PACKAGES,
+        )
+    },
+    Scenario {
+        devices: Devices::Installed(Interface::Virtio),
+        processors: 2,
+        ..arm64(
+            "arm64-installazione",
+            "ARM64: il sistema parte da un disco su cui è stato installato accanto a un altro",
+            KERNEL_SUCCESS,
+            INSTALLED,
+        )
+    },
+    Scenario {
+        devices: Devices::Installed(Interface::Nvme),
+        processors: 2,
+        ..arm64(
+            "arm64-installazione-nvme",
+            "ARM64: il sistema installato parte da un disco NVMe",
+            KERNEL_SUCCESS,
+            INSTALLED,
+        )
+    },
+    Scenario {
+        devices: Devices::Installed(Interface::Usb),
+        processors: 2,
+        ..arm64(
+            "arm64-sistema-usb",
+            "ARM64: il sistema parte da una chiavetta e riprende se viene tolta e ricollegata",
+            KERNEL_SUCCESS,
+            USB_SYSTEM,
+        )
+    },
+    Scenario {
+        devices: Devices::Installed(Interface::Virtio),
+        processors: 2,
+        ..arm64(
+            "arm64-spegnimento",
+            "ARM64: alla chiusura del sistema il computer si spegne, dopo aver salvato i dati",
+            0,
+            SHUTDOWN,
+        )
+    },
+    Scenario {
+        devices: Devices::Repaired,
+        processors: 2,
+        ..arm64(
+            "arm64-riparazione",
+            "ARM64: il sistema riparte da un disco danneggiato e poi riparato",
+            KERNEL_SUCCESS,
+            INSTALLED,
+        )
+    },
+    Scenario {
+        devices: Devices::Blank(Medium::Disk),
+        processors: 2,
+        ..arm64(
+            "arm64-supporto",
+            "ARM64: il supporto installa il sistema su un disco vuoto, da cui il computer riparte",
+            KERNEL_SUCCESS,
+            MEDIUM,
+        )
+    },
+    Scenario {
+        devices: Devices::Blank(Medium::Window),
+        processors: 2,
+        ..arm64(
+            "arm64-installazione-guidata",
+            "ARM64: installazione dal supporto con mouse e tastiera, su un disco che contiene altro",
+            KERNEL_SUCCESS,
+            GUIDED_SETUP,
+        )
+    },
+    Scenario {
+        devices: Devices::Damaged(Medium::Disk),
+        processors: 2,
+        ..arm64(
+            "arm64-recupero",
+            "ARM64: il supporto ripara un disco che non si avvia più, da cui il computer riparte",
+            KERNEL_SUCCESS,
+            RESCUE,
+        )
+    },
+    Scenario {
+        devices: Devices::Slots(Second::Works),
+        processors: 2,
+        ..arm64(
+            "arm64-versione-nuova",
+            "ARM64: una nuova versione del sistema supera la prova e resta in uso",
+            KERNEL_SUCCESS,
+            VERSIONS,
+        )
+    },
+    Scenario {
+        devices: Devices::Slots(Second::Signed),
+        processors: 2,
+        ..arm64(
+            "arm64-avvio-protetto",
+            "ARM64: con Secure Boot partono solo programma di scelta, caricatore, configurazione, kernel e moduli firmati",
+            KERNEL_SUCCESS,
+            SIGNED_VERSION,
+        )
+    },
+    Scenario {
+        devices: Devices::Slots(Second::Broken),
+        processors: 2,
+        ..arm64(
+            "arm64-versione-errata",
+            "ARM64: una nuova versione che non si avvia lascia il posto a quella precedente",
+            KERNEL_SUCCESS,
+            BROKEN_VERSION,
+        )
+    },
+    Scenario {
+        devices: Devices::Slots(Second::Failed),
+        processors: 2,
+        ..arm64(
+            "arm64-versione-fallita",
+            "ARM64: un aggiornamento fallito e già segnalato non si segnala di nuovo",
+            KERNEL_SUCCESS,
+            FAILED_VERSION,
+        )
+    },
+    Scenario {
+        devices: Devices::Slots(Second::Downloaded),
+        processors: 2,
+        ..arm64(
+            "arm64-aggiornamento",
+            "ARM64: un amministratore installa una nuova versione firmata del sistema",
+            KERNEL_SUCCESS,
+            UPDATE,
+        )
+    },
+    Scenario {
+        devices: Devices::Slots(Second::Published),
+        processors: 2,
+        ..arm64(
+            "arm64-aggiornamento-rete",
+            "ARM64: una nuova versione del sistema viene trovata, scaricata, installata e provata",
+            KERNEL_SUCCESS,
+            ONLINE_UPDATE,
         )
     },
     Scenario {

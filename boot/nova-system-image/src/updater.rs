@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use nova_boot_slots::{Sector, State, Version};
 use nova_package::PublicKey;
 
-use crate::{BLOCK, EMPTY, Image, ImageError, fingerprint, is_empty};
+use crate::{BLOCK, EMPTY, Image, ImageError, Processor, fingerprint, is_empty};
 
 /// Partizioni che l'installazione può raggiungere.
 pub trait Target {
@@ -27,6 +27,8 @@ pub trait Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Image(ImageError),
+    /// È per i computer con quest'altro processore.
+    Processor(Processor),
     /// Un blocco non corrisponde alla sua impronta. L'operazione è annullata.
     Content,
     /// Non è successiva a questa, in uso.
@@ -65,15 +67,17 @@ struct Progress {
 pub struct Updater<T> {
     pub(crate) target: T,
     key: PublicKey,
+    processor: Processor,
     progress: Option<Progress>,
 }
 
 impl<T: Target> Updater<T> {
-    /// `key` firma le versioni accettate.
-    pub fn new(target: T, key: PublicKey) -> Self {
+    /// `key` firma le versioni accettate, che devono essere per `processor`.
+    pub fn new(target: T, key: PublicKey, processor: Processor) -> Self {
         Self {
             target,
             key,
+            processor,
             progress: None,
         }
     }
@@ -101,6 +105,9 @@ impl<T: Target> Updater<T> {
             Ok(image) => image,
             Err(error) => return refuse(Refusal::Image(error)),
         };
+        if image.processor != self.processor {
+            return refuse(Refusal::Processor(image.processor));
+        }
         let mut state = self.state()?;
         let current = state.system(state.active()).version;
         if image.version <= current {

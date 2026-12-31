@@ -521,5 +521,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0383](0383-ai-per-le-applicazioni.md) | Le applicazioni possono fare domande al modello locale, con un permesso | Da rivedere |
 | [0384](0384-porte-usb-1-intel.md) | Porte USB 1.1 con controller UHCI: il kernel usa le porte al posto del driver | Da rivedere |
 | [0390](0390-pacchetti-per-piu-processori.md) | Pacchetti per più processori | Da rivedere |
+| [0391](0391-installazione-su-arm64.md) | Installazione, versioni e avvio protetto su ARM64 | Da rivedere |
 | [0400](0400-cambio-della-frase-e-riparazione.md) | Cambio della frase del disco e riparazione dei documenti cifrati | Piano approvato, dettagli da rivedere |
 | [0402](0402-connessioni-con-computer-lontani.md) | Connessioni con computer lontani: memoria che cresce quando serve | Da rivedere |

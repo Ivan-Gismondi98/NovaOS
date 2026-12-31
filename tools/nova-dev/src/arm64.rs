@@ -94,14 +94,13 @@ pub(crate) fn qemu_args(
         // La barra mostra l'ora.
         add("-rtc", desktop::CLOCK.into());
     }
-    add(
-        "-drive",
-        format!(
-            "if=none,id=esp,format=raw,readonly=on,file={}",
-            option_value(image)?
-        ),
-    );
-    add("-device", "virtio-blk-pci,drive=esp".into());
+    // Altrimenti il firmware parte dal disco preparato con `installed` o `installation`.
+    if !scenario.devices.has_slots() {
+        let image = option_value(image)?;
+        let drive = format!("if=none,id=esp,format=raw,readonly=on,file={image}");
+        add("-drive", drive);
+        add("-device", "virtio-blk-pci,drive=esp".into());
+    }
     args.push("-nodefaults".into());
     // Solo dove il riavvio è previsto: altrove nasconderebbe un errore.
     if !scenario.devices.restarts() {
