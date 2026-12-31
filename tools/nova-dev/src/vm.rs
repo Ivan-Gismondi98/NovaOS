@@ -437,6 +437,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Search) => Some(desktop::check_search),
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
         Devices::Desktop(Script::Intelligence) => Some(desktop::check_intelligence),
+        Devices::Desktop(Script::Assistant) => Some(desktop::check_assistant),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Cards) => Some(desktop::check_cards),

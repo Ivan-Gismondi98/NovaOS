@@ -449,7 +449,7 @@ Peso 6, non iniziata.
 
 - QEMU, `intelligenza`: NOVA Intelligence Core e Context Engine
 - QEMU, `intelligenza`: AI locale
-- da fare: assistente
+- QEMU, `assistente`: assistente
 - QEMU, `consigli`: consigli su risorse e sicurezza, con regole fisse
 - QEMU, `intelligenza`: permessi e riservatezza dell'AI
 - da fare: automazioni

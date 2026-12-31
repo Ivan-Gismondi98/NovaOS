@@ -1338,6 +1338,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-assistant"
+version = "0.0.0"
+dependencies = [
+ "nova-app-client",
+ "nova-app-manifest",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-intelligence",
+ "nova-intelligence-protocol",
+ "nova-rt",
+ "nova-settings-index",
+ "nova-ui",
+]
+
+[[package]]
 name = "nova-audio-client"
 version = "0.0.0"
 dependencies = [
@@ -1492,6 +1507,7 @@ dependencies = [
  "nova-app-client",
  "nova-app-manifest",
  "nova-app-protocol",
+ "nova-assistant",
  "nova-audio-protocol",
  "nova-audit-log",
  "nova-backup-control",

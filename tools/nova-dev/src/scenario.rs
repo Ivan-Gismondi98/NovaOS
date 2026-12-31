@@ -3478,6 +3478,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "assistente",
+        description: "comandi e domande in italiano, e le scelte sull'intelligenza artificiale che valgono in ogni finestra",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Assistant),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Modello linguistico: file, rete e altri programmi negati",
+            "Modello linguistico terminato: memoria restituita",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "impostazioni-aggiornamenti",
         description: "una nuova versione installata da un file scelto nelle impostazioni, e provata dopo il riavvio",
         program: Program::Kernel,

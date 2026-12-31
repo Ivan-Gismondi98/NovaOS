@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use nova_intelligence_protocol::{MAX_LENGTH, PROTOCOL, Reply, Request, SERVICE};
+use nova_intelligence_protocol::{CONNECT, Client, MAX_LENGTH, PROTOCOL, Reply, Request, SERVICE};
 use nova_rt::ipc::{Channel, Message};
 
 use crate::system::{DOCUMENTS, ENGINE_FOLDER, FOLDER};
@@ -24,18 +24,40 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 #[derive(Debug)]
 pub struct Started {
     pub child: Child,
-    /// Per la finestra.
-    pub intelligence: Intelligence,
+    pub hub: Hub,
     /// Da qui il servizio chiede le misure del computer.
     pub requests: Channel,
 }
 
-/// Avvia il servizio, che conserva le scelte dell'utente in `data`, può leggere `documents` e finisce quando il canale
-/// della finestra si chiude.
+/// Con cui si aggiungono le finestre. Quando si elimina il servizio finisce, e con lui il modello.
+#[derive(Debug)]
+pub struct Hub(Channel);
+
+impl Hub {
+    /// Il canale da consegnare a una nuova finestra.
+    pub fn open(&self, client: Client) -> io::Result<Intelligence> {
+        let [near, far] = pair()?;
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind: CONNECT,
+            data: &[client as u8],
+            ..Message::default()
+        };
+        message.handles[0] = Some(far.0);
+        let sent = self.0.send(&mut message, TIMEOUT);
+        sent.map_err(|_| io::ErrorKind::BrokenPipe)?;
+        Ok(Intelligence(near))
+    }
+}
+
+fn pair() -> io::Result<[Channel; 2]> {
+    Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory.into())
+}
+
+/// Avvia il servizio, che conserva le scelte dell'utente in `data` e può leggere `documents`.
 pub fn start(data: &Path, documents: &Path) -> io::Result<Started> {
     fs::create_dir_all(documents)?;
     fs::create_dir_all(data)?;
-    let pair = || Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory);
     let [near, far] = pair()?;
     let [requests, manager] = pair()?;
     let mut command = Command::new(PROGRAM);
@@ -58,7 +80,7 @@ pub fn start(data: &Path, documents: &Path) -> io::Result<Started> {
     }
     Ok(Started {
         child: command.spawn()?,
-        intelligence: Intelligence(near),
+        hub: Hub(near),
         requests,
     })
 }
