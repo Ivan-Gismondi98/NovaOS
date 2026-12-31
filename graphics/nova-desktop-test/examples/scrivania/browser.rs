@@ -56,6 +56,13 @@ pub(crate) fn start_sites(has_keys: bool) -> Outcome {
     result.map_err(|_| "rete già usata".into())
 }
 
+/// Da qui in poi si trovano i siti veri, attraverso l'intermediario di `HTTPS_PROXY`.
+pub(crate) fn reach_real_sites() -> Outcome {
+    let local = Local::through_proxy().ok_or("serve HTTPS_PROXY, un intermediario HTTP")?;
+    let result = INTERNET.set(Internet { local, sites: None });
+    result.map_err(|_| "rete già usata".into())
+}
+
 /// Scrive le visite ricevute dai siti, da confrontare con quelle della macchina virtuale.
 pub(crate) fn write_visits(output: &Path) -> Outcome {
     if let Some(sites) = INTERNET.get().and_then(|internet| internet.sites.as_ref()) {
@@ -82,7 +89,9 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
     }
     // Nella macchina virtuale solo questa prova ha memoria per più di un motore: vedere `memory` in `tools/nova-dev`.
-    let has_many = env::args().nth(2).as_deref() == Some("browser-siti");
+    let scenario = env::args().nth(2);
+    let is_real = scenario.as_deref() == Some("browser-veri");
+    let has_many = is_real || scenario.as_deref() == Some("browser-siti");
     let engines = if has_many { 3 } else { 1 };
     let mut browser = Browser::new(Box::new(move |size, _| {
         start_local(
@@ -90,7 +99,8 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
             zone,
             size,
             network.clone(),
-            &[AUTHORITY],
+            // I siti veri devono bastare a sé stessi.
+            if is_real { &[] } else { &[AUTHORITY] },
             no_speakers(),
         )
     }))
@@ -104,7 +114,8 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
             Ok(())
         }),
     })
-    .with_keeper(Box::new(services));
+    .with_keeper(Box::new(services.clone()))
+    .with_vault(Box::new(services));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));
     browser

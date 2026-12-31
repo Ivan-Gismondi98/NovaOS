@@ -60,7 +60,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(safe) = service(nova_secrets_client::SERVICE).and_then(place::safe) {
         browser = browser.with_cookies(safe);
     }
-    let mut browser = browser.with_keeper(Box::new(place::Places::new(Rc::clone(&door))));
+    let mut browser = browser
+        .with_keeper(Box::new(place::Places::new(Rc::clone(&door))))
+        .with_vault(Box::new(place::Passwords::new(Rc::clone(&door))));
     let result = nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {});
     browser.finish();
     Ok(result?)

@@ -15,7 +15,7 @@ mod window;
 
 use core::time::Duration;
 
-use nova_display_protocol::control::{self, CHOOSE_FILE, RENEW, SAVE_FILE, reply};
+use nova_display_protocol::control::{self, CHOOSE_FILE, CHOOSE_PASSWORD, RENEW, SAVE_FILE, reply};
 use nova_display_protocol::{EVENTS, Event, MAX_REQUEST_LENGTH, PROTOCOL, Request, decode_events};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
@@ -322,6 +322,12 @@ impl Door {
         self.ask(SAVE_FILE)
     }
 
+    /// Come [`Self::choose_file`], ma l'utente consegna una password per il sito di una pagina:
+    /// `applications/nova-password-choice` usa il canale. Solo un browser può chiederlo.
+    pub fn choose_password(&self) -> Result<Channel, Error> {
+        self.ask(CHOOSE_PASSWORD)
+    }
+
     fn ask(&self, kind: u32) -> Result<Channel, Error> {
         let mut message = Message {
             protocol: control::PROTOCOL,
@@ -342,6 +348,8 @@ pub enum Wish {
     File,
     /// Vedere [`Door::save_file`].
     Place,
+    /// Vedere [`Door::choose_password`].
+    Password,
 }
 
 /// Risponde a una richiesta già arrivata da una [`Door`], con ciò che restituisce `open`. Falso se l'ingresso non serve
@@ -353,6 +361,7 @@ pub fn answer_door(door: &Channel, open: impl FnOnce(Wish) -> Result<Channel, Er
             (control::PROTOCOL, RENEW) => Wish::Display,
             (control::PROTOCOL, CHOOSE_FILE) => Wish::File,
             (control::PROTOCOL, SAVE_FILE) => Wish::Place,
+            (control::PROTOCOL, CHOOSE_PASSWORD) => Wish::Password,
             _ => return false,
         },
         Err(_) => return false,

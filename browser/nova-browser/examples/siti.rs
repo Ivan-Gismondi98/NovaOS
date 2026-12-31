@@ -182,9 +182,7 @@ fn main() {
             }
         }
     } else {
-        let proxy = env::var("HTTPS_PROXY").unwrap();
-        let proxy = proxy.trim_start_matches("http://").trim_end_matches('/');
-        system.proxy = Some(proxy.replace("localhost", "127.0.0.1").parse().unwrap());
+        system = Local::through_proxy().unwrap();
         if let Some(path) = env::var_os("NOVA_AUTORITA") {
             authority = fs::read(path).unwrap();
         }

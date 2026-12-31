@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
-use std::mem;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
+use std::{env, mem};
 
 use crate::{Reason, System};
 
@@ -71,7 +71,23 @@ fn look(obstacle: &Obstacle) -> Result<(), Reason> {
 }
 
 impl Local {
-    fn open(&self, name: &str, port: u16) -> io::Result<TcpStream> {
+    /// Tutta Internet, attraverso l'intermediario indicato da `HTTPS_PROXY`. `None` se manca o non è un indirizzo.
+    #[must_use]
+    pub fn through_proxy() -> Option<Self> {
+        let proxy = env::var("HTTPS_PROXY").ok()?;
+        let proxy = proxy.strip_prefix("http://")?.trim_end_matches('/');
+        Some(Self {
+            proxy: Some(proxy.replace("localhost", "127.0.0.1").parse().ok()?),
+            ..Self::default()
+        })
+    }
+
+    /// Si collega a un sito.
+    ///
+    /// # Errors
+    ///
+    /// Il sito non risponde, o l'intermediario non lo consente.
+    pub fn open(&self, name: &str, port: u16) -> io::Result<TcpStream> {
         if let Some(address) = self.servers.get(&(name.to_owned(), port)) {
             return TcpStream::connect(address);
         }

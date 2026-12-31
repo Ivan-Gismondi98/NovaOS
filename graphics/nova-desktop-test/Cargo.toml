@@ -87,6 +87,7 @@ rusty-shot = { path = "../rusty-shot" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-password-archive = { path = "../../applications/nova-password-archive" }
 nova-file-chooser = { path = "../nova-file-chooser" }
+nova-password-chooser = { path = "../nova-password-chooser" }
 rusty-settings = { path = "../rusty-settings" }
 rusty-terminal = { path = "../rusty-terminal" }
 

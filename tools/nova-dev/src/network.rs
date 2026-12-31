@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nova_browser_network::Local;
 use nova_net_simulator::Router;
 use nova_net_simulator::sites::{BANK, OLD, SHOP, Sites};
 use nova_net_simulator::{hidden, time, tls};
@@ -77,6 +78,16 @@ pub(crate) fn start_sites(directory: &Path) -> io::Result<()> {
     let mut router = Router::with_internet(ROUTER, Arc::new(move |_, port| sites.dial(port)));
     router.has_v6 = false;
     serve_then(directory, router, move |_| Some(seen.all()))
+}
+
+/// Come [`start`], solo con indirizzi IPv4 e con i siti veri. Ci arriva attraverso l'intermediario di `HTTPS_PROXY`, che
+/// trasporta i dati già cifrati: chi risponde deve dimostrare a NOVA Browser di essere il sito.
+pub(crate) fn start_real_sites(directory: &Path) -> Result<(), Error> {
+    let internet = Local::through_proxy().ok_or("serve HTTPS_PROXY, un intermediario HTTP")?;
+    let dial = move |name: &str, port| internet.open(name, port);
+    let mut router = Router::with_internet(ROUTER, Arc::new(dial));
+    router.has_v6 = false;
+    Ok(serve(directory, router)?)
 }
 
 /// Come [`start_sites`]. Il resoconto dice chi ha potuto leggere il nome di ogni sito, compreso chi osserva il cavo.
@@ -145,7 +156,7 @@ fn serve_time(
     directory: &Path,
     report: impl Fn(&Router) -> Vec<String> + Send + 'static,
 ) -> io::Result<()> {
-    /// 26 dicembre 2026, 11:30 UTC: vedere [`crate::desktop::CLOCK`].
+    /// 26 dicembre 2026, 11:30 UTC: vedere [`crate::desktop::clock`].
     const DATE: Duration = Duration::from_secs(1_798_243_200 + 11 * 3600 + 30 * 60);
     let mut router = Router::with_time(ROUTER, DATE);
     router.has_v6 = false;

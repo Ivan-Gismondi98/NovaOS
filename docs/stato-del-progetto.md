@@ -4,7 +4,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 
 ## In breve
 
-- **41,4% fatto.** Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e valgono metà, 58 sono da fare.
+- **42,5% fatto.** Su 368 voci, 8 sono complete, 306 funzionano solo in QEMU e valgono metà, 54 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -21,13 +21,13 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 8 | Archiviazione e filesystem | 47% |
 | 9 | Servizi di base, identità e sicurezza | 43% |
 | 10 | Rete | 37% |
-| 11 | Audio | 42% |
+| 11 | Audio | 43% |
 | 12 | Schermo, finestre e input | 35% |
 | 13 | Desktop e applicazioni | 46% |
 | 14 | Pacchetti e aggiornamenti | 42% |
 | 14B | Compatibilità con Linux | 37% |
 | 15 | Installazione, riparazione e copie | 44% |
-| 16 | Browser e password | 40% |
+| 16 | Browser e password | 45% |
 | 17 | AI facoltativa | 38% |
 | 18 | ARM64 | 40% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
@@ -43,7 +43,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Sistema | Kernel, processi isolati, driver e servizi separati che ripartono da soli, più processori |
 | Desktop | Barra, dock, launcher, notifiche, tre temi, ricerca, più schermi, gesti, lettore dello schermo in italiano |
 | Applicazioni | RustyFiles, RustyDisks, RustyMonitor, RustySecurity, RustyVault, RustyPhotos, RustyShot, RustyTerminal, RustyStore, Impostazioni |
-| Browser | NOVA Browser: schede, preferiti, cronologia cifrata, Web Shield contro tracciatori e nomi ingannevoli, scaricamenti, cookie, audio e video nei formati liberi, WebAssembly. Provato anche con siti veri, in una macchina virtuale con virtualizzazione |
+| Browser | NOVA Browser: schede, preferiti, cronologia cifrata, Web Shield contro tracciatori e nomi ingannevoli, scaricamenti, cookie, audio e video nei formati liberi, WebAssembly, password di RustyVault, un motore per ogni sito. Provato anche con siti veri: quattro si riaprono a ogni prova |
 | Programmi per Linux | VSCodium, Claude Code, ArtCraft e Brave, in un recinto |
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione che si può cambiare |
@@ -55,7 +55,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 
 | Dove | Contenuto | Punto |
 |---|---|---|
-| in arrivo | NOVA Browser: un motore per ogni sito, password di RustyVault e certificati revocati | Scritti; provati su Linux con il motore vero |
+| in arrivo | Certificati revocati | Scritti e provati |
 
 Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
@@ -81,7 +81,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 |---|---|---:|
 | AI nel cloud | 17 | 0,46 |
 | ARM64: sospensione | 18 | 0,31 |
-| Gli altri permessi per sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
+| Gli altri permessi per sito | 16 | 0,26 |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
 | Estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-audit-log = { path = "../../services/nova-audit-log" }
+nova-browser-network = { path = "../../browser/nova-browser-network" }
 nova-audio-core = { path = "../../audio/nova-audio-core" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-linux-abi = { path = "../../compat/nova-linux-abi" }
