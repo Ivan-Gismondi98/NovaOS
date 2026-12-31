@@ -71,7 +71,7 @@ fn are_model(files: &[File]) -> bool {
 /// Vero se un pacchetto di questo tipo può contenere questi file.
 pub(crate) fn fit(kind: Kind, files: &[File]) -> bool {
     match kind {
-        Kind::Application => true,
+        Kind::Application | Kind::Service => true,
         Kind::Fonts => are_fonts(files),
         Kind::Model => are_model(files),
     }

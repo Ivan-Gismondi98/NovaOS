@@ -1301,6 +1301,7 @@ version = "0.0.0"
 name = "nova-app"
 version = "0.4.0"
 dependencies = [
+ "nova-app-service",
  "nova-audio-client",
  "nova-display-client",
  "nova-display-protocol",
@@ -1336,6 +1337,13 @@ dependencies = [
  "nova-net-protocol",
  "nova-permissions",
  "nova-sound",
+]
+
+[[package]]
+name = "nova-app-service"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
 ]
 
 [[package]]

@@ -252,6 +252,11 @@ impl Settings {
         } else if entry.permissions.is_empty() {
             nodes.push(caption("Non chiede permessi."));
         }
+        if kind == Some(Kind::Service) {
+            nodes.push(caption(
+                "Lavora per le applicazioni che lo richiedono: si avvia con loro e non si apre da solo.",
+            ));
+        }
         for (index, permission) in entry.permissions.iter().enumerate() {
             let is_allowed = permission.grant == Grant::Allowed;
             let name = permission.resource.title();
@@ -298,6 +303,7 @@ impl Settings {
                     Kind::Application => "Applicazione",
                     Kind::Fonts => "Caratteri",
                     Kind::Model => "Modello",
+                    Kind::Service => "Servizio",
                 },
                 &manifest.title,
             ),
@@ -335,7 +341,7 @@ impl Settings {
                  si controlla prima di installarli."
                     .into()
             }
-            Ok(Change::Replaces(_)) if manifest.kind != Kind::Application => {
+            Ok(Change::Replaces(_)) if !manifest.kind.is_program() => {
                 "La firma è la stessa della versione installata.".into()
             }
             Ok(Change::First) => {
@@ -353,13 +359,14 @@ impl Settings {
         }));
         let mut nodes = vec![group(facts)];
         if is_possible {
-            if manifest.kind == Kind::Application {
+            if manifest.kind.is_program() {
                 nodes.push(self.show_requests(manifest));
             }
             let purpose = match manifest.kind {
                 Kind::Application => "installare un'applicazione",
                 Kind::Fonts => "installare questi caratteri",
                 Kind::Model => "installare questo modello",
+                Kind::Service => "installare questo servizio",
             };
             nodes.extend(self.show_unlock(theme, purpose));
         }
@@ -428,6 +435,10 @@ impl Settings {
                     "Nessun utente di questo computer potrà più aprirla. I documenti e i dati dell'applicazione restano: \
                      se la installi di nuovo li ritrova."
                 }
+                Kind::Service => {
+                    "Nessun utente di questo computer potrà più usarlo. I suoi dati restano: se lo installi di nuovo li \
+                     ritrova."
+                }
                 Kind::Fonts => "Le applicazioni già aperte li conservano finché non le chiudi.",
                 Kind::Model => {
                     "Lo spazio sul disco torna libero. Nessun utente di questo computer potrà più usarlo, finché non lo \
@@ -439,6 +450,7 @@ impl Settings {
             Kind::Application => "rimuovere un'applicazione",
             Kind::Fonts => "rimuovere questi caratteri",
             Kind::Model => "rimuovere questo modello",
+            Kind::Service => "rimuovere questo servizio",
         };
         nodes.extend(self.show_unlock(theme, purpose));
         nodes.push(
@@ -514,6 +526,11 @@ impl Settings {
             let Manifest { title, version, .. } = &file.manifest;
             match file.manifest.kind {
                 Kind::Application => {}
+                Kind::Service => {
+                    return format!(
+                        "Il servizio «{title}» {version} è installato. Si avvia con le applicazioni che lo richiedono."
+                    );
+                }
                 Kind::Fonts => {
                     return format!(
                         "I caratteri «{title}» {version} sono installati. Li ricevono le applicazioni aperte da ora."
@@ -551,6 +568,7 @@ impl Settings {
                     Kind::Application => format!("«{title}» è stata rimossa."),
                     Kind::Fonts => format!("I caratteri «{title}» sono stati rimossi."),
                     Kind::Model => format!("Il modello «{title}» è stato rimosso."),
+                    Kind::Service => format!("Il servizio «{title}» è stato rimosso."),
                 });
             }
             Err(PackageError::Expired) => {

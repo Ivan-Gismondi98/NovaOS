@@ -43,6 +43,8 @@ Il nome della cartella è l'identificativo dell'applicazione: lettere minuscole,
 | `file` | Apre un file scelto dall'utente, ne conta le parole e salva il risultato |
 | `suono` | Registra dal microfono, conserva e riproduce |
 | `schermo` | Legge lo schermo e ne copia il colore negli appunti |
+| `servizio` | Senza finestra: conta le parole per le applicazioni che lo richiedono |
+| `cliente` | Una finestra che usa quel servizio, se si chiama `conta-parole` |
 | `domanda` | Fa una domanda al modello linguistico del computer e ne mostra la risposta |
 
 Si sceglie con `--template file`; senza indicarlo vale `finestra`.
@@ -87,6 +89,7 @@ Un'applicazione è un programma Rust normale. File, rete, thread e orologio si u
 | Tutti i documenti | `std::fs` in `/documenti` | `documenti`, `modifica-documenti` |
 | Internet | `std::net` | `rete` |
 | Notifiche | `Application::take_notification` | `notifiche` |
+| Un [servizio](#servizi) di un altro pacchetto | `nova_app::service` | |
 
 La documentazione di ogni interfaccia si prepara dentro un progetto con `nova-sdk doc`, anche senza rete.
 
@@ -95,6 +98,21 @@ La documentazione di ogni interfaccia si prepara dentro un progetto con `nova-sd
 - I suoni si leggono da un file WAV o si producono mentre escono, con i campioni al secondo più comuni: la conversione la fa la libreria. Il volume lo decide l'utente.
 - Il modello linguistico lo sceglie e lo accende l'utente, e funziona senza rete. Riceve solo la domanda dell'applicazione, senza dati dell'utente. L'applicazione deve funzionare anche quando è spento, e non deve eseguire ciò che risponde: può sbagliare..
 - Gli errori scritti con `eprintln!` finiscono nel registro del sistema.
+
+## Servizi
+
+Un servizio è un pacchetto senza finestra, che lavora per altre applicazioni: per esempio un dizionario usato da più editor.
+
+```sh
+nova-sdk new conta-parole --template servizio
+nova-sdk new parole --template cliente
+```
+
+- Nel servizio, `applicazione.txt` contiene `tipo = servizio` e il programma chiama `nova_app::service::serve`. Nell'applicazione c'è `richiede = conta-parole 0.1.0`, e il programma chiama `connect` e poi `ask`.
+- Parte con la prima applicazione che lo richiede e finisce dopo l'ultima. Ce n'è uno solo per utente, e va installato prima.
+- Domande e risposte sono byte, fino a 64 KiB. Il significato lo decide chi scrive il servizio, che è anche chi lo documenta.
+- **Un servizio controlla ciò che gli chiedono.** Può usarlo ogni applicazione che lo richiede: se ha un permesso, come la rete, non deve prestarlo a chi non lo ha. Riceve l'identificativo di chi chiede, garantito dal sistema.
+- Ha una propria `/dati`. I permessi si concedono nelle Impostazioni, perché senza finestra non può comparire la domanda.
 
 ## Librerie di terze parti
 
@@ -114,6 +132,7 @@ Si aggiungono con `cargo add`, come in ogni progetto Rust. Se una non è nel kit
 
 ### Novità di 0.4
 
+- `nova_app::service`: servizi, da offrire e da usare.
 - `nova_app::intelligence`: domande al modello linguistico del computer.
 - `Error::Disabled`, per una funzione che l'utente tiene spenta.
 
@@ -134,5 +153,6 @@ Si aggiungono con `cargo add`, come in ogni progetto Rust. Se una non è nel kit
 - Una finestra sola per applicazione.
 - Negli appunti c'è solo testo. Si incolla con Ctrl+V in un campo di testo: un pulsante «Incolla» non si può ancora fare.
 - Un'immagine dello schermo contiene anche la finestra di chi la chiede, se è già aperta.
+- Un servizio risponde a una domanda alla volta. Se si interrompe, l'applicazione lo ritrova solo dopo essere stata riavviata.
 - Dei suoni compressi, come MP3, si occupa una libreria di terze parti.
 - Se il servizio audio si interrompe, l'applicazione torna a suonare solo dopo essere stata riavviata.

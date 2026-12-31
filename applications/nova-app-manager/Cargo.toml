@@ -14,6 +14,7 @@ bench = false
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-manifest = { path = "../nova-app-manifest" }
+nova-app-service = { path = "../nova-app-service" }
 nova-app-protocol = { path = "../nova-app-protocol" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }

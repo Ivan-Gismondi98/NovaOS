@@ -84,7 +84,6 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
-| Servizi per sviluppatori | 14 | 0,11 |
 | Tastiere sui controller USB più vecchi (UHCI) | 7 | 0,09 |
 | Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
 | Suoni di sospensione e risveglio, parte dei 9 eventi mancanti | 11 | 0,07 per tutti e 9 |

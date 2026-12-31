@@ -87,8 +87,7 @@ impl Application for Recorder {
             Node::text("Registratore", TextRole::Heading),
             Node::text(state, TextRole::Title),
             Node::row([
-                Node::button(RECORD, record, ButtonStyle::Primary)
-                    .disabled(self.playing.is_some()),
+                Node::button(RECORD, record, ButtonStyle::Primary).disabled(self.playing.is_some()),
                 Node::button(PLAY, play, ButtonStyle::Secondary).disabled(!has_sound),
             ])
             .gap(base::SPACE_2),

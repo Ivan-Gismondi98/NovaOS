@@ -42,6 +42,12 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 
 Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita, l'indicazione che si è interrotta oppure che l'ha fermata chi usa il computer. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
 
+## Servizi dei pacchetti
+
+Un'applicazione può richiedere un [servizio](pacchetti.md#servizi), cioè un altro pacchetto senza finestra. Il gestore lo avvia con la prima che lo richiede, e ne tiene uno solo. A ognuna consegna un canale, e al servizio l'altro capo con l'identificativo di chi chiede. Dopo l'ultima chiude l'ingresso: il servizio ha 5 secondi per finire, poi viene fermato.
+
+La scrivania lo vede tra le applicazioni avviate e può fermarlo, ma non avviarlo. I motivi sono nella [decisione 0363](../decisions/0363-servizi-delle-applicazioni.md).
+
 ## Se un servizio si interrompe
 
 Rete, audio, suoni di sistema, orologio, pacchetti e aggiornamenti ripartono da soli, ma il canale che la sessione aveva si chiude. Il gestore se ne accorge alla richiesta successiva e ne chiede un altro al programma iniziale, che lo concede solo per questi servizi e con gli stessi diritti del primo. Le applicazioni avviate da quel momento, i Controlli rapidi e le Impostazioni ritrovano così il servizio, senza uscire dalla sessione. I motivi sono nella [decisione 0228](../decisions/0228-servizi-ritrovati.md).
