@@ -15,21 +15,22 @@ use nova_abi::Call;
 use crate::processes::wait_for;
 use crate::shared::{PACKETS, Socket, show};
 use crate::signals::{Information, handle};
-use crate::{FAULT, INVALID, PAGE, Pages, READ, code, syscall};
+use crate::{FAULT, INVALID, PAGE, Pages, READ, by_machine, code, syscall};
 
 /// Numeri delle chiamate.
-const SOCKET: c_long = 41;
-const CLONE: c_long = 56;
-const KILL: c_long = 62;
-const GETPPID: c_long = 110;
-const CAPGET: c_long = 125;
-const CAPSET: c_long = 126;
-const PRCTL: c_long = 157;
-const CHROOT: c_long = 161;
-const GETTID: c_long = 186;
-const OPENAT: c_long = 257;
-const UNSHARE: c_long = 272;
-const SECCOMP: c_long = 317;
+const CONNECT: c_long = by_machine(42, 203);
+const SOCKET: c_long = by_machine(41, 198);
+const CLONE: c_long = by_machine(56, 220);
+const KILL: c_long = by_machine(62, 129);
+const GETPPID: c_long = by_machine(110, 173);
+const CAPGET: c_long = by_machine(125, 90);
+const CAPSET: c_long = by_machine(126, 91);
+const PRCTL: c_long = by_machine(157, 167);
+const CHROOT: c_long = by_machine(161, 51);
+const GETTID: c_long = by_machine(186, 178);
+const OPENAT: c_long = by_machine(257, 56);
+const UNSHARE: c_long = by_machine(272, 97);
+const SECCOMP: c_long = by_machine(317, 277);
 
 const PERMISSION: i32 = 1;
 
@@ -195,7 +196,7 @@ fn settle(far: &Socket, early: &File, user: u32) -> io::Result<i32> {
 
 /// Un limite si abbassa, si rilegge e non si rialza.
 fn lower_limit() -> io::Result<()> {
-    const PRLIMIT: c_long = 302;
+    const PRLIMIT: c_long = by_machine(302, 261);
     const DATA: c_long = 2;
     let place = |limit: &[u64; 2]| limit.as_ptr().addr() as c_long;
     let set = |new: c_long, old: c_long| {
@@ -217,7 +218,7 @@ fn lower_limit() -> io::Result<()> {
 
 /// Attende la fine di un processo senza raccoglierne l'esito: segnale, motivo, numero ed esito.
 fn watch(process: c_int) -> io::Result<[c_int; 4]> {
-    const WAITID: c_long = 247;
+    const WAITID: c_long = by_machine(247, 95);
     const ONE: c_long = 1;
     const ENDED_AND_KEEP: c_long = 0x0100_0004;
     let mut information = [0_i32; 32];
@@ -237,11 +238,11 @@ fn lose_root() {
             // SAFETY: i testi terminano con uno zero.
             unsafe { syscall(CHROOT, c"/proc/self/fdinfo/".as_ptr()) },
             // SAFETY: come sopra.
-            unsafe { syscall(80, c"/".as_ptr()) },
+            unsafe { syscall(by_machine(80, 49), c"/".as_ptr()) },
         ];
         // Senza passare dall'uscita del programma, che è in comune.
         // SAFETY: termina il processo.
-        unsafe { syscall(60, c_long::from(results != [0, 0])) };
+        unsafe { syscall(by_machine(60, 93), c_long::from(results != [0, 0])) };
         1
     }
     let mut stack = vec![0_u128; 4096];
@@ -326,13 +327,19 @@ fn filter() -> io::Result<()> {
 /// Una chiamata vietata arriva qui, e questa funzione ne sceglie il risultato.
 extern "C" fn answer(_: c_int, information: *const Information, context: *const c_void) {
     /// Posizione del risultato tra i registri salvati.
-    const RESULT: usize = 5 + 13;
+    const RESULT: usize = if cfg!(target_arch = "aarch64") {
+        23
+    } else {
+        5 + 13
+    };
     // SAFETY: chi chiama consegna informazioni valide.
     let information = unsafe { &*information };
     let context = context.cast::<u64>().cast_mut();
     // SAFETY: come sopra, e solo questa funzione le usa.
     let value = unsafe { &mut *context.add(RESULT) };
-    assert!((information.code, information.error, *value) == (1, 7, KILL as u64));
+    // Su ARM64 quel registro contiene ancora il primo argomento, su x86-64 il numero della chiamata.
+    let expected = by_machine(KILL, 1) as u64;
+    assert!((information.code, information.error, *value) == (1, 7, expected));
     *value = 1234;
 }
 
@@ -408,7 +415,7 @@ fn escape() {
     for family in [2, 10] {
         assert!(
             call(SOCKET, [family, 1, 0])
-                .and_then(|file| call(42, [file, 0, 16]))
+                .and_then(|file| call(CONNECT, [file, 0, 16]))
                 .is_err()
         );
     }
@@ -422,9 +429,10 @@ fn escape() {
             continue;
         }
         refused += 1;
-        for handle in 0..2048 {
+        for handle in 0..2048_u64 {
             let result: u64;
             // SAFETY: il kernel rifiuta la chiamata prima di guardarne gli argomenti, e conserva gli altri registri.
+            #[cfg(target_arch = "x86_64")]
             unsafe {
                 std::arch::asm!(
                     "int {vector}",
@@ -433,6 +441,18 @@ fn escape() {
                     in("rdi") handle,
                     in("rsi") address,
                     in("rdx") address,
+                );
+            }
+            // SAFETY: come sopra.
+            #[cfg(target_arch = "aarch64")]
+            unsafe {
+                std::arch::asm!(
+                    "svc #{vector}",
+                    vector = const nova_abi::VECTOR,
+                    in("x8") number as u64,
+                    inlateout("x0") handle => result,
+                    in("x1") address,
+                    in("x2") address,
                 );
             }
             assert_eq!(

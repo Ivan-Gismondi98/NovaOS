@@ -6,7 +6,7 @@ use nova_audit_log as audit;
 use nova_backup::{CopyId, RecoveryKey};
 use nova_boot_slots::State;
 use nova_elf::Program;
-use nova_linux_abi::{self as linux, Executable, Question};
+use nova_linux_abi::{self as linux, Executable, Machine, Question};
 use nova_package::{File, Package, PublicKey, SIGNATURE, SecretKey};
 use nova_passwords::Origin;
 use nova_permissions::Choices;
@@ -294,7 +294,7 @@ fn elf(data: &[u8]) {
 fn linux_program(data: &[u8]) {
     let limits = 0x1_0000..0x7fff_0000_0000;
     let head = &data[..data.len().min(Executable::HEAD)];
-    if let Ok(program) = Executable::parse(head, data.len() as u64, limits) {
+    if let Ok(program) = Executable::parse(head, data.len() as u64, limits, Machine::X86_64) {
         assert!(program.pages().is_some());
     }
 }

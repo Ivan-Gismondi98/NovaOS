@@ -108,7 +108,7 @@ pub(crate) fn create(
 ) -> Result<(), Error> {
     if content == Content::Complete {
         // Anche senza il browser: serve alle applicazioni per Linux di RustyStore.
-        volume::add_translator(work, &linux::translator()?)?;
+        volume::add_translator(work, &linux::translator(Architecture::X86_64)?)?;
     }
     let (system_volume, data) = system_volume(work, &volume::system_key().public())?;
     let boot = work.join("avvio.img");

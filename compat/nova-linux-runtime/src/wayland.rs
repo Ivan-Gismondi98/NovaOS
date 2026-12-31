@@ -11,7 +11,6 @@ use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::x86_64::__cpuid;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
@@ -41,10 +40,8 @@ const VARIABLES: [&str; 4] = [
 const EMULATED: &str = "GALLIUM_OVERRIDE_CPU_CAPS=sse4.1";
 
 pub(crate) fn variables() -> impl Iterator<Item = Vec<u8>> {
-    // La firma di chi esegue la macchina virtuale: «TCGTCGTCGTCG».
-    let signature =
-        __cpuid(1).ecx >> 31 == 1 && __cpuid(0x4000_0000).ebx == u32::from_le_bytes(*b"TCGT");
-    (VARIABLES.into_iter().chain(signature.then_some(EMULATED)))
+    let is_emulated = crate::calls::arch::is_emulated();
+    (VARIABLES.into_iter().chain(is_emulated.then_some(EMULATED)))
         .map(|text| text.as_bytes().to_vec())
 }
 

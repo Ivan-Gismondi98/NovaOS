@@ -30,6 +30,16 @@ pub(super) struct Frame {
     address: u64,
 }
 
+impl Frame {
+    fn position(&self) -> user::Position {
+        user::Position {
+            instruction: self.instruction,
+            stack: self.stack,
+            flags: self.state,
+        }
+    }
+}
+
 const FRAME_SIZE: usize = size_of::<Frame>();
 const _: () = assert!(FRAME_SIZE.is_multiple_of(16));
 
@@ -477,11 +487,10 @@ extern "C" fn dispatch(frame: &mut Frame, entry: u64) {
 /// Chiamata da ogni ingresso da un programma, con gli interrupt disabilitati, sullo stack del kernel del suo thread.
 extern "C" fn dispatch_program(frame: &mut Frame, entry: u64) {
     if entry == INTERRUPT_IN_PROGRAM && interrupts::dispatch() {
-        user::before_return(Some(user::Position {
-            instruction: frame.instruction,
-            stack: frame.stack,
-            flags: frame.state,
-        }));
+        if let Some(redirection) = user::before_return(Some(frame.position())) {
+            frame.instruction = redirection.entry;
+            frame.stack = redirection.stack;
+        }
         return;
     }
     let exception = Exception {
@@ -495,6 +504,23 @@ extern "C" fn dispatch_program(frame: &mut Frame, entry: u64) {
                 frame.general[0] = user::system_call(frame.general[8], [first, second, third]);
                 return;
             }
+            reason::SYSTEM_CALL if frame.syndrome as u16 == user::FOREIGN_CALL => {
+                if let Some(redirection) = user::redirection(frame.position()) {
+                    frame.instruction = redirection.entry;
+                    frame.stack = redirection.stack;
+                    let _ = user::before_return(None);
+                    return;
+                }
+            }
+            reason::SYSTEM_CALL if frame.syndrome as u16 == user::RESUME => {
+                if let Some(position) = user::resumption(frame.stack) {
+                    frame.instruction = position.instruction;
+                    frame.stack = position.stack;
+                    frame.state = position.flags;
+                    let _ = user::before_return(None);
+                    return;
+                }
+            }
             // Con un salto a un indirizzo del kernel un programma può preparare le previsioni di altri.
             reason::USER_INSTRUCTION | reason::INSTRUCTION_ALIGNMENT
                 if frame.address >> 63 != 0 =>
@@ -505,7 +531,7 @@ extern "C" fn dispatch_program(frame: &mut Frame, entry: u64) {
         }
     }
     report(&exception);
-    user::before_return(None);
+    let _ = user::before_return(None);
 }
 
 fn report(exception: &Exception) {

@@ -11,7 +11,7 @@ use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader};
 use nova_rt::process::{Launch, Outcome, Priority, Program};
 
-use crate::arch::MEMORY_ERROR;
+use crate::arch::{LIBRARIES, LIBRARY_OUTCOME, MEMORY_ERROR};
 use crate::drivers::Session;
 use crate::files::{Service, VOLUME, partition};
 use crate::ipc::{channel, ok};
@@ -225,7 +225,7 @@ pub(crate) fn run_linux_dynamic(handle: u64) {
         run(service, &runtime, &launch, &options, DONE);
         // Una libreria non è un programma.
         options[1] = "/programmi/libgcc_s.so.1";
-        run(service, &runtime, &launch, &options, Outcome::Exited(126));
+        run(service, &runtime, &launch, &options, LIBRARY_OUTCOME);
     });
 }
 
@@ -342,8 +342,7 @@ fn run_with(
     let programs = service.connect("programmi", Access::READ);
     give(Kind::Folder, "/programmi", Some(programs.0));
     if launch.can_place {
-        // Dove i programmi per Linux cercano le librerie.
-        for path in ["/lib64", "/lib/x86_64-linux-gnu"] {
+        for path in LIBRARIES {
             let libraries = service.connect("programmi", Access::READ);
             give(Kind::Folder, path, Some(libraries.0));
         }

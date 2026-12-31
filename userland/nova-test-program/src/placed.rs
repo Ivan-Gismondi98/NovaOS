@@ -13,7 +13,8 @@ use nova_rt::thread::{self, Thread};
 use nova_rt::{CallError, MAX_SHARED_PAGES, PLACED_END, PLACED_START, PlacedAccess, Rights};
 
 use crate::PAGE;
-use crate::arch::calls::{self, ANSWER, CODE};
+use crate::arch::calls::{ANSWER, CODE, resume_nowhere};
+use crate::foreign;
 use crate::ipc::{expect, ok};
 
 /// Dove iniziano molti programmi per Linux.
@@ -42,12 +43,15 @@ pub(crate) const USE_TOO_MUCH: u64 = 5;
 pub(crate) const CHECK_COPY: u64 = 6;
 /// Da avviare con l'handle di questo programma.
 pub(crate) const COPY: u64 = 7;
+pub(crate) const RESUME_NOWHERE: u64 = 8;
 
 /// La memoria deve essere scrivibile.
-pub(crate) fn write_code<const LENGTH: usize>(code: [u8; LENGTH]) {
-    let target = core::ptr::with_exposed_provenance_mut::<[u8; LENGTH]>(ADDRESS);
-    // SAFETY: nessun altro usa questa memoria. Se non è scrivibile il processo termina.
-    unsafe { target.write_volatile(code) };
+pub(crate) fn write_code(code: &[u8]) {
+    let target = core::ptr::with_exposed_provenance_mut::<u8>(ADDRESS);
+    for (index, byte) in code.iter().enumerate() {
+        // SAFETY: nessun altro usa questa memoria, che è di una pagina. Se non è scrivibile il processo termina.
+        unsafe { target.add(index).write_volatile(*byte) };
+    }
 }
 
 pub(crate) fn run_code(argument: u64) -> u64 {
@@ -423,7 +427,7 @@ pub(crate) fn use_placed(misuse: u64) {
         return;
     }
     ok(place(ADDRESS, PAGE, WRITE));
-    write_code(CODE);
+    write_code(&CODE);
     let change = |access| {
         // SAFETY: nessun riferimento indica questa memoria.
         unsafe { protect(ADDRESS, PAGE, access) }
@@ -445,6 +449,10 @@ pub(crate) fn use_placed(misuse: u64) {
             run_code(0);
             return;
         }
+        RESUME_NOWHERE => {
+            resume_nowhere();
+            return;
+        }
         USE_TOO_MUCH => {
             reserve(usize::MAX);
             return;
@@ -458,7 +466,7 @@ pub(crate) fn use_placed(misuse: u64) {
     reserve(8);
 
     ok(change(EXECUTE));
-    calls::check(&change);
+    foreign::check(&change);
 
     // Il contenuto sopravvive ai cambi di permessi.
     ok(change(NONE));
