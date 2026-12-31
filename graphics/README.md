@@ -15,6 +15,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-desktop-test` | Applicazione, scrivania con guasti e immagini attese per gli scenari `scrivania`, `launcher` e `impostazioni` | `nova-desktop` |
 | `nova-setup` | [Installazione](../docs/boot/supporto.md#installazione-guidata) e [riparazione](../docs/boot/supporto.md#riparazione-guidata) guidate, dal supporto | `nova-ui` |
 | `nova-file-chooser` | [Finestra di sistema per scegliere un file](../docs/decisions/0205-finestra-per-scegliere-un-file.md) | `nova-ui`, `rusty-files` |
+| `nova-assistant` | [NOVA Assistant](../docs/apps/nova-assistant.md), comandi e domande in italiano | `nova-ui`, `nova-settings-index` |
 | `rusty-files` | [RustyFiles](../docs/apps/rustyfiles.md), file, copie e Cestino | `nova-ui` |
 | `rusty-shot` | [RustyShot](../docs/apps/rustyshot.md), immagini dello schermo | `nova-ui` |
 | `rusty-disks` | [RustyDisks](../docs/apps/rustydisks.md), controllo e riparazione dei dischi esterni | `nova-ui` |

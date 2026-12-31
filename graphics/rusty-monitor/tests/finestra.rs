@@ -27,6 +27,10 @@ struct State {
 }
 
 impl Computer for Fake {
+    fn time(&self) -> Duration {
+        self.0.borrow().reading.time
+    }
+
     fn read(&mut self) -> Reading {
         self.0.borrow().reading.clone()
     }
@@ -108,11 +112,12 @@ impl Window {
 
     /// Passano due secondi, in cui cambia ciò che dice `change`.
     fn after(&mut self, change: impl FnOnce(&mut Reading)) {
+        assert_eq!(self.monitor.pause(), Some(Duration::from_secs(2)));
         let mut state = self.computer.0.borrow_mut();
         state.reading.time += Duration::from_secs(2);
         change(&mut state.reading);
         drop(state);
-        assert_eq!(self.monitor.pause(), Some(Duration::from_secs(2)));
+        assert_eq!(self.monitor.pause(), Some(Duration::ZERO));
         assert!(self.monitor.work());
         self.check();
     }
@@ -157,6 +162,20 @@ impl Window {
             });
         }
     }
+}
+
+#[test]
+fn waking_up_early_measures_nothing() {
+    let mut window = Window::new();
+    window.after(|_| {});
+    let before = window.rows();
+    let mut state = window.computer.0.borrow_mut();
+    state.reading.time += Duration::from_millis(1500);
+    state.reading.programs.clear();
+    drop(state);
+    assert!(!window.monitor.work());
+    assert_eq!(window.monitor.pause(), Some(Duration::from_millis(500)));
+    assert_eq!(window.rows(), before);
 }
 
 #[test]
@@ -249,6 +268,32 @@ fn the_memory_left_to_applications_is_told_in_words() {
 }
 
 #[test]
+fn advice_leads_to_the_application() {
+    let mut window = Window::new();
+    window.click(Role::Button, "Consigli");
+    assert!(window.has_text("Niente da segnalare."));
+    assert!(window.rows().is_empty());
+    let mut work = 10;
+    for _ in 0..40 {
+        window.after(|reading| {
+            work += 1900;
+            reading.programs[0].usage = usage(work, 1000);
+        });
+    }
+    assert!(window.has_text("«Ricette» lavora senza sosta"));
+    window.click(Role::Button, "Torna all'elenco");
+    window.click(Role::Button, "Consigli: 1");
+    window.click(Role::Button, "Mostra l'applicazione");
+    window.click(Role::Button, "Ferma…");
+    assert!(window.has_text("Fermare «Ricette»?"));
+    window.click(Role::Button, "Ferma");
+    assert_eq!(window.computer.0.borrow().stopped, [1]);
+    window.after(|reading| drop(reading.programs.remove(0)));
+    window.click(Role::Button, "Consigli");
+    assert!(window.has_text("Niente da segnalare."));
+}
+
+#[test]
 fn a_question_disappears_with_its_application() {
     let mut window = Window::new();
     window.click(Role::ListItem, "Ricette");
@@ -261,7 +306,12 @@ fn a_question_disappears_with_its_application() {
 #[test]
 fn a_silent_system_and_a_small_window_are_handled() {
     let mut window = Window::new();
-    window.after(|reading| *reading = Reading::default());
+    window.after(|reading| {
+        *reading = Reading {
+            time: reading.time,
+            ..Reading::default()
+        };
+    });
     assert!(window.has_text("Il sistema non risponde"));
     assert!(window.rows().is_empty());
     window.resize(480, 400);
@@ -275,6 +325,12 @@ fn large_text_fits_in_the_smallest_window() {
         .unwrap();
     let noon = nova_ui::theme::MinuteOfDay::new(12, 0).unwrap();
     window.send(EventKind::Styled(preferences.at(noon, false).unwrap().1));
+    window.resize(480, 400);
+    window.after(|reading| reading.level = Some(MemoryLevel::AlmostFull));
+    window.click(Role::Button, "Consigli: 1");
+    window.resize(480, 900);
+    window.click(Role::Button, "Torna all'elenco");
+    window.after(|reading| reading.level = Some(MemoryLevel::Normal));
     window.resize(480, 400);
     window.click(Role::ListItem, "Ricette");
     window.resize(480, 900);

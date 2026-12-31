@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use nova_advisor::{Advice, Operation};
 use nova_audit_log::Result as Outcome;
 use nova_ui::Application;
 use nova_ui::core::{Action, EditCommand, Layer, TextEdit, WidgetId};
@@ -9,7 +10,7 @@ use nova_ui::theme::ResolvedTheme;
 
 use crate::protections::Facts;
 use crate::text::{self, Subject};
-use crate::view::{CONTENT, FILTER, MORE, PASSWORD, REFRESH, ROW, SEARCH, SECTION, UNLOCK};
+use crate::view::{CONTENT, FILTER, MORE, PASSWORD, REFRESH, ROW, SEARCH, SECTION, SHOW, UNLOCK};
 
 pub const TITLE: &str = "RustySecurity";
 /// Dimensioni iniziali e minime della finestra, in punti.
@@ -20,6 +21,8 @@ pub const MINIMUM: (u32, u32) = (480, 400);
 pub(crate) const STEP: usize = 40;
 /// Letture fatte ogni volta per trovarle: un filtro può escluderne molte.
 const READS: usize = 64;
+/// Quanto si guarda indietro per i consigli, in secondi: sette giorni.
+const RECENT: u64 = 7 * 24 * 60 * 60;
 /// Byte di una password prima dell'ultimo carattere, come nelle Impostazioni.
 const MAX_PASSWORD: usize = 124;
 /// Byte del testo da cercare prima dell'ultimo carattere.
@@ -77,12 +80,16 @@ pub trait Computer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Section {
     Protections,
+    Advice,
     Log,
 }
 
 impl Section {
-    pub(crate) const ALL: [(Self, &'static str); 2] =
-        [(Self::Protections, "Protezioni"), (Self::Log, "Registro")];
+    pub(crate) const ALL: [(Self, &'static str); 3] = [
+        (Self::Protections, "Protezioni"),
+        (Self::Advice, "Consigli"),
+        (Self::Log, "Registro"),
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +146,9 @@ pub struct Security {
     blocked_until: Option<Instant>,
     pub(crate) is_waiting: bool,
     pub(crate) log: Option<Log>,
+    /// Le operazioni degli ultimi giorni, senza filtri. Vuote finché il registro è chiuso.
+    recent: Vec<Entry>,
+    pub(crate) advice: Vec<Advice>,
     pub(crate) utc_quarters: i8,
     /// Numero della richiesta e componente che deve ricevere la tastiera.
     focus: Option<(u32, WidgetId)>,
@@ -147,7 +157,7 @@ pub struct Security {
 impl Security {
     #[must_use]
     pub fn new(mut computer: Box<dyn Computer>) -> Self {
-        Self {
+        let mut security = Self {
             facts: computer.facts(),
             viewer: computer.viewer(),
             computer,
@@ -158,9 +168,52 @@ impl Security {
             blocked_until: None,
             is_waiting: false,
             log: None,
+            recent: Vec::new(),
+            advice: Vec::new(),
             utc_quarters: 0,
             focus: None,
+        };
+        security.advise();
+        security
+    }
+
+    /// Rilegge le ultime operazioni, tutte: un filtro nasconderebbe ciò di cui parlano i consigli.
+    fn remember(&mut self) {
+        self.recent.clear();
+        for step in 0..READS {
+            let Some(entries) = self.computer.read(step == 0) else {
+                break;
+            };
+            let Some(last) = entries.last().map(|entry| entry.date) else {
+                break;
+            };
+            self.recent.extend(entries);
+            let newest = self.recent.iter().find_map(|entry| entry.date);
+            if let (Some(last), Some(newest)) = (last, newest)
+                && last.saturating_add(RECENT) < newest
+            {
+                break;
+            }
         }
+        self.advise();
+    }
+
+    fn advise(&mut self) {
+        let operations: Vec<_> = self
+            .recent
+            .iter()
+            .map(|entry| Operation {
+                date: entry.date,
+                action: &entry.action,
+                subject: &entry.subject,
+                outcome: match entry.result {
+                    Outcome::Success => nova_advisor::Outcome::Success,
+                    Outcome::Failure => nova_advisor::Outcome::Failure,
+                    Outcome::Denied => nova_advisor::Outcome::Denied,
+                },
+            })
+            .collect();
+        self.advice = nova_advisor::security(&self.facts.protections(), &operations);
     }
 
     pub(crate) fn is_busy(&self) -> bool {
@@ -178,8 +231,9 @@ impl Security {
         if self.blocked_until.is_none() {
             self.error = None;
         }
-        if section == Section::Protections {
+        if section != Section::Log {
             self.facts = self.computer.facts();
+            self.advise();
         }
     }
 
@@ -211,6 +265,7 @@ impl Security {
         self.is_waiting = false;
         match answer {
             Ok(()) => {
+                self.remember();
                 self.load(Filter::All);
                 if self.log.is_some() {
                     self.ask_focus(REFRESH);
@@ -269,6 +324,8 @@ impl Security {
             let Some(entries) = self.computer.read(is_restart) else {
                 // Il servizio è ripartito: il canale non vale più.
                 self.log = None;
+                self.recent.clear();
+                self.advise();
                 self.refuse("Il registro si è chiuso. Riscrivi la password");
                 return;
             };
@@ -298,8 +355,9 @@ impl Security {
                 }
             }
             REFRESH => {
-                if let Some(log) = &self.log {
-                    self.load(log.filter);
+                if let Some(filter) = self.log.as_ref().map(|log| log.filter) {
+                    self.remember();
+                    self.load(filter);
                 }
             }
             _ => self.choose(id),
@@ -310,6 +368,11 @@ impl Security {
         let mut sections = (0..).zip(Section::ALL);
         if let Some((_, (section, _))) = sections.find(|(index, _)| id == SECTION.item(*index)) {
             return self.open(section);
+        }
+        // Un consiglio sul registro porta a ciò che non è riuscito.
+        if (0..self.advice.len()).any(|index| id == SHOW.item(index as u32)) {
+            self.open(Section::Log);
+            return self.load(Filter::Problems);
         }
         let mut filters = (0..).zip(Filter::ALL);
         if let Some((_, (filter, _))) = filters.find(|(index, _)| id == FILTER.item(*index)) {

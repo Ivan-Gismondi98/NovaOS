@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 1:10**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 1:50**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **38,8% fatto.** Su 365 voci, 8 sono complete, 290 funzionano solo in QEMU e valgono metà, 67 sono da fare.
+- **40,4% fatto.** Su 364 voci, 8 sono complete, 293 funzionano solo in QEMU e valgono metà, 63 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -28,8 +28,8 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 14B | Compatibilità con Linux | 37% |
 | 15 | Installazione, riparazione e copie | 43% |
 | 16 | Browser e password | 40% |
-| 17 | AI facoltativa | 16% |
-| 18 | ARM64 | 22% |
+| 17 | AI facoltativa | 33% |
+| 18 | ARM64 | 27% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
 
 Il 50% di una fase vuol dire che tutto funziona in QEMU e niente è ancora stato provato su un computer vero.
@@ -48,15 +48,14 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
 | Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
-| AI | Un modello locale risponde a una domanda, senza rete, e legge solo ciò che l'utente permette. Spenta finché non la si accende |
-| ARM64 | Processori, memoria, programmi isolati, interrupt e driver dei dispositivi |
+| AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti, propone di riordinare una cartella e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
+| ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi |
 
 ## Lavoro non ancora in `main`
 
 | Dove | Contenuto | Punto |
 |---|---|---|
-| `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta; prove in QEMU in corso |
-| `claude/arm64-tappe-4-6` | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux | Scritte; si riallineano a `main` una alla volta |
+| `claude/arm64-tappe-4-6` | ARM64: programmi per Linux | Scritti; si riallineano a `main`. Il resto del ramo è già unito |
 
 Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
@@ -80,8 +79,8 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 
 | Voce | Fase | Punti |
 |---|---|---:|
-| Assistente, automazioni, consigli, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
-| ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux, sospensione | 18 | 0,31 ciascuna |
+| Strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
+| ARM64: programmi per Linux, applicazioni per più processori, installazione, sospensione | 18 | 0,31 ciascuna |
 | Gli altri permessi per sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |

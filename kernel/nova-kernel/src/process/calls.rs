@@ -14,7 +14,8 @@ use nova_abi::{
     MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_NOTE, MAX_RANDOM, MAX_RECORD, MAX_RECORD_HANDLES,
     MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
     PROCESS_THREADS, PagesHeader, PlacedAccess, Priority, Profile, RECORD_VERSION, RecordHeader,
-    Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
+    Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage,
+    WITH_DESCENDANTS, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -131,7 +132,12 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         Call::Receive => process.receive(first, second, third),
         Call::Start => process.start(first, second),
         Call::Stop => {
-            process.child(first, Rights::STOP)?.kill();
+            let child = process.child(first, Rights::STOP)?;
+            match second {
+                0 => child.kill(),
+                WITH_DESCENDANTS => child.kill_with_descendants(),
+                _ => return Err(CallError::Argument),
+            }
             Ok(0)
         }
         Call::GetOutcome => {
@@ -422,7 +428,7 @@ impl Process {
 
     /// Avvia un programma con risorse sottratte a questo processo. In caso di errore l'handle da
     /// consegnare resta al suo posto, tranne se il primo thread non parte.
-    fn start(&self, program: u64, address: u64) -> Result<u64, CallError> {
+    fn start(self: &Arc<Self>, program: u64, address: u64) -> Result<u64, CallError> {
         const KNOWN: u32 = StartHeader::CAN_PLACE
             | StartHeader::COPY_PLACED
             | StartHeader::SHARE_PAGES
@@ -518,6 +524,7 @@ impl Process {
                 is_supervisor,
                 limits,
                 charge,
+                parent: Some(Arc::clone(self)),
             },
         )
         .map_err(|error| match error {

@@ -11,12 +11,14 @@ use std::time::{Duration, Instant};
 
 use nova_app_manifest::{Manifest, Platform};
 use nova_app_protocol::{
-    DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, OPEN, Outcome, PROTOCOL, Refusal, Reply,
-    Request, SERVICE, SHOW_PAGE,
+    DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, OPEN, Opening, Outcome, PROTOCOL, Refusal,
+    Reply, Request, SERVICE, SHOW_PAGE,
 };
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_device_access_client::Cards;
 use nova_display_client::{Error as DisplayError, Program, ProgramRights};
+use nova_intelligence::Hub;
+use nova_intelligence_protocol::Client;
 use nova_launcher::{Application, OpenError};
 use nova_permissions_client::{
     Error as PermissionError, Permissions, Refusal as PermissionRefusal, Request as Permission,
@@ -60,6 +62,8 @@ const SECURITY: &str = "rustysecurity";
 const IDENTITY: &str = "identita";
 /// Installa le applicazioni degli archivi.
 const STORE: &str = "rustystore";
+/// Esegue i comandi scritti dall'utente, e ne passa le domande al modello locale.
+const ASSISTANT: &str = "nova-assistant";
 /// Conserva le password.
 const VAULT: &str = "rustyvault";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN,
@@ -93,10 +97,10 @@ const SPARE_PART: u64 = 8;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 7;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i sei delle
-// impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks e di RustyStore. La finestra per
-// scegliere un file ne aggiunge tre, l'avviso della memoria uno, l'intelligenza artificiale uno.
+// impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks, di RustyStore e di NOVA
+// Assistant. La finestra per scegliere un file ne aggiunge tre, l'avviso della memoria uno, l'intelligenza artificiale uno.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 13 + 3 + 1 + 1
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 14 + 3 + 1 + 1
         <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -122,6 +126,8 @@ struct Running {
     requests: Option<(Asker, Channel)>,
     /// Applicazione del sistema che si apre una sola volta.
     is_single: bool,
+    /// Ha un canale verso l'intelligenza artificiale.
+    uses_intelligence: bool,
     /// L'utente ha chiesto di fermarla.
     is_stopped: bool,
 }
@@ -135,6 +141,15 @@ enum Asker {
     Security,
     Terminal,
     Intelligence,
+    Assistant,
+}
+
+/// Servizio dell'intelligenza artificiale, uno per tutte le finestre che la usano.
+struct Intelligence {
+    child: Child,
+    hub: Hub,
+    /// Da cui chiede le misure. Assente se lo ha chiuso.
+    requests: Option<Channel>,
 }
 
 impl Asker {
@@ -145,6 +160,8 @@ impl Asker {
     /// La shell può chiedere alla scrivania di aprire un'applicazione, ma non RustyShot, che vedrebbe lo schermo senza che
     /// l'utente l'abbia scelto: uno script potrebbe usarlo di nascosto.
     /// L'intelligenza artificiale può soltanto misurare.
+    /// NOVA Assistant può aprire ciò che l'utente può aprire da sé, e cercare tra i documenti senza vederne l'esito. Non
+    /// ferma, non sceglie e non vede lo schermo: ciò che scrive il modello non deve poter cambiare nulla.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -178,6 +195,15 @@ impl Asker {
                     | Request::GetMemoryLevel
             ),
             Self::Terminal => matches!(request, Request::Open(name) if *name != SHOT),
+            Self::Assistant => match request {
+                Request::Open(name) => *name != SHOT,
+                request => matches!(
+                    request,
+                    Request::OpenSettings(_)
+                        | Request::SearchDocuments(_)
+                        | Request::TidyDocuments(..)
+                ),
+            },
         }
     }
 }
@@ -208,9 +234,8 @@ struct Manager {
     last_id: u32,
     /// Servizi che riparano un disco. Ognuno finisce da sé dopo la propria finestra.
     repairs: Vec<Child>,
-    /// Servizi dell'intelligenza artificiale, uno per ogni volta che si aprono le impostazioni, con il canale delle loro
-    /// richieste. Come sopra.
-    assistants: Vec<(Child, Option<Channel>)>,
+    /// Presente finché una finestra lo usa.
+    intelligence: Option<Intelligence>,
     pressure: Pressure,
     /// Da comunicare alla scrivania.
     ended: VecDeque<Ended>,
@@ -245,7 +270,7 @@ pub fn run(
         running: Vec::new(),
         last_id: 0,
         repairs: Vec::new(),
-        assistants: Vec::new(),
+        intelligence: None,
         pressure: Pressure::new(),
         ended: VecDeque::new(),
     };
@@ -300,6 +325,15 @@ fn open_entrance(
     program: Program,
 ) -> (Option<Entrance>, Option<Channel>) {
     display.and_then(|_| Entrance::new(program)).unzip()
+}
+
+/// Ferma un'applicazione e i programmi che ha avviato, come i comandi di un terminale: senza di lei nessuno li vedrebbe più.
+fn stop(child: &Child) -> io::Result<()> {
+    let process = process::Process(ManuallyDrop::into_inner(handle(child)?));
+    let result = process.stop_all();
+    // Appartiene ancora a `child`.
+    mem::forget(process);
+    result.map_err(|error| io::Error::other(format!("{error:?}")))
 }
 
 /// Su NOVA OS l'identificativo di un processo è il numero del suo handle, che resta del processo.
@@ -405,8 +439,9 @@ impl Manager {
             .iter()
             .filter_map(|running| running.requests.as_ref());
         handles.extend(requests.map(|(_, channel)| &channel.0));
-        let assistants = self.assistants.iter();
-        handles.extend(assistants.filter_map(|(_, channel)| Some(&channel.as_ref()?.0)));
+        let intelligence = self.intelligence.as_ref();
+        let requests = intelligence.and_then(|intelligence| intelligence.requests.as_ref());
+        handles.extend(requests.map(|channel| &channel.0));
         handles.extend(self.relays.iter().flat_map(Relay::handles));
         handles.extend(self.pressure.handle());
         let limit = [limit, self.pressure.alert_delay()]
@@ -472,7 +507,15 @@ impl Manager {
             };
             self.ended.push_back(Ended { id, outcome });
         }
+        self.release_intelligence();
         Ok(())
+    }
+
+    /// Senza finestre che lo usano il servizio finisce, e il modello lascia la memoria.
+    fn release_intelligence(&mut self) {
+        if !self.running.iter().any(|running| running.uses_intelligence) {
+            self.intelligence = None;
+        }
     }
 
     fn notify(&mut self) {
@@ -552,12 +595,12 @@ impl Manager {
     fn stop_all(&mut self) {
         if let Some(mut chooser) = self.chooser.take() {
             // Può essere già finita.
-            let _ = chooser.child.kill();
+            let _ = stop(&chooser.child);
             let _ = chooser.child.wait();
         }
         for running in &mut self.running {
             // Può essere già finita.
-            let _ = running.child.kill();
+            let _ = stop(&running.child);
             let _ = running.child.wait();
         }
         // I canali verso i servizi si sono chiusi con le finestre. Ciò che scrivono sul disco deve arrivare in fondo.
@@ -582,27 +625,19 @@ impl Manager {
             let Some((asker, channel)) = self.running[index].requests.take() else {
                 continue;
             };
-            let is_open = answer(&channel, |request| {
-                if asker.can_ask(&request) {
-                    self.execute(request)
-                } else {
-                    Err(Refusal::Forbidden)
-                }
-            });
+            let is_open = answer(&channel, |request| self.execute_for(asker, request));
             self.running[index].requests = is_open.then_some((asker, channel));
         }
-        for index in 0..self.assistants.len() {
-            let Some(channel) = self.assistants[index].1.take() else {
-                continue;
-            };
-            let is_open = answer(&channel, |request| {
-                if Asker::Intelligence.can_ask(&request) {
-                    self.execute(request)
-                } else {
-                    Err(Refusal::Forbidden)
-                }
-            });
-            self.assistants[index].1 = is_open.then_some(channel);
+        let intelligence = self.intelligence.as_mut();
+        let Some(channel) = intelligence.and_then(|intelligence| intelligence.requests.take())
+        else {
+            return;
+        };
+        let is_open = answer(&channel, |request| {
+            self.execute_for(Asker::Intelligence, request)
+        });
+        if let Some(intelligence) = &mut self.intelligence {
+            intelligence.requests = is_open.then_some(channel);
         }
     }
 
@@ -613,6 +648,7 @@ impl Manager {
                 | Request::ShowPicture(_)
                 | Request::ShowDocument(_)
                 | Request::SearchDocuments(_)
+                | Request::TidyDocuments(..)
                 | Request::GetNetwork
                 | Request::GetControls
                 | Request::SetVolume(_)
@@ -658,12 +694,7 @@ impl Manager {
                 }
                 self.launch(PHOTOS, Some(picture)).map(Reply::Started)
             }
-            Request::Open(name) => {
-                open(name)?;
-                let desktop = self.desktop.as_ref().ok_or(Refusal::Unavailable)?;
-                let sent = send(desktop, OPEN, name.as_bytes());
-                sent.map(|()| Reply::Done).map_err(|_| Refusal::Unavailable)
-            }
+            Request::Open(name) => self.ask_desktop(name, None),
             Request::OpenSettings(page) => self.open_page(SETTINGS, page).map(Reply::Started),
             Request::OpenTrash => {
                 let page = FilesPage::Trash.to_string();
@@ -678,6 +709,10 @@ impl Manager {
                 let page = FilesPage::Search(text).to_string();
                 self.open_page(FILES, &page).map(Reply::Started)
             }
+            Request::TidyDocuments(order, folder) => {
+                let page = FilesPage::Tidy(order, folder).to_string();
+                self.open_page(FILES, &page).map(Reply::Started)
+            }
             Request::GetRunning(index) => {
                 let running = self.running.get(index as usize).ok_or(Refusal::NotFound)?;
                 Ok(Reply::Running {
@@ -689,7 +724,7 @@ impl Manager {
                 let mut running = self.running.iter_mut();
                 let running = running.find(|running| running.id == id);
                 let running = running.ok_or(Refusal::NotFound)?;
-                running.child.kill().map_err(|_| Refusal::Unavailable)?;
+                stop(&running.child).map_err(|_| Refusal::Unavailable)?;
                 running.is_stopped = true;
                 Ok(Reply::Done)
             }
@@ -743,6 +778,37 @@ impl Manager {
         }
     }
 
+    /// Chiede alla scrivania di aprire qualcosa come se l'utente l'avesse scelto lì: con le stesse domande sui permessi, e
+    /// davanti alle altre finestre.
+    fn ask_desktop(&self, name: &str, page: Option<&str>) -> Result<Reply, Refusal> {
+        open(name)?;
+        let desktop = self.desktop.as_ref().ok_or(Refusal::Unavailable)?;
+        let opening = Opening { name, page }.to_string();
+        let sent = send(desktop, OPEN, opening.as_bytes());
+        sent.map(|()| Reply::Done).map_err(|_| Refusal::Unavailable)
+    }
+
+    /// Le pagine le apre la scrivania anche per NOVA Assistant.
+    fn execute_for(&mut self, asker: Asker, request: Request<'_>) -> Result<Reply, Refusal> {
+        if !asker.can_ask(&request) {
+            return Err(Refusal::Forbidden);
+        }
+        match (asker, request) {
+            (Asker::Assistant, Request::OpenSettings(page)) => {
+                self.ask_desktop(SETTINGS, Some(page))
+            }
+            (Asker::Assistant, Request::SearchDocuments(text)) => {
+                let page = FilesPage::Search(text).to_string();
+                self.ask_desktop(FILES, Some(&page))
+            }
+            (Asker::Assistant, Request::TidyDocuments(order, folder)) => {
+                let page = FilesPage::Tidy(order, folder).to_string();
+                self.ask_desktop(FILES, Some(&page))
+            }
+            (_, request) => self.execute(request),
+        }
+    }
+
     /// Apre su una pagina un'applicazione del sistema che ne ha più d'una. A quella già aperta lo comunica: se il nome è
     /// sbagliato lo ignora.
     fn open_page(&mut self, name: &str, page: &str) -> Result<u32, Refusal> {
@@ -768,6 +834,7 @@ impl Manager {
         let is_vault = application.is_system && name == VAULT;
         let is_photos = application.is_system && name == PHOTOS;
         let is_terminal = application.is_system && name == TERMINAL;
+        let is_assistant = application.is_system && name == ASSISTANT;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
         let is_single = is_settings
             || is_files
@@ -776,6 +843,7 @@ impl Manager {
             || is_security
             || is_store
             || is_vault
+            || is_assistant
             || application.manifest.uses_engine;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
@@ -872,6 +940,13 @@ impl Manager {
                 give_pictures(&mut command, subject.as_deref())?;
             } else if is_terminal {
                 requests = Some((Asker::Terminal, give_requests(&mut command)?));
+            } else if is_assistant {
+                requests = Some((Asker::Assistant, give_requests(&mut command)?));
+                self.give_intelligence(&mut command, Client::Assistant);
+                // I nomi per l'utente sono nei manifesti.
+                for folder in [nova_launcher::SYSTEM, nova_launcher::INSTALLED] {
+                    command.folder(folder, folder, false);
+                }
             }
             Ok(command)
         });
@@ -881,6 +956,7 @@ impl Manager {
             for relay in &mut self.relays {
                 relay.close(id);
             }
+            self.release_intelligence();
             Refusal::Unavailable
         })?;
         self.last_id = id;
@@ -892,6 +968,7 @@ impl Manager {
             has_documents,
             requests,
             is_single,
+            uses_intelligence: is_settings || is_assistant,
             is_stopped: false,
         });
         Ok(id)
@@ -988,17 +1065,35 @@ impl Manager {
         }
     }
 
-    /// Avvia il servizio dell'intelligenza artificiale e ne restituisce il canale. Senza, le impostazioni lo dicono.
-    fn start_intelligence(&mut self) -> Option<(&'static str, Channel)> {
-        let assistants = &mut self.assistants;
-        assistants.retain_mut(|(child, _)| matches!(child.try_wait(), Ok(None)));
-        let data = Path::new(HOME).join("intelligenza");
-        let started = nova_intelligence::start(&data, Path::new(DOCUMENTS))
-            .inspect_err(|error| eprintln!("Intelligenza artificiale non avviata: {error}"))
-            .ok()?;
-        self.assistants
-            .push((started.child, Some(started.requests)));
-        Some((nova_intelligence_protocol::SERVICE, started.intelligence.0))
+    /// Consegna un canale verso l'intelligenza artificiale, il cui servizio si avvia con la prima finestra. Senza, la
+    /// finestra si apre e lo dice.
+    fn give_intelligence(&mut self, command: &mut Command, client: Client) {
+        match self.open_intelligence(client) {
+            Ok(intelligence) => {
+                // Ora appartiene al comando.
+                let channel = ManuallyDrop::new(intelligence.0);
+                command.service(nova_intelligence_protocol::SERVICE, channel.0.raw());
+            }
+            Err(error) => eprintln!("Intelligenza artificiale non avviata: {error}"),
+        }
+    }
+
+    fn open_intelligence(&mut self, client: Client) -> io::Result<nova_intelligence::Intelligence> {
+        // Se si è interrotto, se ne avvia un altro: le finestre già aperte lo diranno.
+        self.intelligence
+            .take_if(|intelligence| !matches!(intelligence.child.try_wait(), Ok(None)));
+        if self.intelligence.is_none() {
+            let data = Path::new(HOME).join("intelligenza");
+            let started = nova_intelligence::start(&data, Path::new(DOCUMENTS))?;
+            self.intelligence = Some(Intelligence {
+                child: started.child,
+                hub: started.hub,
+                requests: Some(started.requests),
+            });
+        }
+        let intelligence = self.intelligence.as_ref();
+        let intelligence = intelligence.ok_or(io::ErrorKind::NotFound)?;
+        intelligence.hub.open(client)
     }
 
     /// Le schede si possono autorizzare soltanto dalle impostazioni; la scrivania avvisa.
@@ -1044,7 +1139,7 @@ impl Manager {
         given.extend(updates.map(|updates| (nova_update_client::SERVICE, updates.0)));
         given.extend(self.share_cards());
         given.extend(self.share_search());
-        given.extend(self.start_intelligence());
+        self.give_intelligence(command, Client::Settings);
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

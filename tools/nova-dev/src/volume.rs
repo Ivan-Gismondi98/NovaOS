@@ -1437,6 +1437,7 @@ const SECURITY: &str = include_str!("../../../graphics/rusty-security/applicazio
 const PAST_OPERATIONS: &str =
     include_str!("../../../graphics/nova-desktop-test/examples/scrivania/registro.txt");
 /// Manifesto di RustyMonitor.
+const ASSISTANT: &str = include_str!("../../../graphics/nova-assistant/applicazione.txt");
 const MONITOR: &str = include_str!("../../../graphics/rusty-monitor/applicazione.txt");
 /// Manifesto della shell in RustyTerminal.
 const TERMINAL: &str = include_str!("../../../terminal/nova-brush/applicazione.txt");
@@ -1735,6 +1736,13 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
+        Script::Advice => {
+            install_system(&content, programs, "rustymonitor", MONITOR)?;
+            install_terminal(&content, programs)?;
+            install_documents(&content, &[])?;
+            let favorites = "preferita = rustyterminal\npreferita = rustymonitor\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
+        }
         Script::Shot | Script::FullMemory => {
             install_system(&content, programs, "rustyshot", SHOT)?;
             install_documents(&content, &[])?;
@@ -1895,6 +1903,16 @@ fn prepare_desktop<'a>(
             install_documents(&content, &[VPN])?;
             install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
+        }
+        Script::Assistant | Script::Tidy => {
+            install_system(&content, programs, "nova-assistant", ASSISTANT)?;
+            install_files(&content, programs)?;
+            if script == Script::Assistant {
+                intelligence::add(&content, find(programs, "intelligenza")?)?;
+                intelligence::install_trial(&content)?;
+            }
+            let favorites = "preferita = nova-assistant\npreferita = rustyfiles\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
         }
         Script::Intelligence => {
             install_documents(&content, &[])?;
@@ -2103,6 +2121,7 @@ fn prepare_real<'a>(
     let content = content_path(directory);
     let applications = [
         ("impostazioni", SETTINGS),
+        ("nova-assistant", ASSISTANT),
         ("rustydisks", DISKS),
         ("rustyfiles", FILES),
         ("rustymonitor", MONITOR),
@@ -2696,6 +2715,32 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
         ("/utenti/1001/documenti/.cestino/1/elemento", DOCUMENTS[3].1),
     ] {
         expect_file(&volume, path, expected.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Dopo un riordino annullato e uno confermato: i documenti sono al posto nuovo, tutti e uguali, e il registro li elenca.
+pub(crate) fn check_tidy(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let documents = "/utenti/1000/documenti";
+    for (path, expected) in [
+        ("bilancio.csv", ""),
+        ("lettera.txt", ""),
+        ("Testi/bilancio.csv", DOCUMENTS[3].1),
+        ("Testi/lettera.txt", DOCUMENTS[4].1),
+        // Questo riordino è stato proposto, ma non confermato.
+        ("Viaggi/spese.csv", DOCUMENTS[2].1),
+        ("Ricette/pane.txt", DOCUMENTS[0].1),
+    ] {
+        expect_file(&volume, &format!("{documents}/{path}"), expected.as_bytes())?;
+    }
+    let folders = list(&volume, documents)?;
+    let record = String::from_utf8(read_file(&volume, &format!("{documents}/.riordini.txt"))?)?;
+    let moves = "  bilancio.csv -> Testi/bilancio.csv\n  lettera.txt -> Testi/lettera.txt\n";
+    let count = record.matches(moves).count();
+    let lines = record.lines().count();
+    if (count, lines) != (2, 6) || folders.iter().any(|name| name.contains("dicembre")) {
+        return Err(format!("riordino inatteso: {folders:?}\n{record}").into());
     }
     Ok(())
 }

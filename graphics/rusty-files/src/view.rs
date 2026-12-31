@@ -36,6 +36,8 @@ pub(crate) const REPAIR: WidgetId = WidgetId::new("controlla-disco");
 pub(crate) const STOP: WidgetId = WidgetId::new("interrompi");
 pub(crate) const DIALOG: WidgetId = WidgetId::new("domanda");
 pub(crate) const NAME: WidgetId = WidgetId::new("nome");
+/// Elenco di un riordino.
+pub(crate) const PLAN: WidgetId = WidgetId::new("spostamenti");
 pub(crate) const CONFIRM: WidgetId = WidgetId::new("conferma");
 pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
 
@@ -49,6 +51,9 @@ const BUTTON: f32 = 110.0;
 const ROW: f32 = 48.0;
 /// Sotto a questa larghezza l'elenco non lascia spazio ai dettagli.
 const LIST_WIDTH: f32 = 300.0;
+/// Altezza dell'elenco di un riordino, almeno e al massimo, e di ogni riga.
+const PLAN_HEIGHT: [f32; 2] = [48.0, 200.0];
+const PLAN_LINE: f32 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -556,6 +561,32 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
             .width(Length::Fill);
             (title, body, "Cancella e prepara", "Annulla")
         }
+        Dialog::Tidy(plan, last, scroll) => {
+            let title = format!("Spostare {} in «{}»?", text::count(plan.len()), plan.place);
+            let lines = plan.lines().map(|(from, to)| {
+                let line = format!("{from} va in {to}");
+                Node::paragraph(line, TextRole::Body)
+            });
+            let lines = Node::column(lines.collect::<Vec<_>>())
+                .gap(base::SPACE_1)
+                .width(Length::Fill);
+            let height = (PLAN_LINE * plan.len() as f32).clamp(PLAN_HEIGHT[0], PLAN_HEIGHT[1]);
+            let list = Node::column([Node::scroll(PLAN, "Spostamenti", *scroll, lines)])
+                .width(Length::Fill)
+                .height(Length::Fixed(height));
+            let mut note =
+                String::from("Succede solo ciò che è in questo elenco: nulla si elimina.");
+            if plan.has_more {
+                note += " Gli altri file restano dove sono: puoi ripetere il riordino.";
+            }
+            if let Some(last) = last {
+                note += &format!(" Ultimo riordino: {last}.");
+            }
+            let body = Node::column([list, Node::paragraph(note, TextRole::Caption)])
+                .gap(base::SPACE_2)
+                .width(Length::Fill);
+            (title, body, "Sposta", "Annulla")
+        }
         Dialog::Leave => {
             let text = "Se interrompi, gli originali restano intatti e la copia incompleta viene eliminata. \
                         Poi potrai chiudere la finestra.";
@@ -570,9 +601,11 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
     };
     let confirm_style = match dialog {
         // La scelta che non si può annullare non è quella in evidenza.
-        Dialog::Destroy(_) | Dialog::Erase(_) | Dialog::Prepare(..) | Dialog::Leave => {
-            ButtonStyle::Secondary
-        }
+        Dialog::Destroy(_)
+        | Dialog::Erase(_)
+        | Dialog::Prepare(..)
+        | Dialog::Leave
+        | Dialog::Tidy(..) => ButtonStyle::Secondary,
         _ => ButtonStyle::Primary,
     };
     let cancel_style = match confirm_style {

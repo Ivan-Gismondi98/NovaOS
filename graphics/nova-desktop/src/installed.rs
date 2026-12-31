@@ -34,7 +34,8 @@ pub struct Installed {
 /// NOVA Browser, che si installa a parte.
 const BROWSER: &str = "nova-browser";
 /// Applicazioni del sistema e loro icone.
-const ICONS: [(&str, &str); 10] = [
+const ICONS: [(&str, &str); 11] = [
+    ("nova-assistant", "assistant"),
     (SETTINGS, "settings"),
     ("rustydisks", "disks"),
     (FILES, "files"),

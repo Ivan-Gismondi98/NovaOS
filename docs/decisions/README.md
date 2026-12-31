@@ -494,6 +494,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |
 | [0342](0342-ai-locale.md) | Un modello linguistico locale, in un programma senza permessi | Da rivedere |
 | [0343](0343-sistema-completo-su-arm64.md) | Sistema completo su ARM64 | Da rivedere |
+| [0344](0344-isolamento-dei-dispositivi-su-arm64.md) | Isolamento dei dispositivi su ARM64 | Da rivedere |
 | [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0347](0347-programmi-su-arm64.md) | Programmi isolati e difese dall'esecuzione speculativa su ARM64 | Da rivedere |
 | [0348](0348-interrupt-dei-dispositivi-su-arm64.md) | Interrupt dei dispositivi su ARM64 | Da rivedere |
@@ -507,6 +508,9 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
 | [0360](0360-nome-del-sito-nascosto.md) | Nome del sito nascosto a chi osserva la rete, se il sito lo permette | Da rivedere |
 | [0361](0361-attese-del-disco-nei-programmi-linux.md) | Programmi Linux: un thread che aspetta il disco non ferma gli altri | Da rivedere |
+| [0358](0358-consigli-con-regole-fisse.md) | Consigli su risorse e sicurezza con regole fisse | Da rivedere |
 | [0370](0370-web-shield.md) | Web Shield: tracciatori fermati dal motore, avvisi su nomi, password e file ingannevoli | Da rivedere |
 | [0371](0371-un-motore-per-ogni-sito.md) | Un motore isolato per ogni sito, con i soli cookie di quel sito | Da rivedere |
 | [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |
+| [0381](0381-nova-assistant.md) | NOVA Assistant esegue solo ciò che scrive l'utente | Da rivedere |
+| [0382](0382-riordino-delle-cartelle.md) | Un riordino sposta solo ciò che l'utente ha visto e confermato | Da rivedere |

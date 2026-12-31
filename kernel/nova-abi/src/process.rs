@@ -9,6 +9,9 @@ pub const MAX_STACK_PAGES: u32 = 2048;
 pub const PROCESS_THREADS: u32 = 32;
 /// Come sopra, per un processo avviato con [`StartHeader::MANY_THREADS`].
 pub const MANY_THREADS: u32 = 128;
+/// Secondo argomento di [`crate::Call::Stop`]: ferma anche i processi avviati da quello, e da questi a loro volta. Vale anche se
+/// lui è già finito. Chi annida più di 32 processi ne sottrae alcuni ai più vicini, mai a quelli più lontani.
+pub const WITH_DESCENDANTS: u64 = 1;
 
 /// Urgenza dei thread di un processo. Non può superare quella di chi lo avvia, se non con il permesso
 /// dato da [`Self::Supervisor`].

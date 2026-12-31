@@ -1,10 +1,11 @@
-//! Interrupt inviati dai dispositivi come messaggi, su ARM64: tabella IORT.
+//! Interrupt inviati dai dispositivi come messaggi, e unità che ne limitano gli accessi alla memoria, su ARM64: tabella
+//! IORT.
 //!
 //! Il controller riconosce ogni dispositivo da un numero, che può essere diverso da quello con cui compare sul bus PCI. La
 //! tabella è un elenco di nodi: da quello del bus, attraverso le unità che limitano gli accessi alla memoria, si
 //! arriva a quello del controller. A ogni passo il numero può cambiare.
 
-use crate::{AcpiError, HEADER_SIZE, Table, read_u32};
+use crate::{AcpiError, HEADER_SIZE, Table, read_u32, read_u64};
 
 /// Destinazione dei messaggi di un dispositivo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,15 @@ pub struct MessageRoute {
     pub device: u32,
 }
 
+/// Unità SMMUv3 da cui passano gli accessi di un dispositivo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IsolationRoute {
+    /// Indirizzo fisico dei registri.
+    pub registers: u64,
+    /// Numero del dispositivo per quell'unità.
+    pub device: u32,
+}
+
 /// Tabella IORT.
 #[derive(Clone, Copy, Debug)]
 pub struct MessageRoutes<'a>(&'a [u8]);
@@ -22,7 +32,10 @@ pub struct MessageRoutes<'a>(&'a [u8]);
 mod kind {
     pub(super) const UNITS: u8 = 0;
     pub(super) const PCI: u8 = 2;
-    pub(super) const ISOLATION: [u8; 2] = [3, 4];
+    /// Unità precedenti a SMMUv3, che il kernel non usa.
+    pub(super) const OLD_ISOLATION: u8 = 3;
+    pub(super) const ISOLATION: u8 = 4;
+    pub(super) const RESERVED_MEMORY: u8 = 6;
 }
 
 const NODE_HEADER: usize = 16;
@@ -57,22 +70,55 @@ impl<'a> MessageRoutes<'a> {
         rest.get(..length).ok_or(AcpiError::Length)
     }
 
+    fn nodes(&self) -> impl Iterator<Item = &'a [u8]> {
+        let routes = *self;
+        let mut offset = read_u32(self.0, HEADER_SIZE + 4).unwrap_or(0) as usize;
+        (0..self.count().unwrap_or(0)).map_while(move |_| {
+            let node = routes.node(offset).ok()?;
+            offset += node.len();
+            Some(node)
+        })
+    }
+
+    /// Nodi dei bus PCI del primo gruppo.
+    fn buses(&self) -> impl Iterator<Item = &'a [u8]> {
+        const GROUP: usize = 28;
+        self.nodes()
+            .filter(|node| node[0] == kind::PCI && read_u32(node, GROUP) == Ok(0))
+    }
+
     /// Controller e numero del dispositivo PCI `source` del primo gruppo di bus. `None` se la tabella non lo indica.
     #[must_use]
     pub fn route_of(&self, source: u16) -> Option<MessageRoute> {
-        const GROUP: usize = 28;
-        let mut offset = read_u32(self.0, HEADER_SIZE + 4).ok()? as usize;
-        for _ in 0..self.count().ok()? {
-            let node = self.node(offset).ok()?;
-            offset += node.len();
-            if node[0] == kind::PCI
-                && read_u32(node, GROUP) == Ok(0)
-                && let Some(route) = self.follow(node, source.into())
-            {
-                return Some(route);
-            }
-        }
-        None
+        self.buses()
+            .find_map(|node| self.follow(node, source.into()))
+    }
+
+    /// Unità che controlla il dispositivo PCI `source` del primo gruppo di bus. `None` se i suoi accessi non passano da
+    /// un'unità utilizzabile.
+    #[must_use]
+    pub fn isolation_of(&self, source: u16) -> Option<IsolationRoute> {
+        /// Posizione del modello.
+        const MODEL: usize = 40;
+        /// Unità che segue la specifica senza eccezioni.
+        const GENERIC: u32 = 0;
+        self.buses().find_map(|node| {
+            let (next, device) = translate(node, source.into())?;
+            let unit = self.node(next as usize).ok()?;
+            let registers = read_u64(unit, NODE_HEADER).ok()?;
+            // Gli altri modelli hanno difetti da aggirare uno per uno.
+            let is_usable = unit[0] == kind::ISOLATION
+                && read_u32(unit, MODEL) == Ok(GENERIC)
+                && registers != 0
+                && registers.is_multiple_of(0x1_0000);
+            is_usable.then_some(IsolationRoute { registers, device })
+        })
+    }
+
+    /// Vero se il firmware chiede che alcuni dispositivi raggiungano sempre certe aree di memoria.
+    #[must_use]
+    pub fn has_reserved_memory(&self) -> bool {
+        self.nodes().any(|node| node[0] == kind::RESERVED_MEMORY)
     }
 
     /// Segue i nodi da quello di un bus.
@@ -88,7 +134,7 @@ impl<'a> MessageRoutes<'a> {
                     let unit = read_u32(node, NODE_HEADER + 4).ok()?;
                     return Some(MessageRoute { unit, device });
                 }
-                found if kind::ISOLATION.contains(&found) => {}
+                kind::OLD_ISOLATION | kind::ISOLATION => {}
                 _ => return None,
             }
         }
@@ -187,6 +233,42 @@ mod tests {
     }
 
     #[test]
+    fn a_device_is_followed_to_the_unit_that_limits_it() {
+        let find = |nodes: &[Vec<u8>], source| {
+            let bytes = iort(nodes);
+            let routes = MessageRoutes::parse(&Table::parse(&bytes).unwrap()).unwrap();
+            let route = routes.isolation_of(source);
+            let route = route.map(|route| (route.registers, route.device));
+            (route, routes.has_reserved_memory())
+        };
+        let units = node(kind::UNITS, &[1, 7], &[]);
+        let bus = node(
+            kind::PCI,
+            &[0; 5],
+            &[[0, 0xff, 0x100, ISOLATION, 0], [0x100, 0xff, 0, UNITS, 0]],
+        );
+        let isolation = |kind, registers, model| {
+            let data = [registers, 1, 0, 0, 0, 0, model];
+            node(kind, &data, &[[0, 0xffff, 0, UNITS, 0]])
+        };
+        let nodes = [units.clone(), isolation(4, 0x905_0000, 0), bus.clone()];
+        assert_eq!(find(&nodes, 0x18), (Some((0x1_0905_0000, 0x118)), false));
+        assert_eq!(route(&nodes, 0x18), Some((7, 0x118)));
+        // Questo raggiunge la memoria senza passare dall'unità.
+        assert_eq!(find(&nodes, 0x118), (None, false));
+
+        // Unità precedente, registri non allineati, modello con difetti noti.
+        for unit in [
+            isolation(3, 0x905_0000, 0),
+            isolation(4, 0x905_1000, 0),
+            isolation(4, 0x905_0000, 2),
+        ] {
+            assert_eq!(find(&[units.clone(), unit, bus.clone()], 0x18).0, None);
+        }
+        assert!(find(&[units, node(6, &[0; 3], &[])], 0).1);
+    }
+
+    #[test]
     fn cycles_and_overflows_are_refused() {
         let cycle = node(4, &[0; 3], &[[0, 0xffff, 0, UNITS, 0]]);
         let bus = node(kind::PCI, &[0; 5], &[[0, 0xffff, 0, UNITS, 0]]);
@@ -210,7 +292,8 @@ mod tests {
                 bytes[9] = bytes[9].wrapping_sub(change as u8);
                 if let Ok(routes) = MessageRoutes::parse(&Table::parse(&bytes).unwrap()) {
                     for source in [0, 1, 0xffff] {
-                        let _ = routes.route_of(source);
+                        let _ = (routes.route_of(source), routes.isolation_of(source));
+                        let _ = routes.has_reserved_memory();
                     }
                 }
             }

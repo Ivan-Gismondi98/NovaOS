@@ -58,12 +58,18 @@ pub(crate) enum Script {
     Packages,
     /// Intelligenza artificiale locale, con un modello minuscolo.
     Intelligence,
+    /// Comandi e domande in NOVA Assistant.
+    Assistant,
+    /// Una cartella riordinata dopo aver confermato l'elenco.
+    Tidy,
     /// Schede collegate a computer acceso, da autorizzare.
     Cards,
     /// File veri, con una chiavetta.
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
     Monitor,
+    /// Un'applicazione lavora senza sosta.
+    Advice,
     /// Immagini dello schermo, salvate o scartate.
     Shot,
     /// Applicazioni aperte finché la memoria sta per finire.
@@ -189,9 +195,12 @@ impl Script {
             Self::Search => "impostazioni-ricerca",
             Self::Packages => "impostazioni-applicazioni",
             Self::Intelligence => "intelligenza",
+            Self::Assistant => "assistente",
+            Self::Tidy => "riordino",
             Self::Cards => "impostazioni-schede",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
+            Self::Advice => "consigli",
             Self::Shot => "schermata",
             Self::FullMemory => "memoria-piena",
             Self::Browser => "browser",
@@ -320,6 +329,14 @@ pub(crate) fn check_intelligence(directory: &Path, log: &Path, end: Instant) -> 
     check(Script::Intelligence, directory, log, end)
 }
 
+pub(crate) fn check_assistant(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Assistant, directory, log, end)
+}
+
+pub(crate) fn check_tidy(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Tidy, directory, log, end)
+}
+
 pub(crate) fn check_cards(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Cards, directory, log, end)
 }
@@ -334,6 +351,10 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Monitor, directory, log, end)
+}
+
+pub(crate) fn check_advice(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Advice, directory, log, end)
 }
 
 pub(crate) fn check_shot(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

@@ -23,7 +23,7 @@ thread_local! {
     static HISTORY: RefCell<BTreeMap<String, Vec<String>>> = RefCell::default();
 }
 
-/// Applicazioni che la shell chiede alla scrivania di aprire.
+/// Ciò che la shell e NOVA Assistant chiedono alla scrivania di aprire, vedere [`nova_app_protocol::Opening`].
 pub(crate) type Wanted = Rc<RefCell<Vec<String>>>;
 
 /// Solo il suo scenario la prova.
@@ -31,7 +31,7 @@ pub(crate) fn is_installed() -> bool {
     let scenario = std::env::args().nth(2);
     matches!(
         scenario.as_deref(),
-        Some("shell-dal-vivo" | "appunti-condivisi" | "cronologia-appunti")
+        Some("shell-dal-vivo" | "appunti-condivisi" | "cronologia-appunti" | "consigli")
     )
 }
 

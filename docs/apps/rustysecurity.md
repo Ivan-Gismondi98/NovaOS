@@ -18,6 +18,10 @@ Mostra che cosa protegge il computer, che cosa manca ancora, e il [registro dell
 
 Applicazioni e Disco descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cambiate insieme a ciò che descrivono. Da qui non si cambia niente: per firewall e permessi ci sono le [Impostazioni](impostazioni.md).
 
+## Consigli
+
+Regole fisse, senza intelligenza artificiale, che guardano le protezioni e, quando il registro è aperto, gli ultimi sette giorni: molte password sbagliate per lo stesso utente, servizi che si interrompono spesso, file rovinati, programmi rifiutati per la firma, versioni pronte o non riuscite. «Mostra nel registro» apre le righe da controllare. Non cambiano nulla da soli. Regole e soglie sono nella [decisione 0358](../decisions/0358-consigli-con-regole-fisse.md).
+
 ## Registro
 
 1. Un amministratore apre **Registro** e riscrive la propria password.
@@ -40,7 +44,7 @@ Il canale con cui si legge il registro lo consegna il servizio delle identità, 
 ## Prove
 
 - **Su Linux:** password sbagliata e troppi tentativi, filtri, ricerca, righe rovinate, registro che cambia file durante la lettura, servizio che si interrompe, testo al 200%.
-- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra, arriva alla prima operazione e cerca un nome. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata. Il disco parte con il solo Limine: l'avvio è «sconosciuto».
+- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra, arriva alla prima operazione e cerca un nome. Poi un consiglio sulle password sbagliate lo porta alle righe giuste. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata. Il disco parte con il solo Limine: l'avvio è «sconosciuto».
 - **In QEMU, scenario `rustysecurity-protetto`:** su un disco firmato con chiavi di prova e con Secure Boot attivo, la finestra dice che l'avvio è protetto.
 
 ## Limiti attuali

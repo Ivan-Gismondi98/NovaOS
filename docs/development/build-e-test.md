@@ -301,6 +301,8 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `impostazioni-wifi` | [Pagina Wi-Fi](../apps/impostazioni.md#wi-fi): password sbagliata e giusta, rete lasciata e ritrovata dai Controlli rapidi, un altro utente che non vede le reti conservate |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
 | `intelligenza` | [Intelligenza artificiale locale](../ai/ai-locale.md) accesa dalle Impostazioni: un modello minuscolo rinuncia a file, rete e programmi, risponde con e senza il permesso di leggere documenti e domande precedenti, le dimentica, e lascia la memoria quando si spegne |
+| `assistente` | [NOVA Assistant](../apps/nova-assistant.md): comandi ad AI spenta, ricerca di un documento, accensione dalle Impostazioni, una domanda con i documenti permessi, e lo spegnimento che vale subito nella finestra già aperta |
+| `riordino` | Una cartella riordinata da [NOVA Assistant](../apps/nova-assistant.md) e RustyFiles: un elenco rifiutato, un riordino confermato e annullato, uno che resta, con i file e il registro controllati sul disco |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |
@@ -321,6 +323,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `rustyvault-copia` | [RustyVault](../apps/rustyvault.md): archivio ripreso da una copia tra i documenti, dopo il rifiuto di una alterata e di una password sbagliata, e ritrovato riaprendo il programma |
 | `rustyphotos` | [RustyPhotos](../apps/rustyphotos.md): immagini aperte da RustyFiles e dal dock, ingrandite, trascinate e ruotate |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
+| `consigli` | [RustyMonitor](../apps/rustymonitor.md#consigli) nota un'applicazione che lavora senza sosta, e l'utente la ferma |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni, tastiera spagnola e greca con il passaggio alle lettere latine, ebraica e araba con il testo da destra a sinistra |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |
 | `nomi-cifrati` | [Nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati): server con il certificato di un altro, poi quello giusto, e nessun nome in chiaro sul cavo |
@@ -384,7 +387,8 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `arm64-virtualizzazione` | Come `arm64-processori`, con il kernel al livello di eccezione 2 |
 | `arm64-processo`, `arm64-isolamento`, `arm64-messaggi`, `arm64-thread-programmi`, `arm64-condivisa`, `arm64-quote`, `arm64-servizi` | Come gli scenari senza prefisso, con [programmi](../kernel/arm64.md#programmi) compilati per ARM64 |
 | `arm64-dispositivi` | Come `dispositivi`, con gli interrupt che passano dal controller ITS |
-| `arm64-driver`, `arm64-disco`, `arm64-disco-nvme`, `arm64-file`, `arm64-volumi`, `arm64-rete`, `arm64-rete-intel`, `arm64-input`, `arm64-usb`, `arm64-chiavetta`, `arm64-dischi-esterni`, `arm64-schermo`, `arm64-audio` | Come gli scenari senza prefisso, con i [driver](../kernel/arm64.md#driver) compilati per ARM64 e senza isolamento dei dispositivi |
+| `arm64-iommu` | Come `iommu`, con l'unità SMMUv3 |
+| `arm64-driver`, `arm64-disco`, `arm64-disco-nvme`, `arm64-file`, `arm64-volumi`, `arm64-rete`, `arm64-rete-intel`, `arm64-input`, `arm64-usb`, `arm64-chiavetta`, `arm64-dischi-esterni`, `arm64-schermo`, `arm64-audio`, `arm64-audio-hda` | Come gli scenari senza prefisso, con i [driver](../kernel/arm64.md#driver) compilati per ARM64 |
 | `arm64-sistema`, `arm64-std`, `arm64-shell`, `arm64-identita`, `arm64-permessi`, `arm64-pacchetti`, `arm64-copie`, `arm64-riparazione-esterna` | Come gli scenari senza prefisso, con il [sistema completo](../kernel/arm64.md#sistema-completo) |
 | `arm64-grafica`, `arm64-finestre`, `arm64-interazione`, `arm64-accesso`, `arm64-desktop`, `arm64-launcher`, `arm64-impostazioni`, `arm64-impostazioni-rete`, `arm64-controlli`, `arm64-rustyfiles`, `arm64-rustystore`, `arm64-shell-dal-vivo`, `arm64-nomi-cifrati` | Come gli scenari senza prefisso, con finestre e desktop. `arm64-grafica` ammette pochi punti diversi di un'unità; senza sospensione, il menu dell'utente ha una voce in meno |
 | `arm64-difese`, `arm64-difese-thread` | Come sopra, con un processore esposto a Meltdown |

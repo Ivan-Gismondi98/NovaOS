@@ -43,12 +43,15 @@ I driver sono gli stessi di x86-64. Ognuno dichiara le architetture per cui è c
 | Scenario | Che cosa prova |
 |---|---|
 | `arm64-dispositivi`, `arm64-driver` | Uso diretto di un dispositivo; driver scelti, controllati e riavviati dal gestore |
+| `arm64-iommu` | Ogni dispositivo raggiunge solo la memoria del suo driver, con l'unità SMMUv3 |
 | `arm64-disco`, `arm64-disco-nvme` | Settori letti e scritti su dischi VirtIO e NVMe |
 | `arm64-file`, `arm64-volumi` | File, cartelle, permessi e partizioni |
 | `arm64-rete`, `arm64-rete-intel` | Pacchetti, indirizzo e connessioni TCP, con una scheda virtuale e una Intel emulata |
 | `arm64-input`, `arm64-usb` | Tastiera, mouse e tocco, virtuali e USB |
 | `arm64-chiavetta`, `arm64-dischi-esterni` | Dischi USB, anche collegati e tolti a computer acceso |
-| `arm64-schermo`, `arm64-audio` | Immagini su due schermi; suono riprodotto e registrato |
+| `arm64-schermo`, `arm64-audio`, `arm64-audio-hda` | Immagini su due schermi; suono riprodotto e registrato, con schede virtuali e Intel HDA |
+
+Tutti usano l'[isolamento dei dispositivi](dispositivi.md#isolamento-della-memoria), tranne `arm64-dispositivi`, che prova un computer senza.
 
 SATA, schermo del firmware, Wi-Fi e appunti condivisi non sono ancora dichiarati per ARM64: il gestore dei dispositivi rifiuta i loro driver.
 
@@ -92,11 +95,12 @@ Ogni immagine si confronta con quella che lo stesso programma disegna su Linux x
 - La voce naturale richiede un processore x86-64; resta l'altra voce, non provata qui.
 - Il programma dei modelli linguistici esiste solo per x86-64: su ARM64 l'intelligenza artificiale locale risponde che non è disponibile.
 - Le connessioni cifrate preferiscono ChaCha20 ad AES: un programma non può sapere se il processore ha istruzioni per AES.
-- L'unità che limita la memoria raggiunta dai dispositivi (SMMU) non è usata: i driver devono essere fidati, e un dispositivo che non si può ripristinare, come una scheda audio HDA, non passa a un secondo driver.
+- L'isolamento dei dispositivi richiede unità SMMUv3 conformi alla specifica. Resta spento con quelle precedenti, con i modelli dai difetti noti e se il firmware riserva aree di memoria a un dispositivo.
 - Si usa un solo ITS. Senza ITS, o senza la tabella ACPI IORT, i dispositivi non inviano interrupt e il kernel lo scrive all'avvio.
 - I programmi per Linux non si eseguono: la loro chiamata, `svc #0`, termina il programma.
 - QEMU non simula la cache delle istruzioni: che il kernel la allinei dopo aver scritto del codice si vedrà solo su un computer reale.
 - Con il firmware AAVMF 2024.02 di Ubuntu, l'emulatore a volte si blocca prima che il kernel parta: la seriale mostra solo la riga del firmware. È successo soprattutto con `arm64-thread`, anche prima dei programmi. La causa non è nota; basta ripetere lo scenario.
+- Se il computer che esegue l'emulatore è molto occupato, alcune prove con tempi stretti possono fallire. È successo una volta con `arm64-permessi`, dove due suoni devono seguirsi da vicino, e una con `arm64-impostazioni`, per un'immagine non aggiornata in tempo. Ripetuti, passano entrambi.
 - La porta seriale e l'orologio della scheda hanno gli indirizzi della macchina `virt`. Altrove il kernel non scrive nulla sulla seriale.
 - Il controller degli interrupt deve essere GICv3 o GICv4 e le tabelle ACPI devono esserci: con GICv2, come sul Raspberry Pi 4, o con le sole tabelle Device Tree, il kernel si ferma.
 - I core veloci e quelli a basso consumo non si distinguono, e le cache condivise non sono lette dal firmware.

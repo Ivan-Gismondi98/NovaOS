@@ -1,0 +1,13 @@
+[package]
+name = "nova-advisor"
+description = "Consigli su risorse e sicurezza di NOVA OS, con regole fisse e senza un modello"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

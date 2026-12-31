@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_app_protocol::{Controls, FilesPage, Network, System, Volume};
+use nova_app_protocol::{Controls, FilesPage, Network, Opening, System, Volume};
+use nova_assistant::NovaAssistant;
 use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State, WifiChange};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
@@ -36,6 +37,7 @@ use rusty_store::Store;
 use rusty_terminal::Terminal;
 use rusty_vault::Vault;
 
+use crate::assistant::Helper;
 use crate::browser;
 use crate::cards::Model;
 use crate::comune::{self, Desk, Outcome};
@@ -70,12 +72,14 @@ const NATURAL_VOICE_MINUTES: u64 = 40;
 /// Applicazioni installate, che sono lo stesso programma.
 pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
 /// Applicazione del sistema, con la descrizione del suo manifesto.
-const SETTINGS: &str = "impostazioni";
+pub(crate) const SETTINGS: &str = "impostazioni";
 const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania, suoni e permessi delle applicazioni";
 pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
 pub(crate) const DISKS: &str = "rustydisks";
 const DISKS_DESCRIPTION: &str = "Controlla e ripara i dischi esterni";
+pub(crate) const ASSISTANT: &str = "nova-assistant";
+const ASSISTANT_DESCRIPTION: &str = "Domande e comandi in italiano, senza rete";
 pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
 pub(crate) const PHOTOS: &str = "rustyphotos";
@@ -516,6 +520,12 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [
         (BROWSER, nova_browser::TITLE, BROWSER_DESCRIPTION, "browser"),
+        (
+            ASSISTANT,
+            nova_assistant::TITLE,
+            ASSISTANT_DESCRIPTION,
+            "assistant",
+        ),
         (FILES, rusty_files::TITLE, FILES_DESCRIPTION, "files"),
         (DISKS, rusty_disks::TITLE, DISKS_DESCRIPTION, "disks"),
         (
@@ -1247,7 +1257,7 @@ impl Session {
         let (name, has_pictures) = (self.name, self.has_pictures);
         let create_documents = || files::create_all(&folder, name, has_pictures);
         for name in self.wanted.take() {
-            self.state.open(&name);
+            self.state.open(Opening::parse(&name));
         }
         let mut commands = self.state.take_commands();
         let asked = self.opener.take();
@@ -1302,11 +1312,15 @@ impl Session {
                 | Command::OpenTrash
                 | Command::ShowDocument(_)
                 | Command::ShowPicture(_)
-                | Command::SearchDocuments(_)) => {
+                | Command::SearchDocuments(_)
+                | Command::TidyDocuments(..)) => {
                     let page = match &launch {
                         Command::OpenTrash => Some(FilesPage::Trash),
                         Command::ShowDocument(path) => Some(FilesPage::Document(path)),
                         Command::SearchDocuments(text) => Some(FilesPage::Search(text)),
+                        Command::TidyDocuments(order, folder) => {
+                            Some(FilesPage::Tidy(*order, folder))
+                        }
                         _ => None,
                     };
                     let page = page.map(|page| page.to_string());
@@ -1358,6 +1372,10 @@ impl Session {
                             let minimum = nova_browser::MINIMUM;
                             (nova_browser::TITLE, nova_browser::SIZE, minimum)
                         }
+                        ASSISTANT => {
+                            let minimum = nova_assistant::MINIMUM;
+                            (nova_assistant::TITLE, nova_assistant::SIZE, minimum)
+                        }
                         DISKS => (rusty_disks::TITLE, rusty_disks::SIZE, rusty_disks::MINIMUM),
                         FILES => (rusty_files::TITLE, rusty_files::SIZE, rusty_files::MINIMUM),
                         MONITOR => {
@@ -1391,7 +1409,7 @@ impl Session {
                     };
                     let shown = match &*name {
                         // Il titolo del suo manifesto, quello degli avvisi.
-                        BROWSER => title.into(),
+                        ASSISTANT | BROWSER => title.into(),
                         _ => format!("{}{}", name[..1].to_uppercase(), &name[1..]),
                     };
                     let program = Program {
@@ -1470,6 +1488,10 @@ impl Session {
                                 self.services.clone(),
                             ))
                         }
+                        ASSISTANT => Box::new(NovaAssistant::new(Box::new(Helper {
+                            services: self.services.clone(),
+                            wanted: Rc::clone(&self.wanted),
+                        }))),
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SECURITY => Box::new(Security::new(Box::new(Protections::new(
                             self.name,
@@ -1519,7 +1541,8 @@ impl Session {
                         app,
                         name: name.clone(),
                         title: if [
-                            BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, TERMINAL, VAULT,
+                            ASSISTANT, BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT,
+                            TERMINAL, VAULT,
                         ]
                         .contains(&&*name)
                         {
@@ -2927,6 +2950,17 @@ impl Session {
     pub(crate) fn refresh(&mut self) -> Outcome {
         std::thread::sleep(Duration::from_millis(2100));
         self.settle()
+    }
+
+    /// Un'applicazione lavora senza sosta per tutti questi secondi.
+    pub(crate) fn stay_busy(&mut self, name: &'static str, seconds: u32) -> Outcome {
+        self.measures.set_busy(name);
+        self.line(&format!("riposa {seconds}"));
+        // Ogni volta passano almeno otto secondi finti.
+        for _ in 0..seconds.div_ceil(8) {
+            self.settle()?;
+        }
+        Ok(())
     }
 
     /// La rete è già protetta come nella sessione precedente.

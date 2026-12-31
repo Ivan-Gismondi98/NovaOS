@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nova_app_client::{
-    Applications, Incoming as Answer, Outcome, Refusal, Reply, Request as Question,
+    Applications, Incoming as Answer, Opening, Outcome, Refusal, Reply, Request as Question,
 };
 use nova_device_access_client::Cards;
 use nova_display_client::{
@@ -497,10 +497,10 @@ impl Desktop<'_> {
                     self.state.ended(ended.id, is_interrupted);
                 }
                 Answer::MemoryAlert(alert) => self.state.memory_is_low(alert.heaviest),
-                Answer::Open(name) => {
+                Answer::Open(opening) => {
                     // Può essere stata appena installata.
                     self.refresh();
-                    self.state.open(&name);
+                    self.state.open(Opening::parse(&opening));
                 }
                 // Va solo alle impostazioni.
                 Answer::Page(_) => {}
@@ -724,6 +724,9 @@ impl Desktop<'_> {
             }
             Command::SearchDocuments(text) => {
                 self.ask(&Question::SearchDocuments(&text), Asked::Launch)?;
+            }
+            Command::TidyDocuments(order, folder) => {
+                self.ask(&Question::TidyDocuments(order, &folder), Asked::Launch)?;
             }
             Command::Identify(id) => {
                 self.ask(&Question::GetRunning(0), Asked::Identity(id, 0))?;

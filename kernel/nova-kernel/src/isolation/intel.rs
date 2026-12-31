@@ -109,6 +109,7 @@ impl Unit for Vtd {
             has_large_pages: features.has_large_pages,
             needs_flush: features.needs_flush,
             domains: features.domains,
+            messages: None,
         }
     }
 

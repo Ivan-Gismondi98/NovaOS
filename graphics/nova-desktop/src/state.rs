@@ -3,7 +3,7 @@
 use std::mem;
 use std::time::Duration;
 
-use nova_app_protocol::Volume;
+use nova_app_protocol::{FilesPage, Opening, Order, Volume};
 use nova_display_protocol::{
     Copied, Desktops, Destination, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing,
     Shortcut as Call,
@@ -130,6 +130,8 @@ pub enum Command {
     ShowPicture(String),
     /// Continua la ricerca di questo testo in RustyFiles.
     SearchDocuments(String),
+    /// Mostra in RustyFiles come si riordinerebbe una cartella. Risposta come per [`Self::Launch`].
+    TidyDocuments(Order, String),
     /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
     Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
@@ -863,11 +865,29 @@ impl State {
 
     /// Come scegliere l'applicazione nel dock, per chi l'ha chiesta altrove. Non cambia una domanda a cui l'utente sta per
     /// rispondere.
-    pub fn open(&mut self, name: &str) {
-        if self.asking.is_none()
-            && let Some(index) = self.find(name)
-        {
-            self.use_application(index);
+    pub fn open(&mut self, opening: Opening<'_>) {
+        let Some(index) = self.find(opening.name).filter(|_| self.asking.is_none()) else {
+            return;
+        };
+        match (opening.name, opening.page) {
+            (SETTINGS, Some(page)) => {
+                if let Some(page) = Page::from_name(page) {
+                    self.open_setting(page);
+                }
+            }
+            (FILES, Some(page)) => {
+                // Le altre pagine non servono a nessuno. Il riordino lo conferma l'utente, in RustyFiles.
+                let command = match FilesPage::parse(page) {
+                    Some(FilesPage::Search(text)) => Command::SearchDocuments(text.into()),
+                    Some(FilesPage::Tidy(order, folder)) => {
+                        Command::TidyDocuments(order, folder.into())
+                    }
+                    _ => return,
+                };
+                self.close_menu();
+                self.open_at(FILES, command);
+            }
+            _ => self.use_application(index),
         }
     }
 

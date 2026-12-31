@@ -1,18 +1,18 @@
 # Icone
 
-Ottantatré icone originali in SVG, più 26 varianti per le dimensioni ridotte, secondo le [linee guida delle icone](../NOVA_ICON_GUIDELINES.md).
+Ottantaquattro icone originali in SVG, più 26 varianti per le dimensioni ridotte, secondo le [linee guida delle icone](../NOVA_ICON_GUIDELINES.md).
 
 | Cartella | File | Griglia | Stile |
 |---|---|---|---|
 | `sistema/` | 52 | 20 | A tratto, colore ereditato con `currentColor` |
 | `sistema-16/` | 22 | 16 | Varianti semplificate per 16 px, colore ereditato |
-| `applicazioni/` | 19 | 64 | A colori |
+| `applicazioni/` | 20 | 64 | A colori |
 | `applicazioni-24/` | 4 | 24 | Varianti con meno dettagli e contorno più scuro |
 | `luoghi/` | 12 | 64 | Cartelle e documenti; i colori delle cartelle cambiano con il tema |
 
 ![Panoramica delle icone](panoramica.png)
 
-La panoramica non comprende ancora `keyboard`, `intelligence`, `card`, `disks`, `screenshot`, `applications` e `trash-full`.
+La panoramica non comprende ancora `keyboard`, `intelligence`, `card`, `assistant`, `disks`, `screenshot`, `applications` e `trash-full`.
 
 Un'icona descrive una funzione prevista e non indica che la funzione esista.
 

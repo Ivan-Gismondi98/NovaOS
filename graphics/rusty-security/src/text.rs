@@ -154,8 +154,8 @@ pub(crate) fn title(entry: &Entry) -> String {
 }
 
 /// Giorno e ora per l'utente.
-pub(crate) fn date(entry: &Entry, utc_quarters: i8) -> String {
-    let Some(seconds) = entry.date else {
+pub(crate) fn date(date: Option<u64>, utc_quarters: i8) -> String {
+    let Some(seconds) = date else {
         return "data sconosciuta".into();
     };
     let seconds = seconds.saturating_add_signed(i64::from(utc_quarters) * 15 * 60);
@@ -165,7 +165,7 @@ pub(crate) fn date(entry: &Entry, utc_quarters: i8) -> String {
 }
 
 pub(crate) fn detail(entry: &Entry, utc_quarters: i8) -> String {
-    format!("{}, {}", entry.subject, date(entry, utc_quarters))
+    format!("{}, {}", entry.subject, date(entry.date, utc_quarters))
 }
 
 /// Vero se le parole, già senza accenti e maiuscole, compaiono tutte in ciò che si legge di un'operazione.
@@ -219,12 +219,8 @@ mod tests {
     fn dates_follow_the_user() {
         let known = entry("accesso", Outcome::Success);
         assert_eq!(detail(&known, 4), "mario, 26/12/2026, 01:00");
-        assert_eq!(date(&known, -4), "25/12/2026, 23:00");
-        let unknown = Entry {
-            date: None,
-            ..known
-        };
-        assert_eq!(date(&unknown, 4), "data sconosciuta");
+        assert_eq!(date(known.date, -4), "25/12/2026, 23:00");
+        assert_eq!(date(None, 4), "data sconosciuta");
     }
 
     #[test]

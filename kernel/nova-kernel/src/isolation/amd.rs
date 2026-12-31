@@ -120,6 +120,7 @@ impl Unit for AmdVi {
             // Legge tabelle e comandi attraverso la cache.
             needs_flush: false,
             domains: amd::DOMAINS,
+            messages: None,
         }
     }
 

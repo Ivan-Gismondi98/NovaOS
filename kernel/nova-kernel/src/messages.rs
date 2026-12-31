@@ -8,7 +8,7 @@ use core::mem;
 use alloc::vec::Vec;
 
 use nova_abi::CallError;
-use nova_acpi::{MessageRoute, MessageUnit};
+use nova_acpi::MessageUnit;
 use nova_hal::{InterruptError, InterruptMessage, Lock, MAX_PROCESSORS, MessageMemory, PAGE_SIZE};
 use nova_memory::Budget;
 
@@ -22,11 +22,56 @@ static ROUTES: Lock<Routes> = Lock::new(Routes::Direct);
 /// Intervallo di dispositivi: primo, ultimo e numero del primo per il controller.
 type Range = (u16, u16, u32);
 
+/// Numeri con cui un'unità del computer riconosce i dispositivi PCI, diversi da quelli sul bus.
+pub(crate) struct DeviceNumbers(Vec<Range>);
+
+impl DeviceNumbers {
+    /// Raccoglie in intervalli i numeri di tutti i dispositivi possibili.
+    pub(crate) fn new(number: impl Fn(u16) -> Option<u32>) -> Self {
+        let mut ranges: Vec<Range> = Vec::new();
+        for source in 0..=u16::MAX {
+            let Some(device) = number(source) else {
+                continue;
+            };
+            match ranges.last_mut() {
+                Some((first, last, start))
+                    if last.checked_add(1) == Some(source)
+                        && start.checked_add(u32::from(source - *first)) == Some(device) =>
+                {
+                    *last = source;
+                }
+                _ => ranges.push((source, source, device)),
+            }
+        }
+        Self(ranges)
+    }
+
+    /// Numero del dispositivo PCI `source`.
+    pub(crate) fn of(&self, source: u16) -> Option<u32> {
+        let mut ranges = self.0.iter();
+        let (first, _, start) =
+            ranges.find(|(first, last, _)| (*first..=*last).contains(&source))?;
+        Some(start + u32::from(source - first))
+    }
+
+    /// Dispositivo PCI con il numero indicato.
+    pub(crate) fn source_of(&self, device: u32) -> Option<u16> {
+        self.0.iter().find_map(|(first, last, start)| {
+            let position = u16::try_from(device.checked_sub(*start)?).ok()?;
+            (position <= last - first).then(|| first + position)
+        })
+    }
+}
+
 enum Routes {
     /// I messaggi arrivano ai processori.
     Direct,
     Missing,
-    Unit(Vec<Range>),
+    Unit {
+        numbers: DeviceNumbers,
+        /// Pagina di registri in cui i dispositivi scrivono i messaggi.
+        page: u64,
+    },
 }
 
 /// Prepara il controller, dove serve. Va chiamata dopo [`crate::time::init`] e prima di avviare altri processori.
@@ -35,9 +80,10 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
         return;
     }
     let routes = match prepare(tables) {
-        Ok((unit, ranges)) => {
+        Ok((unit, numbers)) => {
             println!("Interrupt dei dispositivi: controller a {:#x}", unit.start);
-            Routes::Unit(ranges)
+            let page = unit.start + MessageUnit::MESSAGE_PAGE;
+            Routes::Unit { numbers, page }
         }
         Err(reason) => {
             println!("Interrupt dei dispositivi NON DISPONIBILI: {reason}");
@@ -47,16 +93,15 @@ pub(crate) fn init(tables: &AcpiTables<'_>) {
     *ROUTES.lock() = routes;
 }
 
-fn prepare(tables: &AcpiTables<'_>) -> Result<(MessageUnit, Vec<Range>), &'static str> {
+fn prepare(tables: &AcpiTables<'_>) -> Result<(MessageUnit, DeviceNumbers), &'static str> {
     let processors = tables.processors.ok_or("processori non descritti")?;
     let routes = tables.message_routes.ok_or("percorsi non descritti")?;
     // Un solo controller: i computer con più gruppi di processori ne hanno altri, che il kernel non usa.
     let mut units = processors.message_units();
     let unit = units.next().ok_or("controller assente")?;
-    let ranges = ranges(|source| {
-        routes
-            .route_of(source)
-            .filter(|route| route.unit == unit.id)
+    let numbers = DeviceNumbers::new(|source| {
+        let route = routes.route_of(source)?;
+        (route.unit == unit.id).then_some(route.device)
     });
 
     let unsupported = |_: InterruptError| "controller non utilizzabile";
@@ -77,27 +122,7 @@ fn prepare(tables: &AcpiTables<'_>) -> Result<(MessageUnit, Vec<Range>), &'stati
     // SAFETY: come sopra. La memoria è azzerata, della lunghezza richiesta e da ora solo del controller; è allineata alla
     // propria lunghezza, che è almeno 64 KiB. `init` si chiama una sola volta, prima degli altri processori.
     unsafe { nova_hal::init_messages(registers, unit.start, memory) }.map_err(unsupported)?;
-    Ok((unit, ranges))
-}
-
-/// Raccoglie in intervalli i numeri di tutti i dispositivi possibili.
-fn ranges(route: impl Fn(u16) -> Option<MessageRoute>) -> Vec<Range> {
-    let mut ranges: Vec<Range> = Vec::new();
-    for source in 0..=u16::MAX {
-        let Some(MessageRoute { device, .. }) = route(source) else {
-            continue;
-        };
-        match ranges.last_mut() {
-            Some((first, last, start))
-                if last.checked_add(1) == Some(source)
-                    && start.checked_add(u32::from(source - *first)) == Some(device) =>
-            {
-                *last = source;
-            }
-            _ => ranges.push((source, source, device)),
-        }
-    }
-    ranges
+    Ok((unit, numbers))
 }
 
 /// Messaggio con cui il dispositivo PCI `source` genera l'interrupt `number`.
@@ -105,14 +130,19 @@ pub(crate) fn connect(number: usize, source: u16) -> Result<InterruptMessage, Ca
     let device = match &*ROUTES.lock() {
         Routes::Direct => Some(u32::from(source)),
         Routes::Missing => None,
-        Routes::Unit(ranges) => ranges
-            .iter()
-            .find(|(first, last, _)| (*first..=*last).contains(&source))
-            .map(|(first, _, start)| start + u32::from(source - first)),
+        Routes::Unit { numbers, .. } => numbers.of(source),
     };
     device
         .and_then(|device| nova_hal::connect_device(number, device))
         .ok_or(CallError::Unavailable)
+}
+
+/// Pagina di registri che ogni dispositivo deve raggiungere per inviare messaggi, se passano da un controller.
+pub(crate) fn page() -> Option<u64> {
+    match &*ROUTES.lock() {
+        Routes::Unit { page, .. } => Some(*page),
+        Routes::Direct | Routes::Missing => None,
+    }
 }
 
 /// Annulla [`connect`], anche se non è riuscita.

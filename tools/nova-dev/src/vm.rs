@@ -437,6 +437,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Search) => Some(desktop::check_search),
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
         Devices::Desktop(Script::Intelligence) => Some(desktop::check_intelligence),
+        Devices::Desktop(Script::Assistant) => Some(desktop::check_assistant),
+        Devices::Desktop(Script::Tidy) => Some(desktop::check_tidy),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Cards) => Some(desktop::check_cards),
@@ -448,6 +450,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
         Devices::Desktop(Script::VaultCopy) => Some(desktop::check_vault_copy),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
+        Devices::Desktop(Script::Advice) => Some(desktop::check_advice),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
@@ -522,6 +525,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserSites) => 900,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
+        // Un consiglio arriva dopo un minuto di lavoro senza sosta.
+        Devices::Desktop(Script::Advice) => 90,
         // Python e git leggono molti file.
         Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
@@ -648,6 +653,7 @@ pub(crate) fn boot(
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
         }
+        Devices::Desktop(Script::Tidy) => volume::check_tidy(&work_dir.0)?,
         Devices::Desktop(Script::Cards) => volume::check_cards_page(&work_dir.0)?,
         Devices::Desktop(Script::Copies) => {
             backups::check_chosen(&work_dir.0)?;
@@ -820,7 +826,11 @@ fn start_in(
     let mut args = match arm64 {
         Some((image, scenario)) => {
             let mut args = arm64::qemu_args(&firmware.code, &vars, log, image, scenario)?;
-            args.extend(device_args(scenario.devices, false, directory)?);
+            args.extend(device_args(
+                scenario.devices,
+                Architecture::Arm64,
+                directory,
+            )?);
             args
         }
         None => qemu_args(accelerator, &firmware.code, &vars, log, image)?,
@@ -1112,7 +1122,7 @@ fn qemu_args(
         }
         args.extend(device_args(
             scenario.devices,
-            true,
+            Architecture::X86_64,
             vars.parent().unwrap_or(vars),
         )?);
         args.push("-smp".into());
@@ -1177,15 +1187,9 @@ fn add_usb(
     }
 }
 
-/// `has_isolation` è falso se la macchina non ha un'unità che limita gli accessi dei dispositivi.
-fn device_args(
-    devices: Devices,
-    has_isolation: bool,
-    directory: &Path,
-) -> Result<Vec<OsString>, Error> {
-    let mut args = Vec::new();
-    let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
-    let needs_isolation = matches!(
+/// Vero se la macchina ha un'unità che limita gli accessi dei dispositivi alla memoria.
+pub(crate) fn needs_isolation(devices: Devices) -> bool {
+    matches!(
         devices,
         Devices::Isolated
             | Devices::Suspension
@@ -1247,8 +1251,18 @@ fn device_args(
             | Devices::Repaired
             | Devices::Blank(_)
             | Devices::Damaged(_)
-    );
-    if needs_isolation && has_isolation {
+    )
+}
+
+/// Su ARM64 l'unità di [`needs_isolation`] è un'opzione della macchina, vedere `arm64.rs`.
+fn device_args(
+    devices: Devices,
+    architecture: Architecture,
+    directory: &Path,
+) -> Result<Vec<OsString>, Error> {
+    let mut args = Vec::new();
+    let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
+    if architecture == Architecture::X86_64 && needs_isolation(devices) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
     } else if devices == Devices::IsolatedByAmd {

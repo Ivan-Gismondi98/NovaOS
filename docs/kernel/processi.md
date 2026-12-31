@@ -134,6 +134,10 @@ Gli handle esclusi spariscono e le chiamate escluse rispondono `Rights`. Un ogge
 
 Un processo finisce quando esce, quando causa un errore o quando viene fermato. Nell'ultimo caso la richiesta ha effetto al ritorno al programma successivo: al più tardi al primo interrupt del timer. Memoria e handle tornano al kernel subito.
 
+Chi ferma un processo può chiedere di fermare anche quelli che ha avviato, e quelli avviati da loro, con `WITH_DESCENDANTS`. Vale anche se il processo è già finito, e chi stava per partire si ferma subito. Serve al gestore delle applicazioni: un comando senza fine non deve restare attivo quando il terminale non c'è più. Senza questa richiesta, come per `kill` in una shell, si ferma solo quello indicato.
+
+Ogni processo ricorda al massimo 32 antenati ancora in uso, i più lontani: annidarne di più non permette di sottrarsi a chi ha avviato l'applicazione.
+
 `leave_program` abbandona le funzioni in corso nel kernel. Chi la chiama non deve possedere blocchi o valori da liberare.
 
 ## Prove

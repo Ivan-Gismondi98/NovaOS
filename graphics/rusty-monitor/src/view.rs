@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use nova_advisor::{About, Advice};
 use nova_app_protocol::MemoryLevel;
 use nova_ui::core::{Align, ButtonStyle, Layer, Length, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::size;
@@ -15,6 +16,10 @@ const WINDOW: WidgetId = WidgetId::new("finestra");
 pub(crate) const LIST: WidgetId = WidgetId::new("elenco");
 pub(crate) const ROW: WidgetId = WidgetId::new("riga");
 pub(crate) const ORDER: WidgetId = WidgetId::new("ordine");
+/// Passa dall'elenco ai consigli e torna indietro.
+pub(crate) const ADVICE: WidgetId = WidgetId::new("consigli");
+/// Mostra l'applicazione di cui parla un consiglio.
+pub(crate) const SHOW: WidgetId = WidgetId::new("mostra");
 pub(crate) const STOP: WidgetId = WidgetId::new("ferma");
 const DIALOG: WidgetId = WidgetId::new("domanda");
 pub(crate) const CONFIRM: WidgetId = WidgetId::new("conferma");
@@ -23,12 +28,13 @@ pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
 /// Altezza di un grafico, in punti.
 const CHART: f32 = 48.0;
 /// Ciò che sta sopra e sotto all'elenco, con il testo al 100%.
-const FIXED: f32 = 316.0;
+const FIXED: f32 = 332.0;
 /// Elenco più basso che valga la pena di far scorrere da solo.
 const SHORTEST_LIST: f32 = 150.0;
 
 /// Icone delle applicazioni del sistema, le sole che ne abbiano una propria.
-const ICONS: [(&str, &str); 11] = [
+const ICONS: [(&str, &str); 12] = [
+    ("nova-assistant", "assistant"),
     ("nova-browser", "browser"),
     ("impostazioni", "settings"),
     ("rustydisks", "disks"),
@@ -74,11 +80,16 @@ impl Monitor {
         let root = if is_short {
             // Non resterebbe posto per l'elenco: scorre tutto insieme.
             let mut nodes = Vec::from(above);
-            nodes.extend([self.show_rows(), below]);
+            nodes.extend([self.show_content(), below]);
             let all = Node::column(nodes).gap(base::SPACE_3).width(Length::Fill);
             Node::column([Node::scroll(LIST, TITLE, self.scroll, all)])
         } else {
-            let list = Node::scroll(LIST, "Applicazioni aperte", self.scroll, self.show_rows());
+            let name = if self.is_advising {
+                "Consigli"
+            } else {
+                "Applicazioni aperte"
+            };
+            let list = Node::scroll(LIST, name, self.scroll, self.show_content());
             let list = Node::column([list])
                 .width(Length::Fill)
                 .height(Length::Fill);
@@ -136,7 +147,38 @@ impl Monitor {
                 "Memoria per le applicazioni: quasi piena. Salva e chiudi ciò che non ti serve."
             }
         };
-        Node::paragraph(text, TextRole::Body).width(Length::Fill)
+        let button = match (self.is_advising, self.advice.len()) {
+            (true, _) => "Torna all'elenco".into(),
+            (false, 0) => "Consigli".into(),
+            (false, count) => format!("Consigli: {count}"),
+        };
+        Node::row([
+            Node::paragraph(text, TextRole::Body).width(Length::Fill),
+            Node::button(ADVICE, button, ButtonStyle::Secondary),
+        ])
+        .gap(base::SPACE_3)
+        .align(Align::Center)
+        .width(Length::Fill)
+    }
+
+    fn show_content(&self) -> Node {
+        if self.is_advising {
+            self.show_advice()
+        } else {
+            self.show_rows()
+        }
+    }
+
+    fn show_advice(&self) -> Node {
+        let mut nodes: Vec<_> = (0..).zip(&self.advice).map(show_one).collect();
+        if nodes.is_empty() {
+            nodes.push(Node::paragraph("Niente da segnalare.", TextRole::Body));
+        }
+        nodes.push(Node::paragraph(
+            "Vengono dalle misure degli ultimi due minuti, con questa finestra aperta. Sono regole fisse, senza intelligenza artificiale, e non cambiano nulla da sole.",
+            TextRole::Caption,
+        ));
+        Node::column(nodes).gap(base::SPACE_3).width(Length::Fill)
     }
 
     fn show_order(&self) -> Node {
@@ -189,6 +231,29 @@ impl Monitor {
         .align(Align::Center)
         .width(Length::Fill)
     }
+}
+
+fn show_one((index, advice): (u32, &Advice)) -> Node {
+    let mut nodes = vec![
+        Node::paragraph(advice.title.as_str(), TextRole::Heading),
+        Node::paragraph(advice.text.as_str(), TextRole::Body),
+        Node::paragraph(advice.reason.as_str(), TextRole::Caption),
+    ];
+    if let About::Application(_) = advice.about {
+        nodes.push(Node::row([
+            Node::button(
+                SHOW.item(index),
+                "Mostra l'applicazione",
+                ButtonStyle::Secondary,
+            ),
+            Node::spacer().height(Length::Content),
+        ]));
+    }
+    Node::column(nodes)
+        .padding(base::SPACE_3)
+        .gap(base::SPACE_2)
+        .width(Length::Fill)
+        .surface(Surface::Card)
 }
 
 fn show_chart(
