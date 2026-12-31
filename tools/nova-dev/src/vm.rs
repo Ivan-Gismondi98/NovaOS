@@ -344,6 +344,9 @@ pub(crate) fn boot(
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
             match scenario.devices {
                 Devices::Blank(Medium::Window) => desktop::prepare(&work_dir.0, Script::Setup)?,
+                Devices::Blank(Medium::OldWindow) => {
+                    desktop::prepare(&work_dir.0, Script::OldSetup)?;
+                }
                 Devices::Blank(Medium::Voice) => {
                     desktop::prepare(&work_dir.0, Script::SpokenSetup)?;
                 }
@@ -497,6 +500,10 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
         Devices::Desktop(Script::Suspension(_)) => Some(desktop::check_suspension),
         Devices::Blank(Medium::Window) => Some(desktop::check_setup),
+        Devices::Blank(Medium::OldWindow) => Some(desktop::check_old_setup),
+        Devices::Blank(Medium::Old) | Devices::Damaged(Medium::Old) => {
+            Some(installation::start_from_disk)
+        }
         Devices::Blank(Medium::Voice) => Some(desktop::check_spoken_setup),
         Devices::Blank(Medium::Encrypted) => Some(desktop::check_encrypted_setup),
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
@@ -1267,8 +1274,23 @@ fn device_args(
     directory: &Path,
 ) -> Result<Vec<OsString>, Error> {
     let mut args = Vec::new();
-    let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
-    if architecture == Architecture::X86_64 && needs_isolation(devices) {
+    let is_old = devices.is_old();
+    let mut add = |option: &str, mut value: String| {
+        // I computer senza firmware UEFI hanno un solo bus, senza porte.
+        if is_old {
+            if value.starts_with("pcie-root-port,") {
+                return;
+            }
+            if let Some(start) = value.find(",bus=port") {
+                let end = value[start + 1..]
+                    .find(',')
+                    .map_or(value.len(), |end| start + 1 + end);
+                value.replace_range(start..end, "");
+            }
+        }
+        args.extend([option.into(), value.into()]);
+    };
+    if architecture == Architecture::X86_64 && !is_old && needs_isolation(devices) {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
     } else if devices == Devices::IsolatedByAmd {
@@ -1514,7 +1536,9 @@ fn device_args(
             } else if matches!(
                 devices,
                 Devices::Damaged(_)
-                    | Devices::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
+                    | Devices::Blank(
+                        Medium::Window | Medium::Voice | Medium::Encrypted | Medium::OldWindow
+                    )
             ) {
                 3
             } else if devices.has_medium() {
@@ -1522,12 +1546,13 @@ fn device_args(
             } else {
                 1
             };
-            let is_sata = matches!(
-                devices,
-                Devices::Disks(Interface::Sata)
-                    | Devices::Installed(Interface::Sata)
-                    | Devices::Desktop(Script::Suspension(Interface::Sata))
-            );
+            let is_sata = is_old && devices.has_medium()
+                || matches!(
+                    devices,
+                    Devices::Disks(Interface::Sata)
+                        | Devices::Installed(Interface::Sata)
+                        | Devices::Desktop(Script::Suspension(Interface::Sata))
+                );
             if matches!(devices, Devices::HotPlug { .. } | Devices::KnownCards) {
                 // Il sistema è su un disco che si può togliere, e un altro viene prima.
                 let index = hotplug::OTHER_DISK;
@@ -1543,6 +1568,9 @@ fn device_args(
                 for index in 0..count {
                     add("-device", port(index));
                 }
+            }
+            if is_old {
+                add("-device", "ahci,id=sata".into());
             }
             for index in 0..count {
                 let path = option_value(&disk::path(directory, index))?;
@@ -1573,13 +1601,21 @@ fn device_args(
                     _ if is_sata => "ide-hd",
                     _ => &format!("virtio-blk-pci,{isolated}"),
                 };
-                let is_old = devices == Devices::Installed(Interface::Usb2);
-                let is_system = is_old || devices == Devices::Installed(Interface::Usb);
-                let is_usb = is_system || index == 1 && devices == Devices::Blank(Medium::Usb);
-                let bus = if is_sata { "ide." } else { "port" };
+                let has_usb2 = is_old || devices == Devices::Installed(Interface::Usb2);
+                let is_system = matches!(
+                    devices,
+                    Devices::Installed(Interface::Usb | Interface::Usb2)
+                );
+                let is_usb =
+                    is_system || index == 1 && (is_old || devices == Devices::Blank(Medium::Usb));
+                let bus = match (is_sata, is_old) {
+                    (true, true) => "sata.",
+                    (true, false) => "ide.",
+                    _ => "port",
+                };
                 let mut device = if is_usb {
                     // Il controller occupa il posto del disco.
-                    let controller = if is_old {
+                    let controller = if has_usb2 {
                         usb::old_controller()
                     } else {
                         format!("qemu-xhci,id={},bus={bus}{slot}", usb::CONTROLLER)
@@ -1600,12 +1636,14 @@ fn device_args(
                         );
                         format!("{system},{bus},id={name}")
                     } else {
-                        format!("usb-storage,{bus},drive=disco{index}")
+                        format!("usb-storage,{bus},drive=disco{index},id=unita{index}")
                     }
                 } else {
                     format!("{kind},bus={bus}{slot},drive=disco{index},id=unita{index}")
                 };
-                if devices.has_medium() {
+                if is_old && index != 1 {
+                    // Il firmware tradizionale prova solo il primo: vedere `installation::start_from_disk`.
+                } else if devices.has_medium() {
                     // Il firmware prova prima il disco, poi il supporto.
                     write!(device, ",bootindex={index}")?;
                 }
@@ -1641,7 +1679,11 @@ fn device_args(
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {
         let card = screen::CARD;
-        if matches!(screens, 0 | 3) {
+        if is_old && !devices.has_assistant() {
+            // Lo schermo del firmware, come in un computer vero: nessun driver conosce la sua scheda. Lì però il puntatore
+            // fa parte dell'immagine, e una prova con il mouse non potrebbe confrontarla.
+            add("-device", format!("VGA,id={card},xres=1280,yres=800"));
+        } else if matches!(screens, 0 | 3) {
             add("-device", format!("VGA,id={card}"));
             if screens == 3 {
                 add("-device", port(9));
@@ -1692,7 +1734,9 @@ fn device_args(
             Devices::Interaction
             | Devices::Components
             | Devices::Desktop(_)
-            | Devices::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
+            | Devices::Blank(
+                Medium::Window | Medium::Voice | Medium::Encrypted | Medium::OldWindow,
+            )
             | Devices::Damaged(Medium::Window | Medium::Encrypted) => {
                 &["keyboard", "mouse", "multitouch"]
             }

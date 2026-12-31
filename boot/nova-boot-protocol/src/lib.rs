@@ -178,6 +178,12 @@ impl<'a> BootInfo<'a> {
         secure_boot::from_number(self.raw.secure_boot)
     }
 
+    /// Falso se il computer è partito con il firmware tradizionale, precedente all'UEFI.
+    #[must_use]
+    pub fn has_uefi(&self) -> bool {
+        self.raw.secure_boot != secure_boot::WITHOUT_UEFI
+    }
+
     #[must_use]
     pub fn memory(&self) -> MemoryMap<'a> {
         self.memory

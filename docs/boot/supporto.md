@@ -91,9 +91,19 @@ Il supporto ha due partizioni: quella EFI, con loader, kernel e i programmi dell
 
 | Posizione | Contenuto |
 |---|---|
-| Inizio | Descrizione in forma di testo: chiave pubblica, dimensioni, impronta del programma di scelta, cartelle da creare |
+| Inizio | Descrizione in forma di testo: chiave pubblica, dimensioni, impronte dei due programmi seguenti, cartelle da creare |
 | 1 MiB | Volume EFI con il programma che [sceglie la versione](versioni-del-sistema.md) |
+| MiB successivo | Programma del primo settore, per i [computer senza UEFI](#computer-senza-uefi) |
 | MiB successivo | Immagine firmata del sistema, la stessa degli aggiornamenti |
+
+## Computer senza UEFI
+
+Lo stesso supporto parte anche nei computer con il solo firmware tradizionale (BIOS), e può installare NOVA OS sul loro disco. Cambiano alcune cose, per i motivi della decisione [0362](../decisions/0362-installazione-senza-uefi.md):
+
+- NOVA OS occupa tutto il disco. «Accanto a ciò che c'è» resta visibile, spento e con la spiegazione.
+- Dopo l'installazione il supporto va tolto, oppure si sceglie il disco dal menu di avvio: molti di questi firmware provano un solo disco.
+- C'è una sola versione del sistema: mancano gli aggiornamenti e «Torna alla versione precedente». Per una versione nuova si reinstalla dal supporto, che conserva i dati.
+- Non c'è Secure Boot.
 
 ## Fiducia
 
@@ -109,6 +119,9 @@ In QEMU, con il disco prima del supporto nell'ordine di avvio:
 - `installazione-guidata`: una persona usa mouse e tastiera. Un disco è troppo piccolo, l'altro contiene un'altra partizione: prima sceglie di conservarla, poi torna indietro e la cancella. Prima della conferma il servizio grafico si interrompe e riparte. Il computer si riavvia dal disco, e l'altro disco è ancora vuoto.
 - `installazione-voce`: come sopra, con la sola tastiera e il lettore dello schermo. La scheda audio registra le frasi, che si confrontano con quelle attese.
 - `installazione-cifrata`: una persona cifra i documenti, sbaglia una volta la frase e la chiave di recupero, installa e riavvia. Il computer chiede la frase, ne rifiuta una sbagliata, la cambia e lascia creare il primo utente. Sul disco non si legge nulla dei dati, che si aprono con la frase nuova e con la chiave di recupero, non più con la frase vecchia.
+- `supporto-bios`: come `supporto-usb`, in un computer simulato del 2008, senza UEFI. Dopo l'installazione si passa al disco interno, come se una persona togliesse la chiavetta.
+- `installazione-bios`: nello stesso computer, con mouse e tastiera, su un disco che contiene altro. Si può scegliere solo tutto il disco.
+- `recupero-bios`: come `recupero`, nello stesso computer.
 - `riparazione-guidata`: il disco ha perso tabella, stato, programma di scelta, sistema e la mappa dello spazio libero dei dati. Una persona copia i documenti su una chiavetta, corregge la tabella, controlla e corregge i documenti, poi reinstalla. Il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto, e l'altro disco è ancora vuoto. Sulla chiavetta ci sono il documento, il rapporto e il file che c'era prima.
 - `riparazione-cifrata`: come `riparazione-guidata`, con i documenti cifrati. Una persona sbaglia la frase, poi scrive la chiave di recupero. Alla fine i documenti sono corretti, ancora cifrati e con la stessa frase.
 - `supporto-usb`: come `supporto`, da una chiavetta. Un'altra chiavetta collegata non viene usata.

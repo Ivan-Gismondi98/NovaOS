@@ -27,7 +27,7 @@ I computer fino al 2011 circa hanno spesso solo il firmware tradizionale, chiama
 
 ## Conseguenze
 
-- Riguarda solo la chiavetta creata da `cargo nova usb`. **L'installazione sul disco richiede ancora UEFI.**
+- Riguarda solo la chiavetta creata da `cargo nova usb`. L'installazione sul disco è nella decisione [0362](0362-installazione-senza-uefi.md).
 - Senza UEFI non c'è `nova-boot-selector`: parte sempre la prima versione del sistema. Un aggiornamento installato nel secondo posto non viene avviato.
 - Limine per BIOS contiene un decodificatore di immagini derivato da codice CC-BY-3.0. Le immagini non vengono distribuite; prima di farlo vanno inclusi i suoi avvisi.
 - Il processore deve comunque essere a 64 bit.

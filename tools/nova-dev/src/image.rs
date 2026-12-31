@@ -372,7 +372,9 @@ impl Builder {
                     (config.as_path(), config_file),
                     (kernel.as_path(), KERNEL_FILE),
                 ];
-                let old_loader = (is_portable(scenario) && config_file == limine_file)
+                // Una versione installata deve poter partire anche senza firmware UEFI.
+                let has_limine = self.loader(scenario) == Loader::Limine;
+                let old_loader = (is_installed && has_limine)
                     .then(|| limine::old_program(&self.output_dir))
                     .transpose()?;
                 if let Some(old_loader) = &old_loader {
@@ -416,6 +418,10 @@ impl Builder {
                         (config.as_path(), config_file),
                         (kernel.as_path(), KERNEL_FILE),
                     ];
+                    if let Some(old_loader) = &old_loader {
+                        files.push((old_loader, OLD_BOOT_FILE));
+                        files.push((&config, OLD_LIMINE_FILE));
+                    }
                     let medium = medium.iter();
                     files.extend(medium.map(|(source, path, _)| (source.as_path(), *path)));
                     write_smaller(&medium_path(&image), INSTALLED_BYTES, &files)?;

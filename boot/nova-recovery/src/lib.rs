@@ -27,12 +27,15 @@ pub use nova_ext4_check::{
 };
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
-use nova_installer::{Area, Source, write_checked, write_system};
+use nova_installer::{Area, Source, old_start, write_checked, write_system};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Table};
 use nova_system_image::{BLOCK, Image};
 use nova_vfs::{FileSystem, Node};
 
 const SECTORS_PER_BLOCK: u64 = (BLOCK / SECTOR) as u64;
+
+/// Quante ne crea un'installazione.
+const PARTITIONS: usize = 7;
 
 /// Partizioni di un'installazione.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -329,11 +332,21 @@ pub fn switch<D: Disk>(disk: &mut D, report: &Report) -> Result<Version, Error> 
     Ok(state.system(slot).version)
 }
 
+/// Rende di nuovo avviabile un disco senza un programma di avvio, in un computer senza firmware UEFI. Se ce n'è uno non lo
+/// tocca: può essere di un altro sistema.
+pub fn restore_old_start<D: Disk>(disk: &mut D, program: &[u8]) -> Result<(), Error> {
+    if old_start::is_absent(disk)? {
+        old_start::write(disk, program)?;
+    }
+    Ok(())
+}
+
 /// Reinstalla il sistema da un'immagine firmata, di qualunque versione, e conserva i dati. Se lo stato è
 /// leggibile usa il posto della versione non attiva, che resta com'è fino alla fine; altrimenti il primo.
 ///
 /// Un'interruzione lascia il disco nella situazione di prima, a parte il posto di destinazione e il
-/// programma di scelta: si può ripetere. `content` e `progress` sono quelli di [`nova_installer::install`].
+/// programma di scelta: si può ripetere. Senza firmware UEFI si avvia solo il primo posto, quindi si usa sempre quello, e il
+/// disco non parte finché il lavoro non è finito. `content` e `progress` sono quelli di [`nova_installer::install`].
 pub fn reinstall<D: Disk>(
     disk: &mut D,
     report: &Report,
@@ -342,6 +355,9 @@ pub fn reinstall<D: Disk>(
     progress: impl FnMut(u64, u64),
 ) -> Result<Version, Error> {
     let previous = check(disk, report)?;
+    if let Some(program) = source.old_start {
+        return reinstall_first(disk, report, (source, program), content, progress);
+    }
     let target = previous.map_or(Slot::A, |state| state.active().other());
     let parts = report.parts.systems[target as usize];
     source.check(report.parts.efi, parts)?;
@@ -364,15 +380,49 @@ pub fn reinstall<D: Disk>(
             state.confirm(target)?;
             save(disk, report, &mut state)?;
         }
-        None => {
-            let systems = report.parts.systems.map(|parts| (parts[0].id, parts[1].id));
-            let mut state = State::new(systems, version, report.parts.data.id);
-            for _ in COPIES {
-                save(disk, report, &mut state)?;
-            }
-        }
+        None => begin(disk, report, version)?,
     }
     Ok(version)
+}
+
+/// Come [`reinstall`], per un computer senza firmware UEFI.
+fn reinstall_first<D: Disk>(
+    disk: &mut D,
+    report: &Report,
+    (source, program): (&Source<'_>, &[u8]),
+    content: impl FnMut(&mut [u8]) -> bool,
+    progress: impl FnMut(u64, u64),
+) -> Result<Version, Error> {
+    // Con altre partizioni il programma di avvio può essere quello di un altro sistema.
+    let is_shared = report.table.partitions.iter().flatten().count() > PARTITIONS;
+    let is_ours = old_start::is_absent(disk)? || old_start::is_present(disk, program)?;
+    if is_shared && !is_ours {
+        return Err(Error::NotAllowed);
+    }
+    let parts = report.parts.systems[Slot::A as usize];
+    source.check(report.parts.efi, parts)?;
+
+    old_start::clear(disk)?;
+    let mut area = &mut Area::new(disk, report.parts.state);
+    for copy in COPIES {
+        area.write(copy, &[0; SECTOR])?;
+    }
+    area.flush()?;
+    let version = write_system(disk, parts, source, content, progress)?;
+    write_checked(&mut Area::new(disk, report.parts.efi), source.efi)?;
+    begin(disk, report, version)?;
+    old_start::write(disk, program)?;
+    Ok(version)
+}
+
+/// Scrive lo stato di un disco con una sola versione, nel primo posto.
+fn begin<D: Disk>(disk: &mut D, report: &Report, version: Version) -> Result<(), Error> {
+    let systems = report.parts.systems.map(|parts| (parts[0].id, parts[1].id));
+    let mut state = State::new(systems, version, report.parts.data.id);
+    for _ in COPIES {
+        save(disk, report, &mut state)?;
+    }
+    Ok(())
 }
 
 /// Controlla che il disco sia ancora quello esaminato e che la tabella sia integra. Restituisce lo stato.

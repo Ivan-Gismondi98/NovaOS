@@ -1884,6 +1884,7 @@ fn prepare_desktop<'a>(
         | Script::Suspension(_)
         | Script::Setup
         | Script::SpokenSetup
+        | Script::OldSetup
         | Script::EncryptedSetup
         | Script::Repair
         | Script::EncryptedRepair

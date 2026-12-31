@@ -91,7 +91,7 @@ NOVA Browser è stato provato a mano in QEMU, partendo da una chiavetta completa
 
 ## Limiti attuali
 
-- Nei computer senza UEFI parte sempre la prima versione del sistema: gli aggiornamenti non hanno effetto. L'installazione sul disco richiede UEFI.
+- Nei computer senza UEFI parte sempre la prima versione del sistema: gli aggiornamenti non sono disponibili. Si può [installare sul disco](supporto.md#computer-senza-uefi) solo occupandolo tutto.
 - Lo spazio della chiavetta oltre la dimensione del file non si usa.
 - Il sistema è firmato con una chiave di prova: la chiavetta serve allo sviluppo e non va distribuita.
 - I dati sulla chiavetta non sono cifrati: chi la trova li può leggere.

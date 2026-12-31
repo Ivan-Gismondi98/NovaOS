@@ -203,6 +203,9 @@ pub enum Refusal {
     Partitions,
     /// Mancano identificatori diversi tra loro.
     Identifiers,
+    /// Il computer non ha il firmware UEFI, e può avviare un solo sistema per disco. Lo decide chi conosce il computer, non
+    /// [`Plan::new`].
+    Firmware,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,6 +318,11 @@ impl Plan {
                 .map(|(role, partition)| Step::Create { role, partition }),
         );
         steps
+    }
+
+    #[must_use]
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
     pub fn partitions(&self) -> impl Iterator<Item = (Role, Partition)> {

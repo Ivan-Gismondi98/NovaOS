@@ -31,6 +31,8 @@ impl Disk for Content {
 
 const FOLDERS: [&str; 3] = ["utenti", "programmi", "programmi/applicazioni"];
 
+const OLD_START: &[u8] = &[9; 700];
+
 fn key() -> PublicKey {
     SecretKey::new(&[7; 32]).public()
 }
@@ -40,7 +42,7 @@ fn numbers(length: usize) -> Vec<u8> {
 }
 
 fn medium(selector: &[u8], system: &[u8]) -> Content {
-    let mut content = build(key(), &FOLDERS, selector, system).unwrap();
+    let mut content = build(key(), &FOLDERS, [selector, OLD_START], system).unwrap();
     content.resize(content.len().next_multiple_of(SECTOR), 0);
     Content(content)
 }
@@ -56,6 +58,8 @@ fn everything_is_read_back() {
         (key(), &FOLDERS.map(String::from)[..])
     );
     assert!(medium.read_selector(&mut disk).unwrap() == selector);
+
+    assert_eq!(medium.read_old_start(&mut disk).unwrap(), OLD_START);
 
     let mut reader = medium.open_system(&mut disk);
     let mut found = Vec::new();
@@ -75,6 +79,9 @@ fn damage_is_found() {
     disk.0[MIB as usize + 2999] ^= 1;
     let result = medium.read_selector(&mut disk);
     assert_eq!(result, Err(Error::Damaged));
+    disk.0[2 * MIB as usize] ^= 1;
+    let result = medium.read_old_start(&mut disk);
+    assert_eq!(result, Err(Error::Damaged));
     for change in [0, 40, 200] {
         let mut disk = Content(disk.0.clone());
         disk.0[change] = 0xff;
@@ -87,7 +94,7 @@ fn damage_is_found() {
 #[test]
 fn wrong_folders_are_refused() {
     for folder in ["", "/", "a//b", "../a", "a/.", "a\nsistema = 3", "a\0b"] {
-        assert_eq!(build(key(), &[folder], &[1], &[1]), None, "{folder:?}");
+        assert_eq!(build(key(), &[folder], [&[1]; 2], &[1]), None, "{folder:?}");
     }
-    assert_eq!(build(key(), &["cartella"; 1000], &[1], &[1]), None);
+    assert_eq!(build(key(), &["cartella"; 1000], [&[1]; 2], &[1]), None);
 }

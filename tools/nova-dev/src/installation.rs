@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use nova_boot_slots::{Slot, State, Status};
 use nova_fat::FatFileSystem;
@@ -18,9 +18,11 @@ use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_vfs::{FileSystem, Kind, Name, Position};
 
 use crate::architecture::Architecture;
+use crate::check::wait_for;
 use crate::desktop::Script;
+use crate::qmp::{self, Qmp};
 use crate::scenario::{Devices, Medium};
-use crate::{Error, disk, encrypted, external, image, installed, volume};
+use crate::{Error, disk, encrypted, external, image, installed, limine, volume};
 
 const MIB: u64 = 1 << 20;
 const SECTORS_PER_MIB: u64 = MIB / SECTOR as u64;
@@ -139,6 +141,7 @@ impl Release {
             efi: &self.selector,
             head: &self.head,
             key: &volume::system_key().public(),
+            old_start: None,
         };
         let content = reader(&self.content);
         let mut source_of_noise = File::open("/dev/urandom")?;
@@ -189,10 +192,12 @@ pub(crate) fn create(
     )?;
     if devices.has_medium() {
         let system = [&release.head[..], &release.content].concat();
+        let output_dir = boot_image.parent().ok_or("percorso non valido")?;
+        let old_start = limine::old_start(output_dir)?;
         let content = nova_install_medium::build(
             volume::system_key().public(),
             &release.folders(),
-            &release.selector,
+            [&release.selector, &old_start],
             &system,
         );
         let content = content.ok_or("supporto non creato")?;
@@ -201,6 +206,8 @@ pub(crate) fn create(
             &fs::read(image::medium_path(boot_image))?,
             content,
         )?;
+        // Lo stesso supporto serve a tutti i computer.
+        limine::add_old_start(output_dir, &disk::path(directory, 1))?;
     }
 
     if matches!(devices, Devices::Blank(_)) && devices.has_assistant() {
@@ -236,7 +243,7 @@ pub(crate) fn create(
         Devices::Damaged(medium) => {
             // Vuoto, per i dati recuperati. L'assistente con le finestre non lo tocca, e copia su una chiavetta.
             create_disk(directory, RESCUE_DISK)?;
-            if medium == Medium::Disk {
+            if matches!(medium, Medium::Disk | Medium::Old) {
                 add_files(&mut disk)?;
             } else {
                 change_data(&mut disk, is_encrypted, add_letter)?;
@@ -269,6 +276,21 @@ pub(crate) fn open(path: &Path) -> Result<Image, Error> {
     let file = File::open(path)?;
     let sectors = file.metadata()?.len() / SECTOR as u64;
     Ok(Image { file, sectors })
+}
+
+pub(crate) fn open_to_change(path: &Path) -> Result<Image, Error> {
+    let file = File::options().read(true).write(true).open(path)?;
+    let sectors = file.metadata()?.len() / SECTOR as u64;
+    Ok(Image { file, sectors })
+}
+
+/// Senza firmware UEFI il computer parte solo dal primo disco: al prossimo avvio è quello interno, come se la persona avesse
+/// tolto il supporto.
+pub(crate) fn start_from_disk(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "Computer senza firmware UEFI", end)?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    qmp.ask(r#"{"execute":"qom-set","arguments":{"path":"/machine/peripheral/unita0","property":"bootindex","value":0}}"#)?;
+    Ok(())
 }
 
 /// Un disco vuoto. Il file occupa solo lo spazio delle parti scritte.
@@ -547,6 +569,7 @@ fn repair(disk: &mut Image, release: &Release) -> Result<(), Error> {
         efi: &release.selector,
         head: &release.head,
         key: &volume::system_key().public(),
+        old_start: None,
     };
     let system = reader(&release.content);
     nova_recovery::reinstall(disk, &report, &source, system, |_, _| ()).map_err(failed)?;

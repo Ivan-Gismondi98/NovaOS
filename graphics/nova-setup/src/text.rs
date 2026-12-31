@@ -116,6 +116,9 @@ pub(crate) fn explain(refusal: Refusal) -> String {
         ),
         Refusal::Table => "Sul disco non ci sono partizioni leggibili".into(),
         Refusal::Partitions => "Il disco ha già troppe partizioni".into(),
+        Refusal::Firmware => {
+            "Questo computer non ha il firmware UEFI: NOVA OS ha bisogno di tutto il disco".into()
+        }
         Refusal::Identifiers => "In questo momento non è possibile".into(),
     }
 }

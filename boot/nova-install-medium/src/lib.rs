@@ -1,7 +1,7 @@
 //! Supporto da cui si installa e si ripara NOVA OS.
 //!
 //! Una partizione di tipo [`MEDIUM_PARTITION`] contiene una descrizione in forma di testo, il programma di
-//! scelta della versione e un'immagine firmata del sistema, ognuno all'inizio di un MiB.
+//! scelta della versione, quello che lo sostituisce nei computer senza firmware UEFI e un'immagine firmata del sistema, ognuno all'inizio di un MiB.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -19,19 +19,19 @@ use nova_partition::{Guid, SECTOR};
 
 pub const MEDIUM_PARTITION: Guid = Guid::new(0x6b1f_3c52_9a0e_4d77_8f25_4e4f_5641_0003);
 
-const TITLE: &str = "NOVA OS, supporto di installazione 1";
+const TITLE: &str = "NOVA OS, supporto di installazione 2";
 /// Byte riservati alla descrizione.
 const DESCRIPTION: usize = 16 << 10;
 const MIB: u64 = 1 << 20;
-/// Byte del programma di scelta, che si legge tutto insieme.
-const MAX_SELECTOR: u64 = 32 * MIB;
+/// Byte di un programma, che si legge tutto insieme.
+const MAX_PROGRAM: u64 = 32 * MIB;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Disk,
     /// La descrizione manca o non è valida.
     Format,
-    /// Il programma di scelta è alterato.
+    /// Un programma è alterato.
     Damaged,
 }
 
@@ -47,19 +47,72 @@ pub struct Medium {
     pub key: PublicKey,
     /// Cartelle da creare tra i dati, ognuna dopo quella che la contiene.
     pub folders: Vec<String>,
-    /// Byte e impronta del programma di scelta.
-    selector: (u64, [u8; 32]),
+    /// Programma di scelta.
+    selector: Program,
+    /// Programma del primo settore, per i computer senza firmware UEFI.
+    old_start: Program,
     /// Byte dell'immagine del sistema.
     system: u64,
 }
 
+/// Byte e impronta di un programma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Program(u64, [u8; 32]);
+
+impl Program {
+    fn new(content: &[u8]) -> Self {
+        Self(content.len() as u64, fingerprint(content))
+    }
+
+    fn describe(&self, text: &mut String, name: &str) {
+        // Scrivere in una stringa non fallisce.
+        let _ = write!(text, "{name} = {}\nimpronta = ", self.0);
+        for byte in self.1 {
+            let _ = write!(text, "{byte:02x}");
+        }
+        text.push('\n');
+    }
+
+    fn parse(length: &str, fingerprint: &str) -> Option<Self> {
+        let length = length.parse().ok()?;
+        if length > MAX_PROGRAM || fingerprint.len() != 64 || !fingerprint.is_ascii() {
+            return None;
+        }
+        let mut bytes = [0; 32];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&fingerprint[2 * index..][..2], 16).ok()?;
+        }
+        Some(Self(length, bytes))
+    }
+
+    /// Lo legge da `start` e lo confronta con la descrizione.
+    fn read<D: Disk>(&self, disk: &mut D, start: u64) -> Result<Vec<u8>, Error> {
+        let Self(length, expected) = *self;
+        let length = usize::try_from(length).map_err(|_| Error::Format)?;
+        let mut content = vec![0; length.next_multiple_of(SECTOR)];
+        disk.read(start / SECTOR as u64, &mut content)?;
+        content.truncate(length);
+        if fingerprint(&content) == expected {
+            Ok(content)
+        } else {
+            Err(Error::Damaged)
+        }
+    }
+}
+
 /// Crea il contenuto della partizione. `None` se le cartelle hanno nomi non ammessi o sono troppe.
 #[must_use]
-pub fn build(key: PublicKey, folders: &[&str], selector: &[u8], system: &[u8]) -> Option<Vec<u8>> {
+pub fn build(
+    key: PublicKey,
+    folders: &[&str],
+    [selector, old_start]: [&[u8]; 2],
+    system: &[u8],
+) -> Option<Vec<u8>> {
     let medium = Medium {
         key,
         folders: folders.iter().map(|folder| (*folder).into()).collect(),
-        selector: (selector.len() as u64, fingerprint(selector)),
+        selector: Program::new(selector),
+        old_start: Program::new(old_start),
         system: system.len() as u64,
     };
     let mut content = medium.describe().into_bytes();
@@ -68,6 +121,8 @@ pub fn build(key: PublicKey, folders: &[&str], selector: &[u8], system: &[u8]) -
     }
     content.resize(MIB as usize, 0);
     content.extend(selector);
+    content.resize(usize::try_from(medium.old_start_position()).ok()?, 0);
+    content.extend(old_start);
     content.resize(usize::try_from(medium.system_start()).ok()?, 0);
     content.extend(system);
     Some(content)
@@ -83,16 +138,12 @@ impl Medium {
 
     /// Legge il programma di scelta e lo confronta con la descrizione.
     pub fn read_selector<D: Disk>(&self, disk: &mut D) -> Result<Vec<u8>, Error> {
-        let (length, expected) = self.selector;
-        let length = usize::try_from(length).map_err(|_| Error::Format)?;
-        let mut content = vec![0; length.next_multiple_of(SECTOR)];
-        disk.read(MIB / SECTOR as u64, &mut content)?;
-        content.truncate(length);
-        if fingerprint(&content) == expected {
-            Ok(content)
-        } else {
-            Err(Error::Damaged)
-        }
+        self.selector.read(disk, MIB)
+    }
+
+    /// Come [`Self::read_selector`], per il programma dei computer senza firmware UEFI.
+    pub fn read_old_start<D: Disk>(&self, disk: &mut D) -> Result<Vec<u8>, Error> {
+        self.old_start.read(disk, self.old_start_position())
     }
 
     /// Legge l'immagine del sistema dall'inizio.
@@ -106,20 +157,21 @@ impl Medium {
         }
     }
 
-    fn system_start(&self) -> u64 {
+    fn old_start_position(&self) -> u64 {
         MIB + self.selector.0.next_multiple_of(MIB)
+    }
+
+    fn system_start(&self) -> u64 {
+        self.old_start_position() + self.old_start.0.next_multiple_of(MIB)
     }
 
     fn describe(&self) -> String {
         let mut text = String::new();
-        let (length, fingerprint) = &self.selector;
         // Scrivere in una stringa non fallisce.
-        let _ = writeln!(text, "{TITLE}\nchiave = {}\nscelta = {length}", self.key);
-        let _ = write!(text, "impronta = ");
-        for byte in fingerprint {
-            let _ = write!(text, "{byte:02x}");
-        }
-        let _ = writeln!(text, "\nsistema = {}", self.system);
+        let _ = writeln!(text, "{TITLE}\nchiave = {}", self.key);
+        self.selector.describe(&mut text, "scelta");
+        self.old_start.describe(&mut text, "avvio");
+        let _ = writeln!(text, "sistema = {}", self.system);
         for folder in &self.folders {
             let _ = writeln!(text, "cartella = {folder}");
         }
@@ -133,17 +185,9 @@ impl Medium {
         }
         let mut value = |name: &str| lines.next()?.strip_prefix(name)?.strip_prefix(" = ");
         let key = PublicKey::parse(value("chiave")?)?;
-        let selector = value("scelta")?.parse().ok()?;
-        let fingerprint = value("impronta")?;
+        let selector = Program::parse(value("scelta")?, value("impronta")?)?;
+        let old_start = Program::parse(value("avvio")?, value("impronta")?)?;
         let system = value("sistema")?.parse().ok()?;
-        if selector > MAX_SELECTOR || fingerprint.len() != 64 || !fingerprint.is_ascii() {
-            return None;
-        }
-        let digits = |index: usize| u8::from_str_radix(&fingerprint[2 * index..][..2], 16).ok();
-        let mut bytes = [0; 32];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = digits(index)?;
-        }
         let folders = lines.map(|line| {
             let folder = line.strip_prefix("cartella = ")?;
             let is_valid = |name: &str| !matches!(name, "" | "." | "..") && !name.contains('\0');
@@ -152,7 +196,8 @@ impl Medium {
         Some(Self {
             key,
             folders: folders.collect::<Option<_>>()?,
-            selector: (selector, bytes),
+            selector,
+            old_start,
             system,
         })
     }
