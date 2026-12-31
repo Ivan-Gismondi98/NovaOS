@@ -104,7 +104,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 
 | Comando | Effetto |
 |---|---|
-| `cargo nova check` | Formattazione, clippy e test, con gli stessi comandi della CI |
+| `cargo nova check` | Formattazione, clippy e test, con gli stessi comandi della CI. Della grafica controlla formattazione e clippy: le sue prove si eseguono a parte |
 | `cargo nova build` | Compila strumento, librerie, kernel e programma UEFI |
 | `cargo nova test` | Esegue i test che girano su Linux |
 | `cargo nova image` | Crea l'immagine di uno scenario in `target/nova/` |

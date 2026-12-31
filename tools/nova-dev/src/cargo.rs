@@ -373,6 +373,25 @@ pub(crate) const BUILD_ARM64_UEFI: CargoArgs = &[
 
 pub(crate) const CHECK: &[CargoArgs] = &[
     &["fmt", "--all", "--check"],
+    // Le finestre e la scrivania sono un progetto a parte, con le proprie dipendenze.
+    &[
+        "fmt",
+        "--manifest-path",
+        "graphics/Cargo.toml",
+        "--all",
+        "--check",
+    ],
+    &[
+        "clippy",
+        "--manifest-path",
+        "graphics/Cargo.toml",
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ],
     &[
         "clippy",
         "--workspace",
@@ -975,6 +994,8 @@ pub(crate) fn run_all(commands: &[CargoArgs]) -> Result<(), Error> {
         };
         let status = command
             .args(*args)
+            // I percorsi dei comandi partono da qui.
+            .current_dir(progress::root())
             .status()
             .map_err(|error| format!("impossibile avviare cargo: {error}"))?;
         if !status.success() {
