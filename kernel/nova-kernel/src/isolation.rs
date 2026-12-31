@@ -1,4 +1,5 @@
-//! Isolamento della memoria dai dispositivi, con l'unità del computer (IOMMU): Intel VT-d o AMD-Vi.
+//! Isolamento della memoria dai dispositivi, con l'unità del computer (IOMMU): Intel VT-d, AMD-Vi
+//! o Arm SMMUv3.
 //!
 //! Quando l'unità è attiva un dispositivo raggiunge soltanto le pagine condivise dal suo driver e
 //! genera soltanto gli interrupt assegnati. Tutto il resto è vietato, anche ai dispositivi che
@@ -6,6 +7,7 @@
 
 mod amd;
 mod intel;
+mod smmu;
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -16,15 +18,16 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
 use nova_abi::CallError;
-use nova_acpi::{DeviceIsolation, Vendor};
+use nova_acpi::{DeviceIsolation, MessageRoutes, Vendor};
 use nova_boot_protocol::{BootInfo, RegionKind};
 use nova_hal::{InterruptMessage, Lock};
 use nova_iommu::{Domain, Fault, Format};
 use nova_memory::Budget;
 
+use crate::acpi::AcpiTables;
 use crate::device::{self, Route};
 use crate::memory::{self, ContiguousPages, MemoryError, TablePages};
-use crate::messages;
+use crate::messages::{self, DeviceNumbers};
 use crate::time;
 
 static UNITS: Lock<Option<Units>> = Lock::new(None);
@@ -48,6 +51,9 @@ struct Layout {
     needs_flush: bool,
     /// Domini utilizzabili, da zero escluso a questo valore escluso.
     domains: u32,
+    /// Pagina di registri che ogni dispositivo raggiunge per inviare interrupt, se per l'unità sono scritture come le
+    /// altre.
+    messages: Option<u64>,
 }
 
 /// Ciò che cambia da un produttore all'altro. I dispositivi si indicano con `source`, il loro numero sul bus, e i
@@ -127,6 +133,40 @@ impl Units {
         Some(units)
     }
 
+    /// Come [`Self::new`], per le unità descritte insieme agli interrupt: quelle dei computer ARM64.
+    fn from_routes(routes: &MessageRoutes<'_>) -> Option<Self> {
+        if routes.has_reserved_memory() {
+            println!("  aree riservate dal firmware non gestite");
+            return None;
+        }
+        let mut found: Vec<u64> = Vec::new();
+        let mut owners = Vec::new();
+        for route in &device::routes().0 {
+            let Some(unit) = routes.isolation_of(route.source) else {
+                if route.is_bridge {
+                    continue;
+                }
+                return None;
+            };
+            let mut known = found.iter();
+            let index = known.position(|registers| *registers == unit.registers);
+            owners.push((route.source, index.unwrap_or(found.len())));
+            if index.is_none() {
+                found.push(unit.registers);
+            }
+        }
+        let list = found.iter().map(|registers| {
+            let numbers = DeviceNumbers::new(|source| {
+                let route = routes.isolation_of(source)?;
+                (route.registers == *registers).then_some(route.device)
+            });
+            let unit: Box<dyn Unit> = Box::new(smmu::Smmu::new(*registers, numbers)?);
+            Some(unit)
+        });
+        let list: Vec<_> = list.collect::<Option<_>>()?;
+        (!list.is_empty()).then_some(Self { list, owners })
+    }
+
     /// Lascia al dispositivo le aree che il firmware gli ha riservato, finché non lo usa un driver. Non viene mai
     /// concessa memoria del kernel o dei programmi, anche se il firmware la indica.
     fn keep_reserved(
@@ -189,9 +229,15 @@ impl Layout {
             return Err(CallError::Busy);
         }
         let mut tables = TablePages::new(budget, self.needs_flush);
-        Domain::new(self.format, self.levels, self.has_large_pages, &mut tables)
-            .map(|domain| (domain, tables))
-            .map_err(|_| CallError::Memory)
+        let domain = Domain::new(self.format, self.levels, self.has_large_pages, &mut tables)
+            .map_err(|_| CallError::Memory)?;
+        if let Some(page) = self.messages
+            && domain.allow_registers(page, &mut tables).is_err()
+        {
+            domain.destroy(&mut tables);
+            return Err(CallError::Memory);
+        }
+        Ok((domain, tables))
     }
 }
 
@@ -270,8 +316,13 @@ impl Registers {
 
 /// Attiva l'isolamento, se il computer lo offre per tutti i dispositivi. Uno escluso resterebbe libero senza che
 /// nessuno lo sappia. L'accesso alla memoria deve essere già spento, tranne che per le schede grafiche.
-pub(crate) fn init(isolation: Option<DeviceIsolation<'_>>, info: &BootInfo<'_>) {
-    let Some(mut units) = isolation.and_then(|isolation| Units::new(&isolation, info)) else {
+pub(crate) fn init(tables: &AcpiTables<'_>, info: &BootInfo<'_>) {
+    let units = match (&tables.isolation, &tables.message_routes) {
+        (Some(isolation), _) => Units::new(isolation, info),
+        (None, Some(routes)) => Units::from_routes(routes),
+        (None, None) => None,
+    };
+    let Some(mut units) = units else {
         println!("Isolamento dei dispositivi: assente, i driver devono essere fidati");
         return;
     };
