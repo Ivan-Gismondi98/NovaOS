@@ -1,13 +1,14 @@
 //! Cornici delle finestre: ombra, barra del titolo, pulsanti e bordo.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use nova_renderer::{NoIcons, Target, VelloEngine};
 use nova_theme::{Color, ResolvedTheme, TextStyle, base};
 use nova_ui_core::{Command, Paint, Point, Rect, Scene, fit};
-use nova_window_manager::{Part, Style, TitleButtons};
+use nova_window_manager::{DrawnTitle, Part, Style, TitleButtons};
 
 use crate::Zone;
 use crate::blend::PIXEL;
@@ -84,6 +85,8 @@ pub fn style(theme: &ResolvedTheme) -> Style {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Look {
     pub(crate) title: String,
+    /// Disegnato dalla scrivania: si usa al posto di `title`.
+    pub(crate) drawn: Option<Arc<DrawnTitle>>,
     /// Finestra intera, con la barra del titolo.
     pub(crate) width: i32,
     pub(crate) height: i32,
@@ -188,7 +191,8 @@ impl Metrics<'_> {
         let margin = self.margin(&look);
         let mut strips = Vec::new();
         for zone in self.zones(&look) {
-            let pixels = draw(painter, &scene, zone.moved(margin, margin), 1.0)?;
+            let mut pixels = draw(painter, &scene, zone.moved(margin, margin), 1.0)?;
+            self.stamp(&look, zone, &mut pixels);
             strips.push(Strip::new(zone, &pixels));
         }
         let radius = self.radius(&look);
@@ -235,7 +239,8 @@ impl Metrics<'_> {
         };
         let margin = self.margin(look);
         let scene = self.scene(look, painter);
-        let pixels = draw(painter, &scene, strip.zone.moved(margin, margin), 1.0)?;
+        let mut pixels = draw(painter, &scene, strip.zone.moved(margin, margin), 1.0)?;
+        self.stamp(look, strip.zone, &mut pixels);
         *strip = Strip::new(strip.zone, &pixels);
         frame.look = same;
         Ok(Some(self.buttons_zone(look)))
@@ -271,12 +276,9 @@ impl Metrics<'_> {
         });
         commands.push(fill(colors.surface.with_opacity(theme.materials.window)));
         commands.push(fill(colors.titlebar.with_opacity(theme.materials.tint)));
-        let color = if look.is_focused {
-            colors.text
-        } else {
-            colors.text_secondary
-        };
-        self.title(look, bar, color, painter, &mut commands);
+        if look.drawn.is_none() {
+            self.title(look, bar, painter, &mut commands);
+        }
         self.buttons(look, bar, &mut commands);
         commands.push(Command::PopClip);
         if !look.is_maximized {
@@ -290,29 +292,81 @@ impl Metrics<'_> {
         Scene { commands }
     }
 
-    fn title(
-        &self,
-        look: &Look,
-        bar: Rect,
-        color: Color,
-        painter: &VelloEngine,
-        commands: &mut Vec<Command>,
-    ) {
+    fn title_color(&self, look: &Look) -> Color {
+        let colors = self.theme.theme.colors;
+        if look.is_focused {
+            colors.text
+        } else {
+            colors.text_secondary
+        }
+    }
+
+    /// Altezza di una riga di titolo, in pixel.
+    pub(crate) fn title_line(&self) -> i32 {
         let text = self.theme.text(base::TYPE_LABEL);
-        let text = TextStyle {
-            size: text.size * self.scale,
-            line_height: text.line_height * self.scale,
-            ..text
-        };
+        libm::ceilf(text.line_height * self.scale) as i32
+    }
+
+    /// Dove comincia il titolo rispetto alla finestra, e quanto può essere largo.
+    fn title_span(&self, look: &Look) -> (f32, f32) {
         let padding = base::SPACE_3 * self.scale;
         let buttons = style(self.theme).buttons_width() as f32 * self.scale;
-        let free = bar.width - buttons - 2.0 * padding;
+        let free = look.width as f32 - buttons - 2.0 * padding;
         // Il margine dei pulsanti li separa già dal titolo.
         let start = if look.has_buttons_on_right {
             padding
         } else {
             buttons + base::SPACE_1 * self.scale
         };
+        (start, free)
+    }
+
+    /// Aggiunge ai pixel di `zone` il titolo disegnato dalla scrivania. Se è troppo largo svanisce verso la fine.
+    fn stamp(&self, look: &Look, zone: Zone, pixels: &mut [u8]) {
+        let Some(drawn) = &look.drawn else {
+            return;
+        };
+        let (width, height) = (i32::from(drawn.width), i32::from(drawn.height));
+        let (start, free) = self.title_span(look);
+        let (left, free) = (libm::roundf(start) as i32, free as i32);
+        let top = (look.title_height - height) / 2;
+        let shown = Zone::new(left, top, left + width.min(free), top + height);
+        let bar = Zone::new(0, 0, look.width, look.title_height);
+        let Some(shown) = shown
+            .intersection(zone)
+            .and_then(|shown| shown.intersection(bar))
+        else {
+            return;
+        };
+        let fade = if width > free { height.min(free) } else { 0 };
+        let Color { r, g, b, a } = self.title_color(look);
+        for y in shown.top..shown.bottom {
+            let source = ((y - top) * width - left) as usize;
+            let row = ((y - zone.top) * zone.width() - zone.left) as usize;
+            for x in shown.left..shown.right {
+                let mut coverage = u32::from(drawn.coverage[source.wrapping_add(x as usize)]);
+                let rest = left + free - x;
+                if rest < fade {
+                    coverage = coverage * rest as u32 / fade as u32;
+                }
+                let coverage = (coverage * u32::from(a) + 127) / 255;
+                let place = row.wrapping_add(x as usize) * PIXEL;
+                for (value, color) in pixels[place..place + PIXEL].iter_mut().zip([r, g, b, 255]) {
+                    let sum = u32::from(color) * coverage + u32::from(*value) * (255 - coverage);
+                    *value = ((sum + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+
+    fn title(&self, look: &Look, bar: Rect, painter: &VelloEngine, commands: &mut Vec<Command>) {
+        let text = self.theme.text(base::TYPE_LABEL);
+        let text = TextStyle {
+            size: text.size * self.scale,
+            line_height: text.line_height * self.scale,
+            ..text
+        };
+        let (start, free) = self.title_span(look);
         let title = fit(painter, &look.title, text, free);
         if !title.is_empty() {
             commands.push(Command::Text {
@@ -320,7 +374,7 @@ impl Metrics<'_> {
                 x: bar.x + start,
                 y: bar.y + (bar.height - text.line_height) / 2.0,
                 style: text,
-                color,
+                color: self.title_color(look),
             });
         }
     }
@@ -528,6 +582,72 @@ mod tests {
 
     use super::*;
 
+    /// Il titolo della scrivania ha il colore del tema, sta dentro alla barra e svanisce se è troppo largo.
+    #[test]
+    fn drawn_titles_stay_in_the_bar() {
+        let noon = MinuteOfDay::new(12, 0).unwrap();
+        let theme = Preferences::default().resolve(themes::ALL, noon).unwrap();
+        let metrics = Metrics {
+            theme: &theme,
+            scale: 1.0,
+        };
+        let height = metrics.title_line();
+        let look = |width: i32, drawn: u16| Look {
+            title: "東京".into(),
+            drawn: Some(Arc::new(DrawnTitle {
+                scale: nova_display_protocol::Scale::NORMAL,
+                width: drawn,
+                height: height as u16,
+                coverage: vec![255; usize::from(drawn) * height as usize],
+            })),
+            width,
+            height: 300,
+            title_height: 40,
+            is_focused: true,
+            is_maximized: false,
+            is_full_screen: false,
+            buttons: TitleButtons::default(),
+            has_buttons_on_right: false,
+        };
+        let Color { r, g, b, .. } = theme.theme.colors.text;
+        // Contiene la barra del titolo e un margine, come la prima parte di una cornice.
+        let paint = |look: &Look| {
+            let zone = Zone::new(-10, -10, look.width + 10, look.title_height);
+            let mut pixels = vec![0; (zone.width() * zone.height()) as usize * PIXEL];
+            metrics.stamp(look, zone, &mut pixels);
+            move |x: i32, y: i32| {
+                let place = ((y - zone.top) * zone.width() + x - zone.left) as usize * PIXEL;
+                <[u8; PIXEL]>::try_from(&pixels[place..place + PIXEL]).unwrap()
+            }
+        };
+        let top = (40 - height) / 2;
+
+        let short = look(400, 50);
+        let left = libm::roundf(metrics.title_span(&short).0) as i32;
+        let pixel = paint(&short);
+        for (x, y) in [(left, top), (left + 49, top + height - 1)] {
+            assert_eq!(pixel(x, y), [r, g, b, 255], "{x} {y}");
+        }
+        for (x, y) in [
+            (left - 1, 20),
+            (left + 50, 20),
+            (left, top - 1),
+            (left, top + height),
+        ] {
+            assert_eq!(pixel(x, y), [0; 4], "{x} {y}");
+        }
+
+        let long = look(400, 1000);
+        let end = left + metrics.title_span(&long).1 as i32;
+        let pixel = paint(&long);
+        assert_eq!(pixel(end - height - 1, 20)[3], 255);
+        assert!(pixel(end - height / 2, 20)[3] < 160);
+        assert_eq!(pixel(end, 20), [0; 4]);
+
+        // Non c'è posto nemmeno per i pulsanti.
+        paint(&look(20, 1000));
+    }
+
     /// Un programma può chiedere molte finestre larghissime: le loro cornici non devono esaurire la memoria
     /// del servizio.
     #[test]
@@ -540,6 +660,7 @@ mod tests {
         };
         let look = Look {
             title: "Un titolo di lunghezza ordinaria".into(),
+            drawn: None,
             width: 8192,
             height: 8192,
             title_height: 88,

@@ -318,7 +318,7 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: tastiere ebraica e araba, con testo, cursore e selezione da destra a sinistra
 - QEMU, `caratteri`: pacchetti di caratteri da installare a parte, letti una volta e prestati a tutte le applicazioni
 - QEMU, `scritture`: testi cinesi, giapponesi e coreani nelle finestre delle applicazioni
-- da fare: testi cinesi, giapponesi e coreani nei titoli delle finestre, nella scrivania e nel terminale
+- QEMU, `scritture-scrivania`: testi cinesi, giapponesi e coreani nei titoli delle finestre, nella scrivania e nel terminale
 - da fare: scrittura di cinese, giapponese e coreano
 - QEMU, `gesti`: velocità del puntatore a scelta dell'utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date

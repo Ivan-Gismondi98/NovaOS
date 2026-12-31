@@ -9,7 +9,7 @@ use std::{env, fs};
 
 use nova_app_protocol::{Controls, FilesPage, Network, Opening, System, Volume};
 use nova_assistant::NovaAssistant;
-use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State, WifiChange};
+use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State, Titles, WifiChange};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
@@ -272,6 +272,7 @@ struct Shell {
     /// Dock che l'utente sta provando.
     preview: Option<DockLook>,
     last_window: u32,
+    titles: Titles,
 }
 
 impl Shell {
@@ -972,6 +973,7 @@ impl Session {
             style: None,
             preview: None,
             last_window: 0,
+            titles: Titles::new(extra_fonts()?.to_vec(), true),
         });
         Ok(())
     }
@@ -1339,6 +1341,15 @@ impl Session {
         while let Some(news) = self.desk.windows.news(client) {
             self.desk.windows.news_sent(client, &news);
             self.state.apply(news);
+        }
+        if let Some((bar, ..)) = &shell.parts[Part::Bar as usize] {
+            let style = bar.view.theme().text(nova_ui::theme::base::TYPE_LABEL);
+            for (image, coverage) in shell.titles.draw(self.state.windows(), style) {
+                self.desk
+                    .windows
+                    .draw_title(client, &image, || coverage)
+                    .map_err(|_| "titolo rifiutato")?;
+            }
         }
         // La macchina virtuale si guarda quando le icone del dock sono ferme.
         self.state.end_zoom();

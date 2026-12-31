@@ -30,6 +30,7 @@ mod permissions;
 mod program;
 mod search;
 mod state;
+mod titles;
 mod updates;
 #[cfg(target_os = "nova")]
 mod updates_link;
@@ -59,5 +60,6 @@ pub use peek::PEEK;
 pub use program::{Options, run};
 pub use search::search;
 pub use state::{Command, End, Face, Menu, State};
+pub use titles::Titles;
 pub use vpn::{VpnChange, Vpns};
 pub use wifi::{Wifi, WifiChange};

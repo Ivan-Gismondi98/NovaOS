@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 42% fatto, 58% da fare.**
 
-Su 368 voci, 8 sono complete, 307 funzionano solo in QEMU e 53 sono da fare.
+Su 368 voci, 8 sono complete, 308 funzionano solo in QEMU e 52 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 368 voci, 8 sono complete, 307 funzionano solo in QEMU e 53 sono da fare.
 | 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 43% | 0 | 19 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 93 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 47% | 0 | 94 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 39% | 0 | 22 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
@@ -604,7 +604,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Un amministratore la installa dalle Impostazioni, da un file: prima vede versione, firma e permessi, poi conferma con la password. Nello stesso posto si aggiorna e si rimuove.
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
-- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi cinesi, giapponesi e coreani si leggono così nelle finestre delle applicazioni, nella scrivania e in RustyTerminal; non ancora nei titoli delle finestre.
+- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi cinesi, giapponesi e coreani si leggono così nelle finestre delle applicazioni e nei loro titoli, nella scrivania e in RustyTerminal.
 - Quando la memoria sta finendo le applicazioni aperte liberano ciò che possono preparare di nuovo, prima quelle nascoste. Nessuna viene chiusa: se non basta, una notifica dice quali ne usano di più. In QEMU, con 918 MiB, si apre così una finestra che prima veniva rifiutata.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`. Lo stesso progetto si compila per i processori x86-64 e ARM64, e un computer rifiuta il pacchetto dell'altro.
@@ -615,7 +615,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 
 ![Finestra «Scritture» su NOVA OS, con lo stesso testo in giapponese, cinese semplificato, cinese tradizionale e coreano](docs/design/prototipo/nova-os-scritture.jpg)
 
-![RustyTerminal su NOVA OS con nomi di file e testi in giapponese, cinese e coreano, allineati in colonna](docs/design/prototipo/nova-os-scritture-terminale.jpg)
+![RustyTerminal su NOVA OS con titolo, nomi di file e testi in giapponese, cinese e coreano](docs/design/prototipo/nova-os-scritture-terminale.jpg)
 
 *Schermata reale in QEMU, scenario `scritture`: i caratteri arrivano dai pacchetti installati, non dal sistema.*
 
