@@ -695,6 +695,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 *Schermata reale in QEMU.*
 
 - programmi [formati da più processi](docs/compat/programmi-linux.md#programmi-che-collaborano), che si scambiano messaggi con file allegati, usano la stessa memoria e si attendono a vicenda. Li usano RSCode, VSCodium e Brave. Un'applicazione non vede mai i messaggi e la memoria di un'altra;
+- programmi con più thread [sullo stesso file](docs/decisions/0361-attese-del-disco-nei-programmi-linux.md): in QEMU scritture, letture e aggiunte grandi fatte insieme non si mescolano e non finiscono nel file sbagliato;
 - programmi che chiudono i propri processi [senza permessi](docs/compat/programmi-linux.md#processi-senza-permessi), come fa Chromium per leggere le pagine. In QEMU VSCodium e Brave funzionano con questa protezione accesa;
 - [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
 

@@ -155,6 +155,17 @@ pub(crate) struct Open {
     pub(crate) operations: [Cell<u64>; 2],
     /// Aperto da chi ha avviato questo processo, e poi riaperto qui.
     is_inherited: Cell<bool>,
+    /// Chi attende la posizione, che appartiene a una chiamata per volta. `None` se è libera.
+    position_waiters: RefCell<Option<Vec<Rc<nova_rt::ipc::Event>>>>,
+}
+
+/// File usato da una chiamata che attende senza il blocco. Resta lo stesso anche se un altro thread intanto lo chiude, o dà
+/// il suo numero a un altro.
+pub(crate) struct Held {
+    index: usize,
+    open: Rc<Open>,
+    /// Posizione all'inizio della chiamata, se la usa: fino alla fine nessun altro thread la cambia.
+    start: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -363,6 +374,7 @@ impl Files {
                         path: TERMINAL.to_vec(),
                         flags: Cell::new(flags::READ_WRITE),
                         operations: Default::default(),
+                        position_waiters: RefCell::default(),
                         is_inherited: Cell::new(false),
                     }),
                     closes_on_exec: false,
@@ -418,7 +430,69 @@ impl Files {
     }
 
     pub(crate) fn get(&self, file: u64) -> Result<Rc<Open>, Errno> {
-        self.slot(file).map(|slot| Rc::clone(&slot.open))
+        match &self.turn.borrow().held {
+            Some(held) if held.index == index(file) => Ok(Rc::clone(&held.open)),
+            _ => self.slot(file).map(|slot| Rc::clone(&slot.open)),
+        }
+    }
+
+    /// La chiamata attuale comincia, o riprende, a usare un file. Restituisce falso se deve attenderne la posizione.
+    pub(crate) fn hold(&self, file: u64, uses_position: bool) -> bool {
+        let turn = &mut *self.turn.borrow_mut();
+        if turn.held.is_none()
+            && let Ok(slot) = self.slot(file)
+        {
+            turn.held = Some(Held {
+                index: index(file),
+                open: Rc::clone(&slot.open),
+                start: None,
+            });
+        }
+        let Some(held) = &mut turn.held else {
+            return true;
+        };
+        if !uses_position || held.start.is_some() {
+            return true;
+        }
+        let open = Rc::clone(&held.open);
+        let waiters = &mut *open.position_waiters.borrow_mut();
+        if let Some(waiters) = waiters {
+            let Some(waker) = turn.wait_for_another() else {
+                return true;
+            };
+            if !waiters.iter().any(|waiter| Rc::ptr_eq(waiter, &waker)) {
+                waiters.push(waker);
+            }
+            return false;
+        }
+        *waiters = Some(Vec::new());
+        held.start = Some(open.position());
+        true
+    }
+
+    /// La chiamata va ripetuta: la posizione torna quella iniziale.
+    pub(crate) fn rewind(&self, turn: &Turn) {
+        if let Some(Held { open, start, .. }) = &turn.held
+            && let (Source::File { position, .. }, Some(start)) = (&open.source, start)
+        {
+            position.set(*start);
+        }
+    }
+
+    /// La chiamata è finita.
+    pub(crate) fn let_go(&mut self, turn: &mut Turn) {
+        let Some(Held { open, start, .. }) = turn.held.take() else {
+            return;
+        };
+        if start.is_some() {
+            for waiter in open.position_waiters.take().into_iter().flatten() {
+                let _ = waiter.signal();
+            }
+        }
+        // Un altro thread l'ha chiuso nel frattempo.
+        if Rc::strong_count(&open) == 1 {
+            self.release(open);
+        }
     }
 
     /// Primo descrittore libero da `first` in poi.
@@ -810,6 +884,7 @@ impl Files {
             path,
             flags: Cell::new(access | options & (flags::APPEND | flags::NO_WAIT)),
             operations: Default::default(),
+            position_waiters: RefCell::default(),
             is_inherited: Cell::new(false),
         });
         if has(flags::DIRECTORY) && !matches!(open.source, Source::Directory { .. }) {
@@ -986,38 +1061,12 @@ impl Files {
                 number,
                 position,
             } => {
-                let start = self.advance(position, target.len());
-                let result = self.read_file(*folder, *number, start, target);
-                self.settle(position, start, target.len(), result)
+                let start = position.get();
+                let count = self.read_file(*folder, *number, start, target)?;
+                position.set(start + count as u64);
+                Ok(count)
             }
         }
-    }
-
-    /// Posizione da cui comincia un trasferimento. Chi usa lo stesso file nel frattempo parte da dove questo finirà.
-    fn advance(&self, position: &Cell<u64>, length: usize) -> u64 {
-        self.turn.borrow_mut().remember(|| {
-            let start = position.get();
-            position.set(start + length as u64);
-            start
-        })
-    }
-
-    /// Corregge la posizione se il trasferimento è finito prima.
-    fn settle(
-        &self,
-        position: &Cell<u64>,
-        start: u64,
-        length: usize,
-        result: Result<usize, Errno>,
-    ) -> Result<usize, Errno> {
-        let count = *result.as_ref().unwrap_or(&0);
-        if count < length
-            && !self.turn.borrow().is_waiting()
-            && position.get() == start + length as u64
-        {
-            position.set(start + count as u64);
-        }
-        result
     }
 
     /// Legge finché c'è contenuto: il servizio limita ogni trasferimento.
@@ -1281,6 +1330,7 @@ impl Files {
                     path: TERMINAL.to_vec(),
                     flags: slot.open.flags.clone(),
                     operations: Default::default(),
+                    position_waiters: RefCell::default(),
                     is_inherited: Cell::new(false),
                 });
             }
@@ -1428,13 +1478,12 @@ impl Files {
                 number,
                 position,
             } => {
-                if open.flags.get() & flags::APPEND == 0 {
-                    let start = self.advance(position, source.len());
-                    let result = self.write_file(*folder, *number, start, source);
-                    return self.settle(position, start, source.len(), result);
-                }
-                let start = self.advance(position, 0);
+                let start = position.get();
                 let count = self.write_file(*folder, *number, start, source)?;
+                if !open.appends() {
+                    position.set(start + count as u64);
+                    return Ok(count);
+                }
                 let info = self.folders[*folder].info(*number);
                 position.set(info.map_err(convert)?.length);
                 Ok(count)
@@ -2307,6 +2356,7 @@ impl Open {
             path: Vec::new(),
             flags: Cell::new(flags),
             operations: Default::default(),
+            position_waiters: RefCell::default(),
             is_inherited: Cell::new(false),
         })
     }
@@ -2399,6 +2449,18 @@ impl Open {
     /// Una chiamata attende i dati o lo spazio che mancano.
     pub(crate) fn waits(&self) -> bool {
         self.flags.get() & flags::NO_WAIT == 0
+    }
+
+    /// Ogni scrittura va in fondo al file.
+    pub(crate) fn appends(&self) -> bool {
+        self.flags.get() & flags::APPEND != 0
+    }
+
+    fn position(&self) -> u64 {
+        match &self.source {
+            Source::File { position, .. } => position.get(),
+            _ => 0,
+        }
     }
 
     pub(crate) fn flags(&self) -> u64 {
