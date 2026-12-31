@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 5:00**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 5:30**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **42,5% fatto.** Su 368 voci, 8 sono complete, 306 funzionano solo in QEMU e valgono metà, 54 sono da fare.
+- **42,7% fatto.** Su 368 voci, 8 sono complete, 307 funzionano solo in QEMU e valgono metà, 53 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -27,7 +27,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 14 | Pacchetti e aggiornamenti | 42% |
 | 14B | Compatibilità con Linux | 37% |
 | 15 | Installazione, riparazione e copie | 44% |
-| 16 | Browser e password | 45% |
+| 16 | Browser e password | 47% |
 | 17 | AI facoltativa | 38% |
 | 18 | ARM64 | 40% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
@@ -81,7 +81,6 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 |---|---|---:|
 | AI nel cloud | 17 | 0,46 |
 | ARM64: sospensione | 18 | 0,31 |
-| Gli altri permessi per sito | 16 | 0,26 |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
 | Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
