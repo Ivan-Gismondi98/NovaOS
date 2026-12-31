@@ -507,9 +507,10 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0355](0355-chiave-del-disco-in-un-processo.md) | La chiave del disco in un processo a parte | Piano approvato, dettagli da rivedere |
 | [0356](0356-pagine-gia-usate.md) | Le pagine già usate si riassegnano per prime | Da rivedere |
 | [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
+| [0358](0358-consigli-con-regole-fisse.md) | Consigli su risorse e sicurezza con regole fisse | Da rivedere |
+| [0359](0359-password-di-rustyvault-nel-browser.md) | Password di RustyVault in NOVA Browser, da una finestra di sistema e solo per lo stesso sito | Da rivedere |
 | [0360](0360-nome-del-sito-nascosto.md) | Nome del sito nascosto a chi osserva la rete, se il sito lo permette | Da rivedere |
 | [0361](0361-attese-del-disco-nei-programmi-linux.md) | Programmi Linux: un thread che aspetta il disco non ferma gli altri | Da rivedere |
-| [0358](0358-consigli-con-regole-fisse.md) | Consigli su risorse e sicurezza con regole fisse | Da rivedere |
 | [0362](0362-installazione-senza-uefi.md) | Installazione sul disco dei computer senza UEFI: tutto il disco, una sola versione, niente aggiornamenti | Da rivedere |
 | [0363](0363-servizi-delle-applicazioni.md) | Servizi scritti da chi sviluppa, usati dalle applicazioni che li richiedono | Da rivedere |
 | [0364](0364-servizio-dei-file-piu-pronto.md) | Il servizio dei file serve solo chi chiede e ricorda ciò che ha appena letto | Da rivedere |

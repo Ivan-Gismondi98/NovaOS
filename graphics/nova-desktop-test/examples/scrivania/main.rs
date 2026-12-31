@@ -1139,6 +1139,90 @@ fn mario_vault(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Conserva una password in RustyVault e la usa in una pagina di NOVA Browser: solo in quella del suo sito, e solo dove
+/// clicca lui.
+fn mario_password(session: &mut Session) -> Outcome {
+    const PASSWORD: &str = "cavallo batteria graffetta";
+    const CHOOSE: &str = "Usa una password di RustyVault";
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyVault")?;
+    session.look("archivio-nuovo")?;
+    session.write(PASSWORD)?;
+    session.reach(Role::TextField, "Ripetila")?;
+    session.look("prima-scritta")?;
+    session.write(PASSWORD)?;
+    session.look("due-scritte")?;
+    session.key(ENTER)?;
+    session.expect_work();
+    session.look("chiave")?;
+    session.click_in(Role::Button, "L'ho scritta")?;
+    session.look("senza-voci")?;
+    session.click_in(Role::Button, "Nuova")?;
+    session.look("voce-nuova")?;
+    session.write("negozio")?;
+    session.reach(Role::TextField, "Sito, come https://esempio.it")?;
+    session.look("sito")?;
+    session.write("negozio.prova")?;
+    session.reach(Role::TextField, "Nome utente")?;
+    session.look("nome-utente")?;
+    session.write("mario")?;
+    session.reach(Role::TextField, "Password")?;
+    session.look("password")?;
+    session.write("zattera verde fiume")?;
+    session.look("scritta")?;
+    session.key(ENTER)?;
+    session.look("conservata")?;
+    session.close_window()?;
+    session.look("archivio-chiuso")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    // Nell'emulazione sono più lenti dell'attesa massima: aprire subito una pagina li farebbe perdere.
+    session.line("attendi-con-calma Programmi del motore conservati");
+    open_site(session, "negozio.prova/entra", "Entra - ", "modulo")?;
+    session.click_in(Role::Button, CHOOSE)?;
+    session.look("password-principale")?;
+    session.write(PASSWORD)?;
+    session.look("principale-scritta")?;
+    session.key(ENTER)?;
+    session.expect_work();
+    session.look("voci")?;
+    session.click_in(Role::Button, "Usa «mario»")?;
+    session.look("scelta")?;
+    session.click_page((120, 88))?;
+    session.browse("Entra - ")?;
+    session.look("campo-nome")?;
+    session.click_in(Role::Button, "Metti il nome")?;
+    session.browse("Entra - ")?;
+    session.look("nome")?;
+    session.click_page((300, 88))?;
+    session.browse("Entra - ")?;
+    session.look("campo-password")?;
+    session.click_in(Role::Button, "Metti la password")?;
+    session.browse("Entra - ")?;
+    session.look("compilato")?;
+    session.key(ENTER)?;
+    session.browse("Ciao mario - ")?;
+    session.look("accesso")?;
+    // La stessa password non si propone a un altro sito.
+    open_site(session, "banca.prova", "Banca - ", "banca")?;
+    session.click_in(Role::Button, CHOOSE)?;
+    session.look("di-nuovo-principale")?;
+    session.write(PASSWORD)?;
+    session.look("di-nuovo-scritta")?;
+    session.key(ENTER)?;
+    session.expect_work();
+    session.look("nessuna-voce")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("rinuncia")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Sul computer nuovo l'archivio non c'è: mario lo riprende da una copia, dopo che una alterata e una password sbagliata
 /// sono state rifiutate, e lo ritrova quando riapre il programma.
 fn mario_vault_copy(session: &mut Session) -> Outcome {
@@ -1250,6 +1334,8 @@ const HIDDEN: [Turn; 2] = [
     ("mario", "", mario_hidden, End::LogOut),
     ("anna", DEEP_BLUE, anna_hidden, End::ShutDown),
 ];
+const REAL_SITES: [Turn; 1] = [("mario", "", mario_real_sites, End::ShutDown)];
+const KEPT_PASSWORDS: [Turn; 1] = [("mario", "", mario_password, End::ShutDown)];
 const SMALL_MEMORY: [Turn; 1] = [("mario", "", mario_memory, End::ShutDown)];
 
 /// Scrive nella barra dell'indirizzo.
@@ -1412,6 +1498,57 @@ fn open_site(session: &mut Session, address: &str, text: &str, name: &str) -> Ou
     visit(session, address)?;
     session.browse(text)?;
     session.look(name)
+}
+
+/// Siti di altri, su Internet. Sono pagine che cambiano di rado e uguali per tutti: ogni immagine si confronta con quella
+/// ottenuta su Linux pochi minuti prima.
+fn mario_real_sites(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    session.line("attendi-con-calma Programmi del motore conservati");
+    for (address, title, name) in [
+        ("hackage.haskell.org", "Introduction", "hackage"),
+        (
+            "nodejs.org/api/synopsis.html",
+            "Usage and example",
+            "nodejs",
+        ),
+        ("rubygems.org/pages/about", "About", "rubygems"),
+        ("archive.apache.org/dist/", "Apache Archive", "apache"),
+    ] {
+        session.control(L)?;
+        session.write(address)?;
+        // Intanto parte il motore per il sito successivo: la tastiera simulata, piena, perderebbe Invio.
+        session.look(&format!("{name}-scritto"))?;
+        session.key(ENTER)?;
+        session.browse_far(title)?;
+        session.look(name)?;
+    }
+    // Si usa come ogni altra pagina: scorre, e i suoi collegamenti portano altrove.
+    session.wheel(3)?;
+    session.browse_far("Apache Archive")?;
+    session.look("scorsa")?;
+    session.control(L)?;
+    session.write("hackage.haskell.org")?;
+    session.look("di-nuovo-scritto")?;
+    session.key(ENTER)?;
+    session.browse_far("Introduction")?;
+    // Il puntatore è fermo dov'era: il clic vale solo a pagina arrivata.
+    session.look("di-nuovo")?;
+    session.click_page((818, 24))?;
+    session.browse_far("Upload")?;
+    session.look("collegamento")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.browse_far("Introduction")?;
+    session.look("tornata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// I siti di `network/nova-net-simulator`, `sites.rs`: gli stessi provati da `browser/nova-browser`, `examples/siti.rs`.
@@ -5425,6 +5562,14 @@ fn main() -> Outcome {
         Some("browser-nome-nascosto") => {
             browser::start_sites(true)?;
             (HIDDEN.to_vec(), &[BROWSER, APPLICATIONS[0]])
+        }
+        Some("browser-veri") => {
+            browser::reach_real_sites()?;
+            (REAL_SITES.to_vec(), &[BROWSER])
+        }
+        Some("browser-password") => {
+            browser::start_sites(false)?;
+            (KEPT_PASSWORDS.to_vec(), &[BROWSER, VAULT])
         }
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),

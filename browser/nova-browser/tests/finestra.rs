@@ -12,14 +12,14 @@ use std::collections::VecDeque;
 use std::io;
 use std::rc::Rc;
 
-use comune::{Window, safe};
+use comune::{Chosen, Window, safe};
 use nova_browser::{
-    ADDRESS, ANSWER, ASK_AGAIN, BACK, Browser, CANCEL, CHOICE, CLEAR, CONFIRM, DISTRUST, FAVORITE,
-    FIND, FIND_PREVIOUS, FORGET, FORGET_PERIOD, FORGET_SITE, FORGET_VISIT, FORGET_VISITS, FORWARD,
-    HISTORY, HISTORY_LIST, KEEP_COOKIES, KEEP_HISTORY, KIND, LISTED, MODE, MUTE, Motor, NEW_TAB,
-    NOTIFICATIONS, OPEN_ANYWAY, PAGE, PERIOD, PLACE, PROTECT, PROTECT_AGAIN, RELOAD, REOPEN, RETRY,
-    RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SHIELD, SMALLER, STAR, STOP, TAB, TRACE,
-    UNFAVORITE, VISIT, ZOOM,
+    ADDRESS, ANSWER, ASK_AGAIN, ASK_PASSWORD, BACK, Browser, CANCEL, CHOICE, CLEAR, CONFIRM,
+    DISTRUST, FAVORITE, FIND, FIND_PREVIOUS, FORGET, FORGET_PASSWORD, FORGET_PERIOD, FORGET_SITE,
+    FORGET_VISIT, FORGET_VISITS, FORWARD, HISTORY, HISTORY_LIST, KEEP_COOKIES, KEEP_HISTORY, KIND,
+    LISTED, MODE, MUTE, Motor, NEW_TAB, NOTIFICATIONS, OPEN_ANYWAY, PAGE, PERIOD, PLACE, PROTECT,
+    PROTECT_AGAIN, PUT_PASSWORD, PUT_USER, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS,
+    SETTINGS_LIST, SHIELD, SMALLER, STAR, STOP, TAB, TRACE, UNFAVORITE, VISIT, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -1738,4 +1738,108 @@ fn a_program_that_pretends_to_be_a_document_is_announced() {
             assert_eq!(test.window.has(other), text == Some(other), "{name}");
         }
     }
+}
+
+/// Un browser che può chiedere una password, sulla pagina di questo sito.
+fn asking(address: &str) -> (Test, Chosen) {
+    let chosen = Chosen::default();
+    let vault = Box::new(chosen.clone());
+    let mut test = Test::with(|browser| browser.with_vault(vault));
+    test.tell([Event::Ready]);
+    test.window.visit(address);
+    test.arrive_site(address, false);
+    test.commands();
+    (test, chosen)
+}
+
+#[test]
+fn a_password_is_put_only_where_the_user_wants() {
+    let (mut test, chosen) = asking("https://utente@posta.example/entra?da=qui");
+    test.window.click(ASK_PASSWORD);
+    assert_eq!(chosen.0.borrow().asked, ["https://posta.example"]);
+    // Una finestra alla volta, e intanto non si mostra nulla.
+    assert!(test.window.find(ASK_PASSWORD).unwrap().disabled);
+    assert!(test.window.find(PUT_PASSWORD).is_none());
+    chosen.answer("mario", "zattera");
+    test.window.settle();
+    assert!(!test.window.has("zattera") && !test.window.has("mario"));
+    assert!(
+        test.commands().is_empty(),
+        "nulla arriva alla pagina da solo"
+    );
+    test.window.click(PUT_USER);
+    test.window.click(PUT_PASSWORD);
+    let expected = ["mario", "zattera"].map(|text| Command::Paste(text.into()));
+    assert_eq!(test.commands(), expected);
+    // Con la ricerca aperta, e nella finestra più piccola, resta usabile.
+    test.window.key(0x09, CONTROL);
+    test.window.resize(480, 360, 100);
+    test.window.click(FORGET_PASSWORD);
+    assert!(test.window.find(PUT_PASSWORD).is_none());
+}
+
+#[test]
+fn a_password_never_follows_the_page_to_another_site() {
+    let address = "https://posta.example/";
+    for other in [
+        "http://posta.example/",
+        "https://posta.example:8443/",
+        "https://www.posta.example/",
+        "https://truffa.example/posta.example",
+    ] {
+        let (mut test, chosen) = asking(address);
+        test.window.click(ASK_PASSWORD);
+        chosen.answer("mario", "zattera");
+        test.window.settle();
+        assert!(test.window.find(PUT_PASSWORD).is_some());
+        test.arrive_site("https://posta.example/altra", true);
+        assert!(test.window.find(PUT_PASSWORD).is_some(), "stesso sito");
+        test.arrive_site(other, true);
+        assert!(test.window.find(PUT_PASSWORD).is_none(), "{other}");
+        // Nemmeno se torna indietro.
+        test.arrive_site(address, true);
+        assert!(test.window.find(PUT_PASSWORD).is_none(), "{other}");
+
+        // Lo stesso se la pagina cambia mentre l'utente sceglie.
+        test.window.click(ASK_PASSWORD);
+        test.arrive_site(other, true);
+        chosen.answer("mario", "zattera");
+        test.window.settle();
+        test.arrive_site(address, true);
+        assert!(test.window.find(PUT_PASSWORD).is_none(), "{other}");
+    }
+}
+
+#[test]
+fn a_password_stays_with_its_tab() {
+    let (mut test, chosen) = asking("https://posta.example/");
+    test.window.click(ASK_PASSWORD);
+    chosen.answer("mario", "");
+    test.window.settle();
+    assert!(test.window.find(PUT_PASSWORD).unwrap().disabled);
+    test.window.click(NEW_TAB);
+    assert!(test.window.find(PUT_USER).is_none());
+    assert!(test.window.find(ASK_PASSWORD).unwrap().disabled);
+    test.window.click(TAB.item(FIRST_TAB));
+    assert!(test.window.find(PUT_USER).is_some());
+}
+
+#[test]
+fn giving_up_on_a_password_leaves_the_page_as_it_was() {
+    let (mut test, chosen) = asking("https://posta.example/");
+    test.window.click(ASK_PASSWORD);
+    chosen.0.borrow_mut().answer = Some(None);
+    test.window.settle();
+    assert!(test.window.find(PUT_PASSWORD).is_none());
+    assert!(!test.window.find(ASK_PASSWORD).unwrap().disabled);
+    chosen.0.borrow_mut().refusal = Some("La finestra non si è aperta.");
+    test.window.click(ASK_PASSWORD);
+    assert!(test.window.has("La finestra non si è aperta."));
+    test.window.click(CONFIRM);
+    assert!(!test.window.find(ASK_PASSWORD).unwrap().disabled);
+    // Le pagine del browser non sono un sito.
+    let (mut test, _) = asking("https://posta.example/");
+    test.arrive("moduli.html", "Moduli", false);
+    assert!(test.window.find(ASK_PASSWORD).unwrap().disabled);
+    assert!(Test::with_page().window.find(ASK_PASSWORD).is_none());
 }

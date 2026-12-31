@@ -1,0 +1,19 @@
+[package]
+name = "nova-password-choice"
+description = "Scelta di una password dell'utente, per un programma che non vede il suo archivio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+bench = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

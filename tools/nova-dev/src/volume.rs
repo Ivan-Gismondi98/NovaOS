@@ -373,7 +373,7 @@ fn install_browser(
     } else {
         copy_fake_engine(&target)?;
     }
-    if script != Script::Real {
+    if !matches!(script, Script::Real | Script::BrowserReal) {
         // Mai nel sistema da usare: con questa autorità chiunque potrebbe mettersi al posto di un sito.
         fs::write(
             folder.join("autorita-di-prova.der"),
@@ -425,6 +425,28 @@ pub(crate) fn check_history(directory: &Path) -> Result<(), Error> {
         }
     }
     expect_file(&volume, &format!("{}/cronologia", folder(1001)), b"")
+}
+
+/// La password usata in una pagina non si legge sul disco: né nell'archivio, né in ciò che conserva il browser.
+pub(crate) fn check_passwords(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let folder = "/utenti/1000/applicazioni/standard";
+    for name in [
+        "rustyvault/password.vault",
+        "nova-browser/cronologia",
+        "nova-browser/scelte.txt",
+    ] {
+        let data = read_file(&volume, &format!("{folder}/{name}"))?;
+        for secret in ["zattera", "cavallo batteria"] {
+            if data
+                .windows(secret.len())
+                .any(|part| part == secret.as_bytes())
+            {
+                return Err(format!("«{secret}» si legge in {name}").into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// NOVA Browser deve aver conservato i programmi con cui il motore disegna, e cifrati: chiusi, non dicono nulla di sé.
@@ -1593,7 +1615,11 @@ pub(crate) fn create_desktop(
     };
     let programs = prepare_desktop(directory, programs, script, architecture)?;
     let extra = match script {
-        Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
+        Script::Browser
+        | Script::BrowserSites
+        | Script::BrowserPasswords
+        | Script::BrowserReal
+        | Script::BrowserVideo => ENGINE,
         Script::Craft(index) => crafts::space(index),
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
@@ -1823,6 +1849,8 @@ fn prepare_desktop<'a>(
         }
         Script::Browser
         | Script::BrowserSites
+        | Script::BrowserPasswords
+        | Script::BrowserReal
         | Script::BrowserVideo
         | Script::BrowserFaults
         | Script::BrowserHistory
@@ -1840,7 +1868,14 @@ fn prepare_desktop<'a>(
                 install_documents(&content, &[])?;
                 install_chooser(&content, programs)?;
             }
-            if script == Script::BrowserSites {
+            if script == Script::BrowserPasswords {
+                install_system(&content, programs, "rustyvault", VAULT)?;
+                install_password_chooser(&content, programs)?;
+                (
+                    &[][..],
+                    "preferita = nova-browser\npreferita = rustyvault\n",
+                )
+            } else if script == Script::BrowserSites {
                 let looks = &[(1000, NEW_YORK), (1001, LARGER)][..];
                 (looks, "preferita = nova-browser\n")
             } else if is_real {
@@ -2229,6 +2264,7 @@ fn prepare_real<'a>(
         ("copie", "copie"),
         ("ricerca-aggiornamenti", "ricerca-aggiornamenti"),
         ("scelta-file", "scelta-file"),
+        ("scelta-password", "scelta-password"),
         ("riparazione-dischi", "riparazione-dischi"),
     ]
     .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
@@ -2334,6 +2370,13 @@ fn install_files(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Err
 fn install_chooser(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let program = find(programs, "scelta-file")?;
     fs::copy(program, content.join("programmi/scelta-file"))?;
+    Ok(())
+}
+
+/// Aggiunge la finestra di sistema per consegnare una password.
+fn install_password_chooser(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let program = find(programs, "scelta-password")?;
+    fs::copy(program, content.join("programmi/scelta-password"))?;
     Ok(())
 }
 

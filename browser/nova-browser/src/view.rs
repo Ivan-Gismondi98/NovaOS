@@ -14,6 +14,7 @@ use crate::downloads;
 use crate::find;
 use crate::history;
 use crate::pages;
+use crate::passwords::{self, ASK_PASSWORD};
 use crate::settings;
 use crate::shield::{self, OPEN_ANYWAY};
 
@@ -131,6 +132,15 @@ pub(crate) fn layers(
     if let Some(found) = browser.find() {
         layers.push(find::show(found, tabs_height + bar_height, width, scale));
     }
+    if let Some(offer) = browser.offer() {
+        // Sotto alla ricerca, se è aperta.
+        let below = match browser.find() {
+            Some(_) => bar_height + base::SPACE_1,
+            None => 0.0,
+        };
+        let top = tabs_height + bar_height + below;
+        layers.push(passwords::show(offer, top, width, scale));
+    }
     let state = browser.downloads.current.as_ref();
     layers.extend(state.and_then(|download| downloads::show_state(download, width, height, scale)));
     let dialog_width = (DIALOG_WIDTH * scale).min(width - 2.0 * base::SPACE_4);
@@ -235,6 +245,12 @@ fn show_bar(browser: &Browser) -> Node {
     if is_page && browser.zoom() != browser.choices.zoom() {
         let label = format!("{}%", browser.zoom());
         nodes.push(Node::button(ZOOM, label, ButtonStyle::Secondary));
+    }
+    if browser.passwords.vault.is_some() {
+        let name = "Usa una password di RustyVault";
+        nodes.push(
+            Node::icon_button(ASK_PASSWORD, "key", name).disabled(!browser.can_ask_password()),
+        );
     }
     let star = if browser.is_favorite() {
         Node::icon_button(STAR, "star", "Togli dai preferiti").style(ButtonStyle::Primary)

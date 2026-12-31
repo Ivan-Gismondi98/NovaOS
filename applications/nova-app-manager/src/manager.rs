@@ -16,7 +16,7 @@ use nova_app_protocol::{
 };
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_device_access_client::Cards;
-use nova_display_client::{Error as DisplayError, Program, ProgramRights};
+use nova_display_client::{Error as DisplayError, Program, ProgramRights, Wish};
 use nova_intelligence::Hub;
 use nova_intelligence_protocol::Client;
 use nova_launcher::{Application, OpenError};
@@ -33,8 +33,9 @@ use nova_system_sounds_client::{Error as SoundError, SystemSounds};
 use crate::channels::Channels;
 use crate::controls;
 use crate::display::{Display, Entrance};
-use crate::file_chooser::{CHOOSER, FileChooser};
+use crate::file_chooser::{CHOOSER, SystemChooser};
 use crate::fonts::Fonts;
+use crate::password_chooser;
 use crate::pressure::Pressure;
 use crate::relay::Relay;
 use crate::zone;
@@ -66,6 +67,8 @@ const STORE: &str = "rustystore";
 const ASSISTANT: &str = "nova-assistant";
 /// Conserva le password.
 const VAULT: &str = "rustyvault";
+/// Il solo programma che può chiedere all'utente una password dell'archivio.
+const BROWSER: &str = "nova-browser";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN,
 /// Wi-Fi e, per la password di chi le usa, identità.
 const SETTINGS_SERVICES: [&str; 5] = [
@@ -124,6 +127,8 @@ struct Running {
     display: Option<Entrance>,
     /// All'avvio aveva il permesso di leggere i documenti.
     has_documents: bool,
+    /// Può chiedere all'utente una password di RustyVault.
+    is_browser: bool,
     /// Per alcune applicazioni del sistema, il canale con cui si rivolgono al gestore.
     requests: Option<(Asker, Channel)>,
     /// Applicazione del sistema che si apre una sola volta.
@@ -250,7 +255,7 @@ struct Manager {
     /// Ingresso della scrivania.
     entrance: Option<Entrance>,
     /// Finestra con cui l'utente sta scegliendo un file per un'applicazione.
-    chooser: Option<FileChooser>,
+    chooser: Option<SystemChooser>,
     /// Quelli installati a parte.
     fonts: Fonts,
     /// In ordine di avvio.
@@ -675,25 +680,34 @@ impl Manager {
         };
         for running in &mut self.running {
             let has_documents = running.has_documents;
-            let mut open = |owner: &str, is_saving| {
+            let is_browser = running.is_browser;
+            let mut open = |owner: &str, wish| {
+                if wish == Wish::Password && !is_browser {
+                    return Err(DisplayError::Unavailable);
+                }
                 if self.chooser.is_some() {
                     return Err(DisplayError::Full);
                 }
-                let (chooser, channel) = FileChooser::open(
-                    owner,
-                    has_documents,
-                    is_saving,
-                    &mut self.relays,
-                    &self.fonts,
-                )?;
+                let (chooser, channel) = if wish == Wish::Password {
+                    password_chooser::open(owner, &self.fonts)?
+                } else {
+                    let is_saving = wish == Wish::Place;
+                    SystemChooser::open(
+                        owner,
+                        has_documents,
+                        is_saving,
+                        &mut self.relays,
+                        &self.fonts,
+                    )?
+                };
                 self.chooser = Some(chooser);
                 Ok(channel)
             };
             let process = handle(&running.child).ok();
             let entrance = &mut running.display;
             entrance.take_if(|entrance| {
-                !entrance.answer(display, process.as_deref(), |is_saving| {
-                    open(entrance.name(), is_saving)
+                !entrance.answer(display, process.as_deref(), |wish| {
+                    open(entrance.name(), wish)
                 })
             });
         }
@@ -1120,6 +1134,7 @@ impl Manager {
             child,
             display,
             has_documents,
+            is_browser: uses_engine && name == BROWSER,
             requests,
             is_single,
             uses_intelligence: is_settings || is_assistant || can_ask_model,
