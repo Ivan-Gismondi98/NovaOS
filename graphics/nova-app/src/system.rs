@@ -10,10 +10,14 @@ use nova_display_client::{
 };
 use nova_display_protocol::{Denial, Operation, Request as DisplayRequest};
 use nova_file_choice::{Pending, Wanted};
-use nova_rt::ipc::{Channel, Handle};
+use nova_intelligence_protocol::{
+    Ending, Failure, MAX_LENGTH, PROTOCOL, Phase, Reply, Request as ModelRequest, State,
+};
+use nova_rt::ipc::{Channel, Handle, Message};
 use nova_secrets_client::{Error as SecretsError, Refusal, Request, Secrets};
 use nova_ui::Options;
 
+use crate::intelligence::{Answer, Progress};
 use crate::screen::{CHANNELS, Screenshot};
 use crate::sound::{Frame, PERIOD};
 use crate::{Application, Error, Window};
@@ -26,6 +30,7 @@ const SCREEN_TIMEOUT: Duration = Duration::from_secs(5);
 // Ogni servizio si consegna una volta sola.
 static DOOR: OnceLock<Option<Mutex<Door>>> = OnceLock::new();
 static AUDIO: OnceLock<Option<Mutex<Audio>>> = OnceLock::new();
+static MODEL: OnceLock<Option<Mutex<Channel>>> = OnceLock::new();
 static SECRETS: OnceLock<Option<Mutex<Secrets>>> = OnceLock::new();
 
 /// Usa un servizio. Le richieste di più thread aspettano il proprio turno: ogni risposta va a chi ha chiesto.
@@ -226,5 +231,72 @@ impl Microphone {
             // La porta si chiude anche quando l'utente toglie il permesso.
             Err(error) => Err(from_audio(error)),
         }
+    }
+}
+
+fn with_model(request: &ModelRequest) -> Result<Reply, Error> {
+    let ask = |channel: &Channel| {
+        let (kind, data) = request.encode();
+        let mut message = Message {
+            protocol: PROTOCOL,
+            kind,
+            data: &data,
+            ..Message::default()
+        };
+        channel.send(&mut message, TIMEOUT).ok()?;
+        let mut answer = [0; MAX_LENGTH];
+        let received = channel.receive(&mut answer, TIMEOUT).ok()?;
+        let is_known = received.protocol == PROTOCOL;
+        let reply = Reply::decode(received.kind, &answer[..received.length]);
+        reply.filter(|_| is_known)
+    };
+    let name = nova_intelligence_protocol::SERVICE;
+    // Il gestore delle applicazioni consegna questo servizio solo con il permesso.
+    let perform = |channel: &Channel| Ok(ask(channel));
+    let reply = with(&MODEL, name, |channel| channel, perform).map_err(|_| Error::Denied)?;
+    match reply.ok_or(Error::Unavailable)? {
+        Reply::Failed(failure) => Err(match failure {
+            Failure::Request | Failure::Forbidden => Error::Invalid,
+            Failure::Disabled | Failure::Missing => Error::Disabled,
+            Failure::Busy => Error::Busy,
+            _ => Error::Unavailable,
+        }),
+        reply => Ok(reply),
+    }
+}
+
+pub(crate) fn ask_model(question: &str) -> Result<(), Error> {
+    with_model(&ModelRequest::Ask(question.into())).map(drop)
+}
+
+pub(crate) fn stop_model() -> Result<(), Error> {
+    with_model(&ModelRequest::Stop).map(drop)
+}
+
+pub(crate) fn model_answer() -> Result<Answer, Error> {
+    let Reply::State(state) = with_model(&ModelRequest::State)? else {
+        return Err(Error::Unavailable);
+    };
+    let mut text = String::new();
+    while text.len() < state.length as usize {
+        match with_model(&ModelRequest::Answer(text.len() as u32))? {
+            Reply::Text(more) if !more.is_empty() => text += &more,
+            _ => break,
+        }
+    }
+    Ok(Answer {
+        text,
+        progress: progress(state),
+    })
+}
+
+fn progress(state: State) -> Progress {
+    match (state.phase, state.ending) {
+        (Phase::Loading, _) => Progress::Loading,
+        (Phase::Answering, _) => Progress::Answering,
+        (Phase::Idle, None) => Progress::Idle,
+        (Phase::Idle, Some(Ending::Complete)) => Progress::Complete,
+        (Phase::Idle, Some(Ending::Cut | Ending::Stopped)) => Progress::Cut,
+        (Phase::Idle, Some(Ending::Failed(_))) => Progress::Failed,
     }
 }

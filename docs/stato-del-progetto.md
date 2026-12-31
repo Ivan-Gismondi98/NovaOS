@@ -48,7 +48,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
 | Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
-| AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
+| AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti, propone di riordinare una cartella e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Le applicazioni possono fargli domande, con un permesso. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
 | ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi, programmi per Linux |
 
 ## Lavoro non ancora in `main`
@@ -78,7 +78,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 
 | Voce | Fase | Punti |
 |---|---|---:|
-| Automazioni, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
+| AI nel cloud | 17 | 0,46 |
 | ARM64: applicazioni per più processori, installazione, sospensione | 18 | 0,31 ciascuna |
 | Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |

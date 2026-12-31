@@ -33,10 +33,12 @@ pub enum Client {
     Settings,
     /// NOVA Assistant: domande, e nient'altro.
     Assistant,
+    /// Un'altra applicazione, con il permesso dell'utente: domande senza i suoi dati, e che non si ricordano.
+    Application,
 }
 
 impl Client {
-    const ALL: [Self; 2] = [Self::Settings, Self::Assistant];
+    const ALL: [Self; 3] = [Self::Settings, Self::Assistant, Self::Application];
 
     #[must_use]
     pub fn from_byte(byte: u8) -> Option<Self> {
@@ -55,6 +57,10 @@ impl Client {
                     | Request::Answer(_)
                     | Request::Stop
                     | Request::Read
+            ),
+            Self::Application => matches!(
+                request,
+                Request::State | Request::Ask(_) | Request::Answer(_) | Request::Stop
             ),
         }
     }
@@ -534,7 +540,7 @@ mod tests {
             assert!(!Client::Assistant.can_ask(&request), "{request:?}");
         }
         assert_eq!(Client::from_byte(1), Some(Client::Assistant));
-        assert_eq!(Client::from_byte(2), None);
+        assert_eq!(Client::from_byte(3), None);
     }
 
     #[test]

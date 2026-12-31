@@ -452,9 +452,9 @@ Peso 6, non iniziata.
 - QEMU, `assistente`: assistente
 - QEMU, `consigli`: consigli su risorse e sicurezza, con regole fisse
 - QEMU, `intelligenza`: permessi e riservatezza dell'AI
-- da fare: automazioni
+- QEMU, `riordino`: automazioni
 - da fare: AI nel cloud, facoltativa
-- da fare: strumenti per sviluppatori
+- QEMU, `kit`: strumenti per sviluppatori
 - da fare: edizione AI Integrated
 
 ## Fase 18: ARM64

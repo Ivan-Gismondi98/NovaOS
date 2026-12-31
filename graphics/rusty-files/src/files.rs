@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use nova_app_protocol::FilesPage;
+use nova_app_protocol::{FilesPage, Order};
 use nova_pictures::Step;
 use nova_ui::core::{Action, Layer, Point, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
@@ -18,12 +18,13 @@ use crate::disks::{Content, Disk, Disks};
 use crate::folder::{self, Finder, Item, Preview};
 use crate::text;
 use crate::thumbnails::Thumbnails;
+use crate::tidy::{self, Plan, Tidied};
 use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, save_folder};
 use crate::trash::{Trash, Trashed};
 use crate::view::{
     BACK, CANCEL, CHOOSE, CLOSE_TAB, COMMAND, CONFIRM, Command, DIALOG, DISK, DOCUMENTS, FORWARD,
-    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PREPARE, PREVIEW, REFRESH, REPAIR, SEARCH, STOP, TAB,
-    TRASH, UP,
+    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PLAN, PREPARE, PREVIEW, REFRESH, REPAIR, SEARCH, STOP,
+    TAB, TRASH, UP,
 };
 
 pub const TITLE: &str = "RustyFiles";
@@ -98,6 +99,8 @@ pub(crate) enum Dialog {
     Prepare(Disk, TextEdit),
     /// Si chiude la finestra durante una copia.
     Leave,
+    /// Riordino di una cartella, con l'ultimo già fatto e quanto è scorso l'elenco.
+    Tidy(Plan, Option<String>, f32),
 }
 
 /// Lavoro in corso.
@@ -172,6 +175,8 @@ enum Undo {
     /// Elementi nuovi: vanno nel Cestino.
     Added(Vec<PathBuf>),
     Trashed(Vec<Trashed>),
+    /// Spostati da un riordino, e cartelle che ha creato.
+    Tidied(Vec<Done>, Vec<PathBuf>),
 }
 
 /// Riceve il nome di un suono del catalogo.
@@ -276,8 +281,57 @@ impl Files {
                 self.read();
                 self.focus = (self.focus.0 + 1, SEARCH);
             }
+            Some(FilesPage::Tidy(order, folder)) => self.propose_order(order, folder),
             None => {}
         }
+    }
+
+    /// Mostra che cosa si sposterebbe. Fino alla conferma non cambia nulla.
+    fn propose_order(&mut self, order: Order, folder: &str) {
+        if self.job.is_some() {
+            return self.fail("Prima attendi la fine del lavoro in corso.");
+        }
+        let folder = match tidy::find_folder(&self.root, folder) {
+            Ok(folder) => folder,
+            Err(problem) => return self.fail(problem),
+        };
+        self.bring(Place::Folder(folder.clone()));
+        match Plan::new(&self.root, &folder, order, self.utc_quarters) {
+            Ok(plan) if plan.is_empty() => {
+                self.say("Qui non c'è nulla da riordinare.");
+            }
+            Ok(plan) => {
+                let last = tidy::last_record(&self.root);
+                self.ask(Dialog::Tidy(plan, last, 0.0));
+            }
+            Err(error) => self.fail(text::about(&folder, &error)),
+        }
+    }
+
+    fn tidy(&mut self, plan: &Plan) {
+        let seconds = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let seconds = seconds.unwrap_or_default().as_secs();
+        let when = text::date(seconds, self.utc_quarters);
+        let Tidied {
+            done,
+            created,
+            problem,
+        } = plan.run(&self.root, &when);
+        let count = done.len();
+        if count > 0 {
+            self.remember(Undo::Tidied(done, created));
+        }
+        let verb = if count == 1 { "spostato" } else { "spostati" };
+        let text = format!(
+            "{} {verb}. Con Annulla {}.",
+            text::count(count),
+            if count == 1 {
+                "torna dov'era"
+            } else {
+                "tornano dov'erano"
+            }
+        );
+        self.finish(problem, if count == 0 { String::new() } else { text });
     }
 
     /// Una cartella si apre, un file si sceglie nella propria.
@@ -464,7 +518,7 @@ impl Files {
         let can_undo = match &undo {
             Undo::Trashed(_) => true,
             Undo::Added(paths) => !paths.iter().any(is_outside),
-            Undo::Moved(done) => done
+            Undo::Moved(done) | Undo::Tidied(done, _) => done
                 .iter()
                 .all(|done| self.disk_of(&done.from) == self.disk_of(&done.to)),
         };
@@ -1001,12 +1055,14 @@ impl Files {
                     result.err().map(|error| text::about(&path, &error))
                 })
             }
-            Some(Undo::Moved(done)) => {
-                let mut done = done.into_iter().rev();
-                done.find_map(|done| {
-                    let result = move_back(&done);
-                    result.err().map(|error| text::about(&done.to, &error))
-                })
+            Some(Undo::Moved(done)) => put_all_back(done),
+            Some(Undo::Tidied(done, created)) => {
+                let problem = put_all_back(done);
+                for folder in created {
+                    // Se nel frattempo contiene altro, resta.
+                    let _ = fs::remove_dir(folder);
+                }
+                problem
             }
         };
         self.finish(problem, "Annullato.".into());
@@ -1060,6 +1116,7 @@ impl Files {
                 }
             }
             Some(Dialog::Leave) => self.cancel(),
+            Some(Dialog::Tidy(plan, ..)) => self.tidy(&plan),
             None => {}
         }
     }
@@ -1410,6 +1467,15 @@ fn save_parent(path: &Path) -> io::Result<()> {
     path.parent().map_or(Ok(()), save_folder)
 }
 
+/// Riporta tutto al proprio posto, dall'ultimo. Si ferma al primo che non si può spostare.
+fn put_all_back(done: Vec<Done>) -> Option<String> {
+    let mut done = done.into_iter().rev();
+    done.find_map(|done| {
+        let result = move_back(&done);
+        result.err().map(|error| text::about(&done.to, &error))
+    })
+}
+
 fn move_back(done: &Done) -> io::Result<()> {
     let folder = done.from.parent().ok_or(io::ErrorKind::NotFound)?;
     let target = free_name(folder, done.from.file_name().unwrap_or_default());
@@ -1454,6 +1520,11 @@ impl Application for Files {
             Action::Submit(NAME) => self.confirm(),
             Action::Dismiss(DIALOG) => self.dialog = None,
             Action::Scroll(LIST, offset) => self.tab_mut().scroll = offset,
+            Action::Scroll(PLAN, offset) => {
+                if let Some(Dialog::Tidy(.., scroll)) = &mut self.dialog {
+                    *scroll = offset;
+                }
+            }
             Action::Scroll(PREVIEW, offset) => self.tab_mut().preview_scroll = offset,
             _ => {}
         }

@@ -257,7 +257,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `caratteri` | [Pacchetti di caratteri](../apps/pacchetti.md#caratteri) alterati, incompleti o di altri rifiutati; quelli validi installati, prestati in sola lettura, aggiornati e rimossi |
-| `kit` | Tre applicazioni create, provate, compilate e firmate senza rete con il solo [kit](kit-applicazioni.md), poi installate e usate con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, e un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti |
+| `kit` | Quattro applicazioni create, provate, compilate e firmate senza rete con il solo [kit](kit-applicazioni.md), poi installate e usate con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti, e una finestra che fa domande al modello locale, senza e con il permesso |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |
 | `installazione-nvme` | Lo stesso avvio da un disco NVMe |
@@ -303,6 +303,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
 | `intelligenza` | [Intelligenza artificiale locale](../ai/ai-locale.md) accesa dalle Impostazioni: un modello minuscolo rinuncia a file, rete e programmi, risponde con e senza il permesso di leggere documenti e domande precedenti, le dimentica, e lascia la memoria quando si spegne |
 | `assistente` | [NOVA Assistant](../apps/nova-assistant.md): comandi ad AI spenta, ricerca di un documento, accensione dalle Impostazioni, una domanda con i documenti permessi, e lo spegnimento che vale subito nella finestra già aperta |
+| `riordino` | Una cartella riordinata da [NOVA Assistant](../apps/nova-assistant.md) e RustyFiles: un elenco rifiutato, un riordino confermato e annullato, uno che resta, con i file e il registro controllati sul disco |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |

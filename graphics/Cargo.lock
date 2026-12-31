@@ -1299,13 +1299,14 @@ version = "0.0.0"
 
 [[package]]
 name = "nova-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nova-audio-client",
  "nova-display-client",
  "nova-display-protocol",
  "nova-file-choice",
  "nova-getrandom",
+ "nova-intelligence-protocol",
  "nova-rt",
  "nova-secrets-client",
  "nova-ui",
@@ -1343,6 +1344,7 @@ version = "0.0.0"
 dependencies = [
  "nova-app-client",
  "nova-app-manifest",
+ "nova-app-protocol",
  "nova-display-client",
  "nova-display-protocol",
  "nova-intelligence",

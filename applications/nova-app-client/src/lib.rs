@@ -14,8 +14,8 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_app_protocol::{
-    DESKTOP, Ended, FONTS, FilesPage, MemoryAlert, MemoryLevel, Opening, Outcome, Refusal, Reply,
-    Request, SERVICE, Volume,
+    DESKTOP, Ended, FONTS, FilesPage, MemoryAlert, MemoryLevel, Opening, Order, Outcome, Refusal,
+    Reply, Request, SERVICE, Volume,
 };
 
 const NOW: Option<Duration> = Some(Duration::ZERO);

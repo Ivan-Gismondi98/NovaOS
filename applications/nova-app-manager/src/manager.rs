@@ -199,7 +199,9 @@ impl Asker {
                 Request::Open(name) => *name != SHOT,
                 request => matches!(
                     request,
-                    Request::OpenSettings(_) | Request::SearchDocuments(_)
+                    Request::OpenSettings(_)
+                        | Request::SearchDocuments(_)
+                        | Request::TidyDocuments(..)
                 ),
             },
         }
@@ -646,6 +648,7 @@ impl Manager {
                 | Request::ShowPicture(_)
                 | Request::ShowDocument(_)
                 | Request::SearchDocuments(_)
+                | Request::TidyDocuments(..)
                 | Request::GetNetwork
                 | Request::GetControls
                 | Request::SetVolume(_)
@@ -704,6 +707,10 @@ impl Manager {
             }
             Request::SearchDocuments(text) => {
                 let page = FilesPage::Search(text).to_string();
+                self.open_page(FILES, &page).map(Reply::Started)
+            }
+            Request::TidyDocuments(order, folder) => {
+                let page = FilesPage::Tidy(order, folder).to_string();
                 self.open_page(FILES, &page).map(Reply::Started)
             }
             Request::GetRunning(index) => {
@@ -792,6 +799,10 @@ impl Manager {
             }
             (Asker::Assistant, Request::SearchDocuments(text)) => {
                 let page = FilesPage::Search(text).to_string();
+                self.ask_desktop(FILES, Some(&page))
+            }
+            (Asker::Assistant, Request::TidyDocuments(order, folder)) => {
+                let page = FilesPage::Tidy(order, folder).to_string();
                 self.ask_desktop(FILES, Some(&page))
             }
             (_, request) => self.execute(request),
@@ -889,8 +900,17 @@ impl Manager {
         if let Some(packages) = self.channels.packages.as_ref().filter(|_| uses_fonts) {
             self.fonts.refresh(packages);
         }
+        // Un programma per Linux, o la shell, non saprebbe usarla.
+        let can_ask_model = allowed.contains(Resource::Intelligence)
+            && !is_linux
+            && !manifest.uses_terminal
+            && !is_settings
+            && !is_assistant;
         let mut requests = None;
         let command = command.and_then(|mut command| {
+            if can_ask_model {
+                self.give_intelligence(&mut command, Client::Application);
+            }
             if uses_fonts {
                 self.fonts.give(&mut command);
             }
@@ -957,7 +977,7 @@ impl Manager {
             has_documents,
             requests,
             is_single,
-            uses_intelligence: is_settings || is_assistant,
+            uses_intelligence: is_settings || is_assistant || can_ask_model,
             is_stopped: false,
         });
         Ok(id)

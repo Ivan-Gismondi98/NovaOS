@@ -70,6 +70,7 @@ fn wish(resource: Resource) -> &'static str {
         Resource::Gpu => "usare la scheda grafica",
         Resource::Credentials => "usare le credenziali salvate",
         Resource::Notifications => "inviarti notifiche",
+        Resource::Intelligence => "fare domande all'intelligenza artificiale di questo computer",
         Resource::Background => "restare attiva senza finestre",
     }
 }
