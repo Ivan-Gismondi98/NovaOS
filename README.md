@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 40% fatto, 60% da fare.**
 
-Su 364 voci, 8 sono complete, 294 funzionano solo in QEMU e 62 sono da fare.
+Su 364 voci, 8 sono complete, 295 funzionano solo in QEMU e 61 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 364 voci, 8 sono complete, 294 funzionano solo in QEMU e 62 sono da fare.
 | 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 44% | 0 | 16 | 2 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 47% | 0 | 17 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
@@ -708,6 +708,10 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 ![Installazione con i documenti cifrati: la chiave di recupero da copiare e la frase chiesta all'accensione](docs/design/prototipo/nova-os-cifratura.jpg)
 
 *Schermate reali in QEMU, affiancate. La chiave è di prova.*
+
+![Frase cambiata all'accensione e documenti cifrati aperti dal supporto di riparazione](docs/design/prototipo/nova-os-cifratura-cambio.jpg)
+
+*Cambio della frase e riparazione di un disco danneggiato, in QEMU.*
 
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.
