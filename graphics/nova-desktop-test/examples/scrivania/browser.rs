@@ -81,6 +81,9 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
     }
+    // Nella macchina virtuale solo questa prova ha memoria per più di un motore: vedere `memory` in `tools/nova-dev`.
+    let has_many = env::args().nth(2).as_deref() == Some("browser-siti");
+    let engines = if has_many { 3 } else { 1 };
     let mut browser = Browser::new(Box::new(move |size, _| {
         start_local(
             &engine,
@@ -92,8 +95,7 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
         )
     }))
     .with_choices(file.clone())
-    // Le immagini non dipendono da quanti sono.
-    .with_engines(3)
+    .with_engines(engines)
     .with_cookies(Safe {
         folder: own,
         key: [1; KEY].into(),
