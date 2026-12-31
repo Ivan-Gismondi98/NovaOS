@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use nova_intelligence_protocol::engine::{self, MAX_CONTEXT, Question, Reason};
 use nova_intelligence_protocol::{
-    Ending, Failure, Grant, MAX_MEMORIES, MAX_MODELS, Memory, Model, Phase, Reply, Request, Source,
-    State,
+    Client, Ending, Failure, Grant, MAX_MEMORIES, MAX_MODELS, Memory, Model, Phase, Reply, Request,
+    Source, State,
 };
 
 use crate::{Choice, Permits};
@@ -76,6 +76,14 @@ pub enum News {
     Closed,
 }
 
+/// Una finestra collegata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// Sempre diverso da quello delle altre.
+    pub number: u32,
+    pub client: Client,
+}
+
 pub struct Assistant<S: System> {
     system: S,
     models: Vec<Model>,
@@ -95,6 +103,10 @@ pub struct Assistant<S: System> {
     /// L'ultima domanda, e ciò che si è letto per rispondere.
     question: String,
     read: Vec<(Source, String)>,
+    /// La finestra che l'ha fatta: le altre non vedono né la domanda né la risposta.
+    owner: Option<u32>,
+    /// Accompagna la prossima domanda di questa finestra.
+    guide: Option<(u32, String)>,
 }
 
 impl<S: System> Assistant<S> {
@@ -114,13 +126,25 @@ impl<S: System> Assistant<S> {
             idle: now,
             question: String::new(),
             read: Vec::new(),
+            owner: None,
+            guide: None,
         }
     }
 
-    pub fn answer(&mut self, request: Request, now: Instant) -> Reply {
+    pub fn answer(&mut self, window: Window, request: Request, now: Instant) -> Reply {
         self.work(now);
+        if !window.client.can_ask(&request) {
+            return Reply::Failed(Failure::Forbidden);
+        }
+        let is_owner = self.owner == Some(window.number);
         let result = match request {
-            Request::State => return Reply::State(self.state()),
+            Request::State => return Reply::State(self.state(is_owner)),
+            Request::Answer(_) | Request::Read if !is_owner => return Reply::Text(String::new()),
+            Request::Stop if !is_owner => Ok(()),
+            Request::Guide(text) => {
+                self.guide = Some((window.number, text));
+                Ok(())
+            }
             Request::Models => {
                 self.read_models();
                 return Reply::Count(self.models.len() as u8);
@@ -142,7 +166,7 @@ impl<S: System> Assistant<S> {
                 ..self.choice.clone()
             }),
             Request::Choose(name) => self.choose(name),
-            Request::Ask(text) => self.ask(text, now),
+            Request::Ask(text) => self.ask(window.number, text, now),
             Request::Stop => self.stop(),
             Request::Access(source) => {
                 let clock = self.system.clock();
@@ -165,6 +189,20 @@ impl<S: System> Assistant<S> {
         result.map_or_else(Reply::Failed, |()| Reply::Done)
     }
 
+    /// Una finestra si è chiusa: la sua risposta non serve più a nessuno.
+    pub fn leave(&mut self, number: u32) {
+        if self.owner != Some(number) {
+            return;
+        }
+        if self.phase != Phase::Idle && self.stop().is_err() {
+            self.interrupt();
+        }
+        self.answer.clear();
+        self.ending = None;
+        self.read.clear();
+        self.owner = None;
+    }
+
     /// Legge ciò che ha scritto il modello, e lo chiude se non serve più.
     pub fn work(&mut self, now: Instant) {
         if self.choice.is_enabled && self.is_allowed(Source::Computer) {
@@ -178,17 +216,24 @@ impl<S: System> Assistant<S> {
         }
     }
 
-    fn state(&self) -> State {
+    fn state(&self, is_owner: bool) -> State {
         let chosen = self.chosen();
-        State {
+        let state = State {
             is_enabled: self.choice.is_enabled,
             chosen: chosen.map(|index| index as u8),
-            phase: self.phase,
             is_loaded: self.engine.is_some(),
+            memories: self.memories.len() as u8,
+            ..State::default()
+        };
+        if !is_owner {
+            return state;
+        }
+        State {
+            phase: self.phase,
             length: self.answer.len() as u32,
             ending: self.ending,
             read: self.read.len() as u8,
-            memories: self.memories.len() as u8,
+            ..state
         }
     }
 
@@ -299,8 +344,7 @@ impl<S: System> Assistant<S> {
     }
 
     /// Legge ciò che l'utente permette, e solo quello.
-    fn gather(&mut self, question: &str) -> String {
-        let mut context = String::new();
+    fn gather(&mut self, mut context: String, question: &str) -> String {
         self.read.clear();
         for source in Source::ALL {
             if !self.is_allowed(source) {
@@ -341,7 +385,7 @@ impl<S: System> Assistant<S> {
         })
     }
 
-    fn ask(&mut self, text: String, now: Instant) -> Result<(), Failure> {
+    fn ask(&mut self, window: u32, text: String, now: Instant) -> Result<(), Failure> {
         if text.trim().is_empty() {
             return Err(Failure::Request);
         }
@@ -356,12 +400,15 @@ impl<S: System> Assistant<S> {
             self.is_ready = false;
             self.engine = Some(self.system.start(&self.models[model])?);
         }
+        self.owner = Some(window);
         self.answer.clear();
         self.ending = None;
         self.number += 1;
         self.idle = now;
         self.question.clone_from(&text);
-        let context = self.gather(&text);
+        let guide = self.guide.take().filter(|(owner, _)| *owner == window);
+        let guide = guide.map(|(_, guide)| format!("NOVA OS:\n{}\n", guide.trim_end()));
+        let context = self.gather(guide.unwrap_or_default(), &text);
         let question = Question {
             number: self.number,
             text,
@@ -614,6 +661,15 @@ mod tests {
         }
     }
 
+    const SETTINGS: Window = Window {
+        number: 1,
+        client: Client::Settings,
+    };
+    const OTHER: Window = Window {
+        number: 2,
+        client: Client::Assistant,
+    };
+
     struct Test {
         computer: Shared,
         assistant: Assistant<Shared>,
@@ -641,7 +697,7 @@ mod tests {
         }
 
         fn ask(&mut self, request: Request) -> Reply {
-            self.assistant.answer(request, self.now)
+            self.assistant.answer(SETTINGS, request, self.now)
         }
 
         fn question(&mut self, text: &str) -> Reply {
@@ -847,6 +903,51 @@ mod tests {
         let allow = Request::Allow(Source::Computer, Grant::Always);
         assert_eq!(test.ask(allow), Reply::Failed(Failure::Storage));
         assert!(!test.assistant.is_allowed(Source::Computer));
+    }
+
+    #[test]
+    fn a_window_does_not_see_the_answer_of_another() {
+        let mut test = Test::ready();
+        allow(&mut test, Source::Documents, Grant::Always);
+        test.question("Leggi");
+        test.computer.send(engine::Reply::Ready);
+        test.computer.part(1, "Nel documento");
+        let ask = |test: &mut Test, request| test.assistant.answer(OTHER, request, test.now);
+        let Reply::State(state) = ask(&mut test, Request::State) else {
+            panic!("stato");
+        };
+        assert!(state.is_enabled && state.is_loaded);
+        assert_eq!((state.phase, state.length, state.read), (Phase::Idle, 0, 0));
+        for request in [Request::Answer(0), Request::Read] {
+            assert_eq!(ask(&mut test, request), Reply::Text(String::new()));
+        }
+        // Non può nemmeno fermarla, né prenderne il posto, né decidere per l'utente.
+        assert_eq!(ask(&mut test, Request::Stop), Reply::Done);
+        let other = Request::Ask("Ciao".into());
+        assert_eq!(ask(&mut test, other), Reply::Failed(Failure::Busy));
+        let allow = Request::Allow(Source::Computer, Grant::Always);
+        assert_eq!(ask(&mut test, allow), Reply::Failed(Failure::Forbidden));
+        test.assistant.leave(OTHER.number);
+        assert_eq!(test.state().phase, Phase::Answering);
+
+        // Chiusa quella finestra, la risposta si ferma e il modello è libero per le altre.
+        test.assistant.leave(SETTINGS.number);
+        assert_eq!(test.state().length, 0);
+        let guide = Request::Guide("«Volume» è in Impostazioni.".into());
+        assert_eq!(ask(&mut test, guide), Reply::Done);
+        let asked = Request::Ask("Come alzo il volume?".into());
+        assert_eq!(ask(&mut test, asked), Reply::Done);
+        let asked = test.computer.0.borrow().asked.last().cloned().unwrap();
+        assert_eq!(
+            asked.context,
+            "NOVA OS:\n«Volume» è in Impostazioni.\nDocumenti:\nDati di Documents\n"
+        );
+        // Vale per una domanda sola, e non si dichiara tra i dati letti.
+        assert_eq!(
+            ask(&mut test, Request::Read),
+            Reply::Text("Titolo di Documents".into())
+        );
+        assert_eq!(test.assistant.guide, None);
     }
 
     #[test]

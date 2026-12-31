@@ -1,4 +1,4 @@
-//! Strutture delle unità che limitano la memoria raggiungibile dai dispositivi (IOMMU): Intel VT-d e AMD-Vi.
+//! Strutture delle unità che limitano la memoria raggiungibile dai dispositivi (IOMMU): Intel VT-d, AMD-Vi e Arm SMMUv3.
 //!
 //! Qui stanno formati e tabelle, senza accesso all'hardware: registri e memoria sono del kernel. Ogni
 //! dispositivo ha un dominio, cioè tabelle proprie. Ciò che non vi compare è vietato.
@@ -9,6 +9,7 @@
 pub mod amd;
 mod domain;
 pub mod intel;
+pub mod smmu;
 
 pub use domain::{Domain, Format, Full, Tables};
 

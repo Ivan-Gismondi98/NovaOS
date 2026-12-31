@@ -1,6 +1,7 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
 //! scenario: `scrivania -- <cartella> <scenario>`, per esempio `launcher` o `accesso`.
 
+mod assistant;
 mod browser;
 mod cards;
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
@@ -35,8 +36,8 @@ use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
-    APPLICATIONS, BROWSER, CLAUDE_CODE, CRAFTS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY,
-    SHOT, STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS,
+    APPLICATIONS, ASSISTANT, BROWSER, CLAUDE_CODE, CRAFTS, DISKS, FILES, GUEST, MONITOR, PHOTOS,
+    SECURITY, SHOT, STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -3053,6 +3054,92 @@ fn mario_intelligence(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Comandi ad AI spenta, poi la accende dalla finestra e fa una domanda: ciò che l'assistente legge e se può rispondere lo
+/// decidono le impostazioni, anche mentre la sua finestra è aperta.
+fn mario_assistant(session: &mut Session) -> Outcome {
+    session.has_stick = false;
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Assistant")?;
+    session.look("aperto")?;
+    ask_assistant(session, "chi sei")?;
+    session.look("spenta")?;
+    ask_assistant(session, "cerca orari")?;
+    session.look("cercati")?;
+    session.click(Part::Dock, "NOVA Assistant")?;
+    session.look("dopo-la-ricerca")?;
+    ask_assistant(session, "vai alle impostazioni intelligenza artificiale")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::Radio, "Modello di prova, 117,8 kB")?;
+    session.click_in(Role::Switch, "Intelligenza artificiale su questo computer")?;
+    session.look("accesa")?;
+    session.wheel(20)?;
+    session.click_in(Role::Radio, "Finché non lo tolgo")?;
+    session.click_in(Role::Switch, "Documenti")?;
+    session.look("permessi")?;
+
+    session.click(Part::Dock, "NOVA Assistant")?;
+    session.look("di-nuovo")?;
+    ask_assistant(session, "chi sei")?;
+    session.line("attendi Modello linguistico: file, rete e altri programmi negati");
+    session.refresh()?;
+    session.look("risposta")?;
+
+    // Spenta nelle impostazioni, vale subito anche qui.
+    ask_assistant(session, "apri impostazioni")?;
+    session.look("di-nuovo-impostazioni")?;
+    session.click_in(Role::NavigationItem, "Intelligenza artificiale")?;
+    session.wheel(-20)?;
+    session.look("in-cima")?;
+    session.click_in(Role::Switch, "Intelligenza artificiale su questo computer")?;
+    session.line("attendi Modello linguistico terminato: memoria restituita");
+    session.look("di-nuovo-spenta")?;
+    session.click(Part::Dock, "NOVA Assistant")?;
+    session.look("ultima")?;
+    ask_assistant(session, "chi sei")?;
+    session.look("non-risponde")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Un riordino proposto e lasciato perdere, uno confermato e annullato, e uno che resta.
+fn mario_tidy(session: &mut Session) -> Outcome {
+    session.has_stick = false;
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Assistant")?;
+    session.look("aperto")?;
+    ask_assistant(session, "riordina la cartella viaggi per data")?;
+    session.look("elenco-viaggi")?;
+    session.click_in(Role::Button, "Annulla")?;
+    session.look("viaggi-uguale")?;
+    ask_to_tidy(session, "documenti")?;
+    session.click_in(Role::Button, "Sposta")?;
+    session.look("spostati")?;
+    session.click_in(Role::Button, "Annulla")?;
+    session.look("annullato")?;
+    ask_to_tidy(session, "di-nuovo")?;
+    session.click_in(Role::Button, "Sposta")?;
+    session.look("di-nuovo-spostati")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Ritorna all'assistente e chiede di riordinare i documenti.
+fn ask_to_tidy(session: &mut Session, label: &str) -> Outcome {
+    session.click(Part::Dock, "NOVA Assistant")?;
+    session.look(&format!("domanda-{label}"))?;
+    ask_assistant(session, "riordina i miei documenti")?;
+    session.look(&format!("elenco-{label}"))
+}
+
+fn ask_assistant(session: &mut Session, text: &str) -> Outcome {
+    session.click_in(Role::TextField, "Domanda o comando")?;
+    session.write(text)?;
+    session.key(ENTER)?;
+    session.refresh()
+}
+
 /// Ripete la domanda dall'inizio della pagina.
 fn ask_again(session: &mut Session, label: &str) -> Outcome {
     session.wheel(-20)?;
@@ -4638,6 +4725,8 @@ const PACKAGES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_packages, End::ShutDown),
 ];
 
+const ASSISTED: [Turn; 1] = [("mario", "", mario_assistant, End::ShutDown)];
+const TIDIED: [Turn; 1] = [("mario", "", mario_tidy, End::ShutDown)];
 const INTELLIGENCE: [Turn; 1] = [("mario", "", mario_intelligence, End::ShutDown)];
 
 const CARDS: [Turn; 2] = [
@@ -5254,6 +5343,8 @@ fn main() -> Outcome {
         Some("impostazioni-ricerca") => (SEARCHES.to_vec(), &[]),
         Some("impostazioni-applicazioni") => (PACKAGES.to_vec(), &[]),
         Some("intelligenza") => (INTELLIGENCE.to_vec(), &[]),
+        Some("assistente") => (ASSISTED.to_vec(), &[ASSISTANT, FILES]),
+        Some("riordino") => (TIDIED.to_vec(), &[ASSISTANT, FILES]),
         Some("impostazioni-schede") => (CARDS.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),

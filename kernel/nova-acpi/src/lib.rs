@@ -12,7 +12,7 @@ mod messages;
 use core::ops::Range;
 
 pub use isolation::{DeviceIsolation, Function, Vendor};
-pub use messages::{MessageRoute, MessageRoutes};
+pub use messages::{IsolationRoute, MessageRoute, MessageRoutes};
 
 /// Intestazione comune a tutte le tabelle.
 pub const HEADER_SIZE: usize = 36;
@@ -381,6 +381,8 @@ pub struct MessageUnit {
 impl MessageUnit {
     /// Lunghezza dei registri.
     pub const LENGTH: u64 = 128 * 1024;
+    /// Pagina in cui scrivono i dispositivi, dall'inizio dei registri.
+    pub const MESSAGE_PAGE: u64 = 64 * 1024;
 }
 
 /// Tabella MADT: processori e controller degli interrupt.

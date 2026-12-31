@@ -1,0 +1,27 @@
+[package]
+name = "nova-assistant"
+description = "Domande e comandi in italiano a NOVA OS, senza rete"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-app-protocol = { path = "../../applications/nova-app-protocol" }
+nova-intelligence-protocol = { path = "../../intelligence/nova-intelligence-protocol" }
+nova-settings-index = { path = "../nova-settings-index" }
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-app-client = { path = "../../applications/nova-app-client" }
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-intelligence = { path = "../../intelligence/nova-intelligence" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+
+[lints]
+workspace = true

@@ -95,7 +95,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     boot_screen::watch();
     device::init(tables.pci, info.framebuffer().ok().flatten());
     // Dopo aver spento l'accesso alla memoria dei dispositivi.
-    isolation::init(tables.isolation, &info);
+    isolation::init(&tables, &info);
     device::init_slots();
     let raw = Box::new(raw);
     let main = threads::spawn(Class::Interactive, Affinity::ANY, move || {

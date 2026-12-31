@@ -15,6 +15,7 @@ mod system;
 mod tests;
 mod text;
 mod thumbnails;
+mod tidy;
 mod transfer;
 mod trash;
 mod view;
@@ -28,6 +29,7 @@ pub use nova_volumes::Label;
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
 pub use text::{about, check_name, count, date, name};
+pub use tidy::{Plan, Tidied, last_record};
 pub use transfer::{Done, Failure, Kind, Transfer, clean, free_name, is_partial};
 pub use trash::{Trash, Trashed};
 pub use zip::Fault;

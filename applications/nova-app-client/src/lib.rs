@@ -14,8 +14,8 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_app_protocol::{
-    DESKTOP, Ended, FONTS, FilesPage, MemoryAlert, MemoryLevel, Outcome, Refusal, Reply, Request,
-    SERVICE, Volume,
+    DESKTOP, Ended, FONTS, FilesPage, MemoryAlert, MemoryLevel, Opening, Order, Outcome, Refusal,
+    Reply, Request, SERVICE, Volume,
 };
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -45,7 +45,7 @@ pub enum Incoming {
     MemoryAlert(MemoryAlert),
     /// Solo alle impostazioni e a RustyFiles: la pagina che l'utente vuole vedere.
     Page(String),
-    /// Solo alla scrivania: l'applicazione che l'utente ha chiesto di aprire altrove.
+    /// Solo alla scrivania: ciò che l'utente ha chiesto di aprire altrove, un [`Opening`].
     Open(String),
 }
 

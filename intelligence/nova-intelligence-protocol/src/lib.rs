@@ -10,15 +10,55 @@ pub mod engine;
 
 pub const SERVICE: &str = "intelligenza";
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4941_0002;
+pub const PROTOCOL: u32 = 0x4941_0003;
 /// Byte di un messaggio.
 pub const MAX_LENGTH: usize = 1024;
 /// Byte di una domanda.
 pub const MAX_QUESTION: usize = 1000;
 /// Modelli elencati, al massimo.
 pub const MAX_MODELS: usize = 32;
+/// Byte di [`Request::Guide`].
+pub const MAX_GUIDE: usize = 500;
 /// Domande ricordate, al massimo. Le più vecchie lasciano il posto alle nuove.
 pub const MAX_MEMORIES: usize = 20;
+
+/// Messaggio con cui il gestore delle applicazioni consegna al servizio il canale di una nuova finestra: un byte dice chi è.
+pub const CONNECT: u32 = 100;
+
+/// Chi usa il servizio. Lo stabilisce il gestore delle applicazioni, mai la finestra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Client {
+    /// Le impostazioni: le sole che accendono, scelgono e permettono.
+    Settings,
+    /// NOVA Assistant: domande, e nient'altro.
+    Assistant,
+}
+
+impl Client {
+    const ALL: [Self; 2] = [Self::Settings, Self::Assistant];
+
+    #[must_use]
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|client| *client as u8 == byte)
+    }
+
+    #[must_use]
+    pub fn can_ask(self, request: &Request) -> bool {
+        match self {
+            Self::Settings => !matches!(request, Request::Guide(_)),
+            Self::Assistant => matches!(
+                request,
+                Request::State
+                    | Request::Guide(_)
+                    | Request::Ask(_)
+                    | Request::Answer(_)
+                    | Request::Stop
+                    | Request::Read
+            ),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -50,6 +90,8 @@ pub enum Request {
     Forget(u8),
     /// Le cancella tutte.
     ForgetAll,
+    /// Dove si trova in NOVA OS ciò di cui parla la prossima domanda. Non contiene dati dell'utente.
+    Guide(String),
 }
 
 /// Ciò che può accompagnare una domanda, se l'utente lo permette. Le password di RustyVault non ne fanno parte.
@@ -164,10 +206,12 @@ pub enum Failure {
     Model,
     /// Il programma del modello si è interrotto.
     Interrupted,
+    /// Questa finestra non lo può chiedere.
+    Forbidden,
 }
 
 impl Failure {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Request,
         Self::Disabled,
         Self::Missing,
@@ -177,6 +221,7 @@ impl Failure {
         Self::Processor,
         Self::Model,
         Self::Interrupted,
+        Self::Forbidden,
     ];
 
     fn from_byte(byte: u8) -> Option<Self> {
@@ -255,6 +300,7 @@ impl Request {
             Self::Memory(index) => (12, vec![*index]),
             Self::Forget(index) => (13, vec![*index]),
             Self::ForgetAll => (14, Vec::new()),
+            Self::Guide(text) => (15, text.as_bytes().to_vec()),
         }
     }
 
@@ -278,6 +324,7 @@ impl Request {
             (12, [index]) => Self::Memory(*index),
             (13, [index]) => Self::Forget(*index),
             (14, []) => Self::ForgetAll,
+            (15, guide) if guide.len() <= MAX_GUIDE => Self::Guide(text(guide)?),
             _ => return None,
         })
     }
@@ -452,6 +499,7 @@ mod tests {
             Request::Memory(3),
             Request::Forget(0),
             Request::ForgetAll,
+            Request::Guide("Impostazioni, Suoni".into()),
         ] {
             let (kind, data) = request.encode();
             assert_eq!(Request::decode(kind, &data), Some(request));
@@ -463,6 +511,7 @@ mod tests {
             (4, &[2]),
             (5, &[0xff]),
             (6, &[b'a'; MAX_QUESTION + 1]),
+            (15, &[b'a'; MAX_GUIDE + 1]),
             (7, &[0; 3]),
             (9, &[3]),
             (10, &[0, 4]),
@@ -470,6 +519,22 @@ mod tests {
         ] {
             assert_eq!(Request::decode(kind, data), None, "{kind}");
         }
+    }
+
+    #[test]
+    fn only_the_settings_decide() {
+        for request in [
+            Request::Enable(true),
+            Request::Choose("modello".into()),
+            Request::Allow(Source::Documents, Grant::Always),
+            Request::Memory(0),
+            Request::ForgetAll,
+        ] {
+            assert!(Client::Settings.can_ask(&request));
+            assert!(!Client::Assistant.can_ask(&request), "{request:?}");
+        }
+        assert_eq!(Client::from_byte(1), Some(Client::Assistant));
+        assert_eq!(Client::from_byte(2), None);
     }
 
     #[test]

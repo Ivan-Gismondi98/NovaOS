@@ -53,10 +53,12 @@ pub(crate) struct View {
 
 fn explain(failure: Failure) -> &'static str {
     match failure {
-        Failure::Request => "Questa domanda non si può inviare: è vuota o troppo lunga.",
+        Failure::Request | Failure::Forbidden => {
+            "Questa domanda non si può inviare: è vuota o troppo lunga."
+        }
         Failure::Disabled => "L'intelligenza artificiale è spenta.",
         Failure::Missing => "Questo modello non è più installato. Scegline un altro.",
-        Failure::Busy => "Sta già rispondendo. Attendi, o ferma la risposta.",
+        Failure::Busy => "Il modello sta rispondendo a un'altra finestra. Riprova tra poco.",
         Failure::Storage => {
             "La scelta non si può conservare. Controlla lo spazio libero sul disco."
         }
@@ -371,7 +373,7 @@ impl Settings {
             (Phase::Answering, _) => "Sta rispondendo.",
             (Phase::Idle, None) => {
                 "Le risposte possono essere sbagliate, e si conservano solo se lo permetti. Il modello lascia la memoria da solo due \
-                 minuti dopo l'ultima, o appena chiudi le Impostazioni."
+                 minuti dopo l'ultima, o appena chiudi le finestre che lo usano."
             }
             (Phase::Idle, Some(Ending::Complete)) => {
                 "Può contenere errori: controlla ciò che conta."

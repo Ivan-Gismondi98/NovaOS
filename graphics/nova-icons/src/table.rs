@@ -99,6 +99,7 @@ pub(crate) const SMALL_SYSTEM: Table = table! { "icons/sistema-16":
 pub(crate) const APPLICATIONS: Table = table! { "icons/applicazioni":
     "application"
     "applications"
+    "assistant"
     "browser"
     "computer"
     "disks"
