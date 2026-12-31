@@ -1575,6 +1575,9 @@ const NO_POWER_SOUNDS: &str = "nova-suoni 1\nprofilo personalizzato\nvolume 100\
 /// I suoni di sistema si sovrappongono alla voce, come dice la decisione 0172: qui la registrazione deve contenere solo
 /// le frasi.
 const MUTED_SOUNDS: &str = "nova-suoni 1\nprofilo standard\nvolume 100\nmuto sì\nbase standard\n";
+/// Quelli della sospensione, e quello di blocco che non si deve sentire. Gli altri si sovrapporrebbero.
+const SLEEP_SOUNDS: &str = "nova-suoni 1\nprofilo personalizzato\nvolume 100\nmuto no\nbase standard\n\
+                            acceso sessione.sospensione\nacceso sessione.risveglio\nspento sessione.sblocco\n";
 const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
 
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
@@ -2075,6 +2078,9 @@ fn prepare_desktop<'a>(
     }
     if matches!(script, Script::Suspension(_)) {
         write("1000.txt".into(), DEEP_BLUE)?;
+        let folder = content.join("preferenze-suoni");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("1000.txt"), SLEEP_SOUNDS)?;
     }
     if script == Script::Reader {
         write("1000.txt".into(), READER)?;

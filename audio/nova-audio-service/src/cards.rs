@@ -220,7 +220,7 @@ impl Cards {
 
     /// Vero se una scheda può farlo, oppure se quella che manca può tornare.
     pub(crate) fn can(&self, direction: Direction) -> bool {
-        let can_return = self.fixed == Fixed::Stopped || self.sources.len() < self.expected;
+        let can_return = self.can_return() || self.sources.len() < self.expected;
         can_return || self.all.iter().any(|known| known.offers.has(direction))
     }
 
@@ -320,6 +320,20 @@ impl Cards {
         } else {
             self.fixed = Fixed::Stopped;
             self.ask_soon();
+        }
+    }
+
+    /// Una scheda del computer si è fermata, per esempio perché il computer si è sospeso, e può tornare.
+    pub(crate) fn can_return(&self) -> bool {
+        self.fixed == Fixed::Stopped
+    }
+
+    /// Qualcuno vuole suonare: la scheda che si è fermata si chiede di nuovo senza attendere oltre.
+    pub(crate) fn hurry(&mut self) {
+        if self.can_return() {
+            let soon = nova_rt::now() + FIRST_RETRY;
+            let at = self.retry.map_or(soon, |(at, _)| at.min(soon));
+            self.retry = Some((at, FIRST_RETRY));
         }
     }
 

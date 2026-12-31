@@ -705,7 +705,10 @@ pub(crate) fn boot(
         }
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
-        Devices::Desktop(Script::Suspension(_)) => volume::check_suspension(&work_dir.0)?,
+        Devices::Desktop(Script::Suspension(_)) => {
+            volume::check_suspension(&work_dir.0)?;
+            sound::check_suspension(&work_dir.0)?;
+        }
         Devices::Desktop(Script::Files) => {
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;

@@ -221,7 +221,8 @@ Peso 2, conclusa.
 - QEMU, `suoni-scrivania`: volumi dei suoni pareggiati
 - QEMU, `suoni-spenti`: riavvio e spegnimento senza attese quando i suoni sono spenti o il computer è in silenzio
 - QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
-- da fare: suoni degli altri 9 eventi
+- QEMU, `sospensione-scrivania`: suoni di sospensione e risveglio
+- da fare: suoni degli altri 7 eventi, di batteria, alimentatore e Bluetooth
 
 ## Fase 12: Schermo, finestre e input
 
