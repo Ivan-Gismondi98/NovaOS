@@ -97,6 +97,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `heapless` | 0.9.4 | MIT OR Apache-2.0 |  | https://github.com/rust-embedded/heapless |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/KDFs/ |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/MACs |
+| `hpke` | 0.15.3 | MIT OR Apache-2.0 |  | https://github.com/rozbb/rust-hpke |
 | `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/hybrid-array |
 | `icu_collections` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `icu_locale_core` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
@@ -264,6 +265,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `zerofrom` | 0.1.8 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerofrom-derive` | 0.1.8 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zeroize` | 1.9.2 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/utils |
+| `zeroize_derive` | 1.5.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/utils |
 | `zerotrie` | 0.2.5 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerovec` | 0.11.9 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
