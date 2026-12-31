@@ -3,8 +3,10 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use nova_repository_client::{Address, Error};
 use nova_tls::{Client, Stream};
 
 use crate::connections::connect_to;
@@ -12,6 +14,7 @@ use crate::connections::connect_to;
 const AUTHORITY: &[u8] =
     include_bytes!("../../../network/nova-net-simulator/certificates/radice.der");
 const PORT: u16 = 443;
+const TIMEOUT: Duration = Duration::from_secs(20);
 const REFUSED: [&str; 7] = [
     "scaduto.prova",
     "ignoto.prova",
@@ -66,4 +69,34 @@ pub(crate) fn check() {
     let error = stream.read(&mut answer).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::UnexpectedEof, "{error}");
     println!("Connessioni cifrate provate");
+    check_archives();
+}
+
+/// Un archivio con il certificato revocato non riceve nemmeno la richiesta. Il server la rimanda indietro: agli altri si
+/// arriva, ma la risposta non è quella di un archivio.
+fn check_archives() {
+    let get = |name: &str| {
+        let address = Address::parse(&format!("https://{name}")).unwrap();
+        let address = address.trusting(AUTHORITY);
+        let end = Instant::now() + TIMEOUT;
+        loop {
+            let error = address.get("indice").err().unwrap();
+            // Come in `connect_to`: il router sta ancora chiudendo le connessioni di prima.
+            let is_busy = matches!(&error, Error::Network(error) if error.kind() == ErrorKind::ConnectionRefused);
+            if !is_busy || Instant::now() >= end {
+                return error;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let error = get("revocato.prova");
+    assert!(
+        matches!(&error, Error::Network(error) if error.kind() == ErrorKind::InvalidData),
+        "{error:?}"
+    );
+    for name in ["garantito.prova", "tls.prova"] {
+        let error = get(name);
+        assert!(matches!(error, Error::Response), "{name}: {error:?}");
+    }
+    println!("Archivio con il certificato revocato rifiutato");
 }

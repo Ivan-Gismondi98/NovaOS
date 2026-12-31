@@ -127,7 +127,7 @@ Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro
 
 | Avviso | Perché |
 |---|---|
-| La connessione non è sicura | Il certificato è scaduto, di un altro sito, senza qualcuno che garantisca, o alterato; oppure il sito usa solo cifrature vecchie. **Non si può continuare lo stesso** |
+| La connessione non è sicura | Il certificato è scaduto, di un altro sito, senza qualcuno che garantisca, o alterato; revocato da chi garantiva, oppure il sito usa solo cifrature vecchie. **Non si può continuare lo stesso** |
 | Questo sito non esiste | Nessuno conosce il nome |
 | Il sito non risponde, Il sito non accetta la connessione | Il server è spento, troppo occupato o rifiuta |
 | Il computer non è collegato a Internet | Cavo staccato o rete senza indirizzo. Lo si scopre in pochi secondi, anche a pagina già richiesta |
@@ -174,6 +174,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Password di RustyVault: messa nei campi di una pagina, non proposta a un altro sito, illeggibile sul disco | Scenario `browser-password` |
 | Siti cifrati, anche con TLS 1.2, con immagini, stili, programmi e reindirizzamenti; sito in chiaro | Scenario `browser-siti` |
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
+| Un certificato revocato e uno no, dopo aver letto l'elenco dell'autorità | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
 | Tracciatore che non riceve nulla, finché l'utente non spegne lo scudo; nome quasi uguale a un altro | Scenario `browser-siti`, esempio `siti` |
@@ -315,8 +316,8 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 
 - **La separazione tra siti non è completa.** Ogni sito ha il suo motore, ma i riquadri (`iframe`) di altri siti restano in quello della pagina, e un modulo inviato a un altro sito ci porta i cookie di quel sito. Con poca memoria il motore è uno solo. Vedere la [decisione 0371](../decisions/0371-un-motore-per-ogni-sito.md).
 - **Un motore chiuso per fare posto** perde il testo scritto a metà e i suoni in sottofondo delle sue pagine, che si ricaricano quando servono.
-- **Un certificato revocato non si riconosce.** Vale finché non scade.
-- Al massimo 32 connessioni insieme: le altre attendono.
+- **Un certificato revocato si riconosce solo se l'elenco dell'autorità arriva entro 3 secondi.** Altrimenti il sito si apre lo stesso: vedere la [decisione 0401](../decisions/0401-certificati-revocati.md). Con le autorità vere non è stato provato.
+- Al massimo 28 connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Se una non risponde, premere ancora Indietro la chiede da capo: per superarla si attende l'avviso, oppure si apre un'altra scheda. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
 - Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.

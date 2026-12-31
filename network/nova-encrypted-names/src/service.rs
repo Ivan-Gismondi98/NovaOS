@@ -16,7 +16,8 @@ use nova_net_client::{Addresses, Error as NetworkError, Keys, Network, Stream};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
-use nova_tls::Client;
+use nova_tls::revocation::Certificate;
+use nova_tls::{Client, is_public};
 
 use crate::{Connection, Error, Kind, PORT};
 
@@ -27,6 +28,12 @@ const RECONNECT: Duration = Duration::from_secs(2);
 const OPENING: Duration = Duration::from_secs(8);
 /// Tempo per una risposta.
 const ANSWER: Duration = Duration::from_secs(5);
+/// Tempo per avere l'elenco dei certificati revocati, e la sua lunghezza massima: leggerlo occupa sette volte tanto.
+const LIST: Duration = Duration::from_secs(4);
+const MAX_LIST: usize = 512 << 10;
+/// Quanto vale ciò che si sa di un certificato, se l'elenco è arrivato e se no.
+const LIFETIME: Duration = Duration::from_hours(1);
+const LIFETIME_WITHOUT: Duration = Duration::from_mins(5);
 const AUTHORITIES: &str = "/autorita";
 
 pub struct Translator {
@@ -149,6 +156,7 @@ impl Translator {
             channel: Arc::clone(&channel),
             server: None,
             connection: None,
+            checked: None,
             next: 0,
         };
         thread::spawn(move || worker.run(&tasks));
@@ -163,6 +171,8 @@ struct Worker {
     channel: Arc<Channel>,
     server: Option<Server>,
     connection: Option<Connection<Limited>>,
+    /// Certificato che non risulta revocato, e fino a quando non serve chiederlo di nuovo.
+    checked: Option<(Certificate, Duration)>,
     /// Numero della prossima domanda. In una connessione cifrata non serve che sia imprevedibile.
     next: u16,
 }
@@ -212,8 +222,53 @@ impl Worker {
         let stream = self.network.connect(remote, Some(OPENING));
         let stream = stream.map_err(|_| Error::Network)?;
         let connection = Connection::open(&self.client, name, Limited { stream, end })?;
+        let certificate = connection.certificate();
         self.connection = Some(connection);
-        Ok(())
+        match certificate {
+            Some(certificate) => self.check(certificate),
+            None => Ok(()),
+        }
+    }
+
+    /// Un certificato revocato non dimostra più nulla. Se l'elenco non arriva ci si fida, come fa NOVA Browser.
+    fn check(&mut self, certificate: Certificate) -> Result<(), Error> {
+        let now = nova_rt::now();
+        if let Some((known, end)) = &self.checked
+            && *known == certificate
+            && now < *end
+        {
+            return Ok(());
+        }
+        let is_revoked = self.is_revoked(&certificate);
+        if is_revoked == Some(true) {
+            self.connection = None;
+            return Err(Error::Certificate);
+        }
+        let lifetime = if is_revoked.is_some() {
+            LIFETIME
+        } else {
+            LIFETIME_WITHOUT
+        };
+        self.checked = Some((certificate, now + lifetime));
+        // Chiedere dov'è l'elenco può averla interrotta.
+        self.connection.as_ref().map(drop).ok_or(Error::Network)
+    }
+
+    /// `None` se l'autorità non lo dice, o se il suo elenco non arriva.
+    fn is_revoked(&mut self, certificate: &Certificate) -> Option<bool> {
+        let place = certificate.list()?;
+        // Il servizio di rete chiederebbe il nome a noi: si usa la connessione appena aperta.
+        let addresses = match place.host.parse() {
+            Ok(address) => vec![address],
+            Err(_) => self.translate(&place.host).ok()?,
+        };
+        let address = addresses.into_iter().find(|address| is_public(*address))?;
+        let end = Cell::new(nova_rt::now() + LIST);
+        let remote = SocketAddr::new(address, place.port);
+        let stream = self.network.connect(remote, Some(LIST)).ok()?;
+        let mut stream = Limited { stream, end };
+        self.client
+            .ask_list(certificate, &place, &mut stream, MAX_LIST)
     }
 
     /// Un server chiude le connessioni ferme: una vecchia che non funziona si riapre, una volta sola.

@@ -2,6 +2,7 @@
 
 use std::io::{Read, Write};
 
+use nova_tls::revocation::Certificate;
 use nova_tls::{Client, Stream};
 use zeroize::Zeroizing;
 
@@ -44,6 +45,8 @@ pub struct Agreement {
     /// Il server a cui chiedere l'ora, se è un altro.
     pub server: Option<String>,
     pub port: u16,
+    /// Chi chiede l'ora deve prima sapere se è stato revocato.
+    pub certificate: Option<Certificate>,
 }
 
 fn record(kind: u16, body: &[u8]) -> Vec<u8> {
@@ -88,6 +91,7 @@ pub fn agree<S: Read + Write>(client: &Client, name: &str, stream: S) -> Result<
         cookie,
         server: answer.server,
         port: answer.port.unwrap_or(TIME_PORT),
+        certificate: stream.certificate(),
     })
 }
 

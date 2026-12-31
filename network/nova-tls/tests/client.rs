@@ -3,8 +3,9 @@
 #![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 
 use std::collections::VecDeque;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 
+use nova_net_simulator::sites::{CHECKED, LISTS, REVOCATIONS, REVOKED};
 use nova_net_simulator::tls::{ALTERED, AUTHORITY, CUT, PROTOCOL, REFUSED, Server, Session, VALID};
 use nova_tls::{Client, Refusal, provider, provider_for_sites};
 use rustls::ProtocolVersion;
@@ -99,6 +100,40 @@ fn refuses_wrong_certificates() {
         assert_eq!(error.kind(), ErrorKind::InvalidInput);
     }
     assert!(Client::trusting(&[b"non un certificato"]).is_err());
+}
+
+#[test]
+fn recognizes_revoked_certificates() {
+    let server = Server::new(provider());
+    let certificate = |name| {
+        let mut channel = Channel::new(&server);
+        let session = agree(&client(), name, &mut channel).unwrap();
+        session.certificate().unwrap()
+    };
+    let list = || REVOCATIONS.to_vec();
+    let revoked = certificate(REVOKED);
+    let place = revoked.list().unwrap();
+    assert_eq!(
+        (&*place.host, place.port, &*place.path),
+        (LISTS, 80, "/revocati.crl")
+    );
+    assert_eq!(client().is_revoked(&revoked, list()), Some(true));
+    assert_eq!(
+        client().is_revoked(&certificate(CHECKED), list()),
+        Some(false)
+    );
+    assert_eq!(certificate(VALID).list(), None);
+    // Un elenco alterato, tagliato o di un altro tipo non dice nulla.
+    let mut altered = list();
+    *altered.last_mut().unwrap() ^= 1;
+    for wrong in [
+        altered,
+        list()[..40].to_vec(),
+        Vec::new(),
+        b"<html>".to_vec(),
+    ] {
+        assert_eq!(client().is_revoked(&revoked, wrong), None);
+    }
 }
 
 #[test]
@@ -273,4 +308,55 @@ fn tells_why_a_site_is_refused() {
             assert_eq!(error.kind(), kind, "{name}");
         }
     }
+}
+
+/// Un server che manda la propria risposta a pezzi, qualunque sia la domanda.
+struct Lists {
+    asked: Vec<u8>,
+    answer: std::io::Cursor<Vec<u8>>,
+}
+
+impl Read for Lists {
+    fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
+        let length = target.len().min(100);
+        self.answer.read(&mut target[..length])
+    }
+}
+
+impl Write for Lists {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.asked.write(data)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn whoever_can_wait_asks_the_list() {
+    let server = Server::new(provider());
+    let ask = |name, head: &str, most| {
+        let certificate = client()
+            .connect(name, Channel::new(&server))
+            .unwrap()
+            .certificate()
+            .unwrap();
+        let place = certificate.list().unwrap();
+        let answer = [head.as_bytes(), REVOCATIONS].concat();
+        let mut lists = Lists {
+            asked: Vec::new(),
+            answer: std::io::Cursor::new(answer),
+        };
+        let result = client().ask_list(&certificate, &place, &mut lists, most);
+        let request = format!("GET /revocati.crl HTTP/1.0\r\nHost: {LISTS}\r\n\r\n");
+        assert_eq!(lists.asked, request.as_bytes());
+        result
+    };
+    let head = "HTTP/1.0 200 OK\r\n\r\n";
+    assert_eq!(ask(REVOKED, head, 4096), Some(true));
+    assert_eq!(ask(CHECKED, head, 4096), Some(false));
+    assert_eq!(ask(REVOKED, head, REVOCATIONS.len()), None);
+    assert_eq!(ask(REVOKED, "HTTP/1.0 404 Not Found\r\n\r\n", 4096), None);
+    assert_eq!(ask(REVOKED, "", 4096), None);
 }

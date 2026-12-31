@@ -368,6 +368,7 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
         (Reason::Unsafe(Refusal::OtherName), "di un altro sito"),
         (Reason::Unsafe(Refusal::UnknownAuthority), "Nessuno di cui"),
         (Reason::Unsafe(Refusal::Forged), "non è autentico"),
+        (Reason::Unsafe(Refusal::Revoked), "ha revocato"),
         (Reason::Unsafe(Refusal::TooOld), "cifrature vecchie"),
         (Reason::Unsafe(Refusal::Protocol), "non è riuscita"),
     ] {

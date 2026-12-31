@@ -7,12 +7,16 @@ use std::time::Duration;
 use nova_clock_client::network::Failure;
 use nova_net_client::{Error as NetworkError, Network, Stream};
 use nova_nts::{Error, KEY_PORT, MAX_PACKET, Query, Sample, agree};
-use nova_tls::Client;
+use nova_tls::revocation::Certificate;
+use nova_tls::{Client, is_public};
 
 /// Attesa della traduzione di un nome: il servizio di rete prova più traduttori.
 const SEARCH: Duration = Duration::from_secs(20);
 /// Tempo per collegarsi e accordarsi sulle chiavi.
 const AGREEMENT: Duration = Duration::from_secs(15);
+/// Tempo per avere l'elenco dei certificati revocati, e la sua lunghezza massima: leggerlo occupa sette volte tanto.
+const LIST: Duration = Duration::from_secs(10);
+const MAX_LIST: usize = 512 << 10;
 /// Attesa della risposta. Una che arriva dopo non si potrebbe usare.
 const ANSWER: Duration = Duration::from_secs(4);
 /// Indirizzi che si provano, tra quelli dello stesso nome.
@@ -105,6 +109,10 @@ fn ask_at(
     let stream = network.connect(remote, Some(AGREEMENT));
     let stream = stream.map_err(|_| Error::Network)?;
     let agreement = agree(client, name, Limited { stream, end })?;
+    let certificate = agreement.certificate.as_ref();
+    if certificate.and_then(|certificate| is_revoked(network, client, certificate)) == Some(true) {
+        return Err(Error::Certificate);
+    }
     // Il server può affidare l'ora a un altro computer.
     let address = match &agreement.server {
         None => address,
@@ -120,6 +128,23 @@ fn ask_at(
     let mut random = [0; 56];
     nova_rt::random(&mut random).map_err(|_| Error::Server)?;
     talk(network, &Query::new(agreement, &random)?, remote).unwrap_or(Err(Error::Network))
+}
+
+/// `None` se l'autorità non lo dice, o se il suo elenco non arriva: allora ci si fida, come fa NOVA Browser.
+fn is_revoked(network: &Network, client: &Client, certificate: &Certificate) -> Option<bool> {
+    let place = certificate.list()?;
+    let addresses = match place.host.parse() {
+        Ok(address) => vec![address],
+        Err(_) => resolve(network, &place.host).ok()?,
+    };
+    let address = addresses.into_iter().find(|address| is_public(*address))?;
+    let end = nova_rt::now() + LIST;
+    let stream = network.connect(SocketAddr::new(address, place.port), Some(LIST));
+    let mut stream = Limited {
+        stream: stream.ok()?,
+        end,
+    };
+    client.ask_list(certificate, &place, &mut stream, MAX_LIST)
 }
 
 /// L'errore esterno riguarda il servizio di rete.

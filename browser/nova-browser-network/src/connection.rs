@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use nova_engine_client::{MAX_PART, Replies, Reply, WINDOW};
 use nova_tls::{HiddenName, Refusal, Rejection, Session};
 
+use crate::checks::{Checks, PATIENCE, Verdict};
 use crate::keys::Known;
 use crate::{Reason, Server, System, is_public};
 
@@ -31,6 +32,8 @@ pub(crate) enum Stage<S: System> {
     /// Con gli altri indirizzi da provare.
     Connecting(S::Channel, VecDeque<IpAddr>),
     Securing(S::Channel, Box<Session>),
+    /// Il server è quello chiesto: resta da sapere se il suo certificato è stato revocato.
+    Checking(S::Channel, Box<Session>),
     Open(S::Channel, Option<Box<Session>>),
 }
 
@@ -66,6 +69,12 @@ pub(crate) struct Connection<S: System> {
     has_ended: bool,
     /// La connessione si è interrotta: resta da consegnare ciò che era già arrivato.
     has_failed: bool,
+}
+
+/// Ciò che si è già chiesto dei siti, e che serve alle connessioni successive.
+pub(crate) struct Learned<S: System> {
+    pub(crate) keys: Known,
+    pub(crate) certificates: Checks<S>,
 }
 
 /// Perché una connessione finisce.
@@ -215,6 +224,7 @@ impl<S: System> Connection<S> {
             Stage::Connecting(_, others) if others.is_empty() => ANSWER,
             Stage::Connecting(..) => ANSWER_WITH_OTHERS,
             Stage::Securing(..) => SECURING,
+            Stage::Checking(..) => PATIENCE,
         };
         Some(self.since + limit)
     }
@@ -233,7 +243,7 @@ impl<S: System> Connection<S> {
     pub(crate) fn step(
         &mut self,
         system: &mut S,
-        known: &mut Known,
+        learned: &mut Learned<S>,
         session: impl FnOnce(&str, bool, Option<&HiddenName>) -> io::Result<Session>,
         opened: impl FnOnce(&Self),
         number: u32,
@@ -245,7 +255,7 @@ impl<S: System> Connection<S> {
             Stage::Resolving(lookup) => match system.addresses(lookup) {
                 Some(addresses) => {
                     let addresses = VecDeque::from(addresses?);
-                    self.find_keys(system, known, addresses)?;
+                    self.find_keys(system, &learned.keys, addresses)?;
                 }
                 None if is_late => return Err(Reason::Silent.into()),
                 None => return Ok(false),
@@ -254,7 +264,8 @@ impl<S: System> Connection<S> {
                 // Senza sapere se il sito ha chiavi non ci si collega: chi blocca la domanda leggerebbe il nome.
                 Some(keys) => {
                     self.hidden = HiddenName::read(&keys?);
-                    known.remember(&self.server.host, self.hidden.clone());
+                    let hidden = self.hidden.clone();
+                    learned.keys.remember(&self.server.host, hidden);
                     let addresses = mem::take(addresses);
                     self.connect(system, addresses, Reason::Unknown)?;
                 }
@@ -277,17 +288,39 @@ impl<S: System> Connection<S> {
                 let has_moved = match session.exchange(channel) {
                     Ok(has_moved) => has_moved,
                     Err(error) => {
-                        self.change_keys(system, known, &error)?;
+                        self.change_keys(system, &mut learned.keys, &error)?;
                         return Ok(true);
                     }
                 };
                 if session.is_ready() {
                     self.is_multiplexed = session.protocol() == Some(crate::links::MULTIPLEXED);
-                    self.open(opened);
+                    // La domanda parte subito. Se non serve attendere, il sito sa subito che l'accordo è finito.
+                    let certificate = session.certificate();
+                    let verdict =
+                        certificate.map(|certificate| learned.certificates.ask(certificate));
+                    if let Stage::Securing(channel, session) =
+                        mem::replace(&mut self.stage, Stage::Queued)
+                    {
+                        self.enter(Stage::Checking(channel, session));
+                    }
+                    match verdict {
+                        Some(Verdict::Revoked | Verdict::Pending) => {}
+                        _ => self.open(opened),
+                    }
                 } else if is_late {
                     return Err(Reason::Silent.into());
                 } else {
                     return Ok(has_moved);
+                }
+            }
+            Stage::Checking(_, session) => {
+                let certificate = session.certificate();
+                match certificate.map(|certificate| learned.certificates.ask(certificate)) {
+                    Some(Verdict::Revoked) => {
+                        return Err(Reason::Unsafe(Refusal::Revoked).into());
+                    }
+                    Some(Verdict::Pending) if !is_late => return Ok(false),
+                    _ => self.open(opened),
                 }
             }
             Stage::Open(..) => return self.pass(system, number, replies),
@@ -361,7 +394,7 @@ impl<S: System> Connection<S> {
     fn open(&mut self, opened: impl FnOnce(&Self)) {
         match mem::replace(&mut self.stage, Stage::Queued) {
             Stage::Connecting(channel, _) => self.enter(Stage::Open(channel, None)),
-            Stage::Securing(channel, session) => self.enter(Stage::Open(channel, Some(session))),
+            Stage::Checking(channel, session) => self.enter(Stage::Open(channel, Some(session))),
             stage => self.stage = stage,
         }
         self.last = (self.since, true);

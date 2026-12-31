@@ -7,20 +7,24 @@
 
 #![forbid(unsafe_code)]
 
+mod address;
 mod cipher;
 mod digest;
 mod exchange;
 mod hidden;
 mod older;
+pub mod revocation;
 mod session;
 mod signature;
 
+pub use address::is_public;
 pub use hidden::{HiddenName, Rejection, hiding_suites};
 pub use session::{Refusal, Session};
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
+use revocation::Certificate;
 use rustls::client::Resumption;
 use rustls::crypto::{CryptoProvider, GetRandomFailed, KeyProvider, SecureRandom};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
@@ -166,19 +170,19 @@ impl Client {
     pub fn connect<S: Read + Write>(&self, name: &str, stream: S) -> io::Result<Stream<S>> {
         let name = ServerName::try_from(name.to_owned())
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let connection =
-            ClientConnection::new(Arc::clone(&self.config), name).map_err(io::Error::other)?;
+        let connection = ClientConnection::new(Arc::clone(&self.config), name.clone())
+            .map_err(io::Error::other)?;
         let mut stream = StreamOwned::new(connection, stream);
         while stream.conn.is_handshaking() {
             stream.conn.complete_io(&mut stream.sock)?;
         }
-        Ok(Stream(stream))
+        Ok(Stream(stream, name))
     }
 }
 
 /// Connessione cifrata. Leggere restituisce zero solo se il server ha concluso: se si interrompe prima, l'errore è
 /// [`io::ErrorKind::UnexpectedEof`], perché qualcuno potrebbe averla tagliata.
-pub struct Stream<S: Read + Write>(StreamOwned<ClientConnection, S>);
+pub struct Stream<S: Read + Write>(StreamOwned<ClientConnection, S>, ServerName<'static>);
 
 impl<S: Read + Write> Stream<S> {
     /// Il protocollo scelto dal server tra quelli di [`Client::with_protocols`].
@@ -186,6 +190,12 @@ impl<S: Read + Write> Stream<S> {
     pub fn protocol(&self) -> Option<&str> {
         let protocol = self.0.conn.alpn_protocol()?;
         std::str::from_utf8(protocol).ok()
+    }
+
+    /// Ciò con cui il server si è fatto riconoscere, per sapere se è stato revocato.
+    #[must_use]
+    pub fn certificate(&self) -> Option<Certificate> {
+        Certificate::new(self.0.conn.peer_certificates(), &self.1)
     }
 
     /// Avvisa il server che non arriverà altro. Il canale resta aperto, e le sue risposte si possono ancora leggere.

@@ -632,6 +632,7 @@ const PERMISSIONS: &[&str] = &[
     "Applicazione isolata, documenti: lettura",
     "Suono rete.persa: Played",
     "Suono rete.ripristinata: Played",
+    "Archivio con il certificato revocato rifiutato",
     "Rete usata da un'applicazione con il permesso",
     "Microfono usato da un'applicazione con il permesso",
     "Applicazione isolata, documenti: lettura",

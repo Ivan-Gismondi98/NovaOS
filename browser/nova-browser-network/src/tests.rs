@@ -8,7 +8,9 @@ use std::time::Instant;
 use nova_engine_client::{Command, Event, Link, MAX_PART, Reply, WINDOW};
 use nova_engine_protocol::{receive, send};
 use nova_net_simulator::hidden;
-use nova_net_simulator::sites::{ANCIENT, BANK, HOME, OLD, SHOP, Sites};
+use nova_net_simulator::sites::{
+    ANCIENT, BANK, CHECKED, HOME, LISTS, OLD, REVOKED, SHOP, Sites, UNCERTAIN,
+};
 use nova_net_simulator::tls::{self, REFUSED};
 
 use super::*;
@@ -137,7 +139,10 @@ fn sites() -> (Sites, Local) {
 
 fn with(sites: Sites) -> (Sites, Local) {
     let mut system = Local::default();
-    for name in [SHOP, OLD, BANK, ANCIENT, HOME].into_iter().chain(REFUSED) {
+    let names = [
+        SHOP, OLD, BANK, ANCIENT, HOME, REVOKED, CHECKED, UNCERTAIN, LISTS,
+    ];
+    for name in names.into_iter().chain(REFUSED) {
         system.servers.insert((name.to_owned(), 80), sites.plain);
         system
             .servers
@@ -177,6 +182,49 @@ fn verifies_every_site() {
             .iter()
             .all(|line| line.starts_with("rifiutato"))
     );
+}
+
+#[test]
+fn refuses_revoked_certificates() {
+    let (sites, system) = sites();
+    let mut motor = Motor::new(system);
+    for number in 1..3 {
+        motor.connect(number, REVOKED, 443);
+        motor.expect(number, &Reply::Broken);
+        let expected = Reason::Unsafe(Refusal::Revoked);
+        assert_eq!(
+            motor.report(),
+            Report::Failed(server(REVOKED, 443), expected)
+        );
+    }
+    for (number, name) in [(3, CHECKED), (4, CHECKED), (5, UNCERTAIN)] {
+        motor.connect(number, name, 443);
+        motor.expect(number, &PLAIN);
+        assert_eq!(motor.report(), Report::Verified(server(name, 443)));
+        motor.get(number, name);
+    }
+    // Una domanda per ogni certificato, e nulla al sito revocato.
+    assert_eq!(sites.seen.with(LISTS).len(), 2, "{:?}", sites.seen.all());
+    let seen = sites.seen.with(REVOKED);
+    assert!(
+        seen.iter().all(|line| line.starts_with("rifiutato")),
+        "{seen:?}"
+    );
+}
+
+/// Chi non risponde non deve fermare i siti: la pagina attende poco.
+#[test]
+fn a_silent_authority_does_not_stop_a_site() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (_sites, mut system) = sites();
+    let address = listener.local_addr().unwrap();
+    system.servers.insert((LISTS.to_owned(), 80), address);
+    let mut motor = Motor::new(system);
+    let start = Instant::now();
+    motor.connect(1, REVOKED, 443);
+    motor.expect(1, &PLAIN);
+    assert!(start.elapsed() >= Duration::from_secs(3));
+    motor.get(1, REVOKED);
 }
 
 #[test]
@@ -281,12 +329,12 @@ fn opens_few_connections_at_once() {
     for index in 0..40 {
         motor.connect(index, &format!("sito{index}"), 80);
     }
-    assert_eq!(opened(&mut motor, 0..36), (0..32).collect::<Vec<_>>());
+    assert_eq!(opened(&mut motor, 0..36), (0..28).collect::<Vec<_>>());
     // Chi ha finito lascia il posto al primo che attende.
     motor.say(3, Request::Close);
-    assert_eq!(opened(&mut motor, 32..36), [32]);
+    assert_eq!(opened(&mut motor, 28..32), [28]);
     // Anche chi non riceve nulla da tanto.
-    motor.expect(33, &PLAIN);
+    motor.expect(29, &PLAIN);
     drop(motor);
 
     let mut motor = Motor::new(system);

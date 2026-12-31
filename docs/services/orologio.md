@@ -35,7 +35,7 @@ Non esiste un ripiego su NTP senza firma. Se un passaggio non riesce, la data re
 | La pagina dice | Che cosa è successo |
 |---|---|
 | Il server non risponde | Rete assente, nome sconosciuto o porte bloccate |
-| Chi risponde non dimostra di essere il server scelto | Certificato di un altro sito o di un'autorità sconosciuta |
+| Chi risponde non dimostra di essere il server scelto | Certificato di un altro sito, di un'autorità sconosciuta o [revocato](../network/connessioni-cifrate.md#certificati-revocati) |
 | La data del computer è troppo lontana | Il certificato risulta scaduto o non ancora valido: la prima volta serve regolarla a mano |
 | Qualcuno ha cambiato la risposta | La firma non corrisponde |
 | I server non dicono la stessa ora | Nessuna maggioranza |
@@ -45,7 +45,7 @@ Non esiste un ripiego su NTP senza firma. Se un passaggio non riesce, la data re
 
 Una rete che usa una propria autorità può aggiungerla, in formato DER, nella cartella `autorita` del volume di sistema. Nessun programma può scriverla mentre NOVA OS è in uso.
 
-Lo scenario `ora-di-rete` parte con l'orologio indietro di due ore e un server che non risponde. Poi sceglie un server con il certificato di un altro, uno la cui risposta viene cambiata lungo il percorso e uno avanti di 30 giorni: la data non cambia mai. L'ultimo server dà l'ora giusta, e la barra passa dalle 10:30 alle 12:30.
+Lo scenario `ora-di-rete` parte con l'orologio indietro di due ore e un server che non risponde. Poi sceglie un server con il certificato di un altro, uno con il certificato revocato, uno la cui risposta viene cambiata lungo il percorso e uno avanti di 30 giorni: la data non cambia mai. L'ultimo server dà l'ora giusta, e la barra passa dalle 10:30 alle 12:30.
 
 ## Diritti
 

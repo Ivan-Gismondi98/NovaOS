@@ -253,7 +253,7 @@ fn refusals() {
     let error = TcpStream::connect_timeout(&silent, Duration::from_millis(100)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::TimedOut);
     for (address, kind) in [
-        ("10.0.2.2:80", ErrorKind::ConnectionRefused),
+        ("10.0.2.2:81", ErrorKind::ConnectionRefused),
         ("localhost:7", ErrorKind::ConnectionRefused),
         ("127.0.0.2:7", ErrorKind::AddrNotAvailable),
         ("10.0.2.2:0", ErrorKind::AddrNotAvailable),

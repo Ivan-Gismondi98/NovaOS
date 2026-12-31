@@ -91,7 +91,9 @@ impl Local {
         if let Some(address) = self.servers.get(&(name.to_owned(), port)) {
             return TcpStream::connect(address);
         }
-        let proxy = self.proxy.ok_or(ErrorKind::ConnectionRefused)?;
+        // L'intermediario trasporta solo dati cifrati: il resto lo rifiuterebbe.
+        let proxy = self.proxy.filter(|_| port == 443);
+        let proxy = proxy.ok_or(ErrorKind::ConnectionRefused)?;
         let mut stream = TcpStream::connect(proxy)?;
         stream.set_read_timeout(Some(LIMIT))?;
         let request = format!("CONNECT {name}:{port} HTTP/1.1\r\nHost: {name}:{port}\r\n\r\n");

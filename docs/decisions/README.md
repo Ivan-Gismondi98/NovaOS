@@ -525,4 +525,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0390](0390-pacchetti-per-piu-processori.md) | Pacchetti per più processori | Da rivedere |
 | [0391](0391-installazione-su-arm64.md) | Installazione, versioni e avvio protetto su ARM64 | Da rivedere |
 | [0400](0400-cambio-della-frase-e-riparazione.md) | Cambio della frase del disco e riparazione dei documenti cifrati | Piano approvato, dettagli da rivedere |
+| [0401](0401-certificati-revocati.md) | Certificati revocati, per i siti, gli archivi, l'ora dalla rete e i nomi cifrati | Da rivedere |
 | [0402](0402-connessioni-con-computer-lontani.md) | Connessioni con computer lontani: memoria che cresce quando serve | Da rivedere |
