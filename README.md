@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 42% fatto, 58% da fare.**
 
-Su 368 voci, 8 sono complete, 308 funzionano solo in QEMU e 52 sono da fare.
+Su 368 voci, 8 sono complete, 309 funzionano solo in QEMU e 51 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 368 voci, 8 sono complete, 308 funzionano solo in QEMU e 52 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 43% | 0 | 28 | 4 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 47% | 0 | 17 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 39% | 0 | 19 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 43% | 0 | 19 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 47% | 0 | 94 | 6 | 8 | in corso |
@@ -175,7 +175,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Un solo servizio usa la scheda. Le applicazioni senza permesso non hanno modo di raggiungere la rete.
 - Il firewall blocca per applicazione, indirizzo, porta e tipo di rete, anche a connessione aperta. Nelle reti pubbliche nessuno raggiunge le applicazioni.
 - Ricevere connessioni e raggiungere i dispositivi di casa richiedono due permessi distinti.
-- I programmi possono cifrare le connessioni con TLS 1.3, tutto in Rust. Un certificato scaduto, falso o di un altro sito viene sempre rifiutato.
+- I programmi possono cifrare le connessioni con TLS 1.3, tutto in Rust. Un certificato scaduto, falso o di un altro sito viene sempre rifiutato. Uno revocato si riconosce nei siti, negli archivi di applicazioni, nell'ora dalla rete e nei nomi cifrati, se arriva l'elenco di chi lo garantiva.
 - Può [cifrare i nomi](docs/network/servizio-di-rete.md#nomi-cifrati) dei siti cercati, con DNS su TLS e il server che un amministratore sceglie. All'inizio è spento. Se il server non risponde, o non dimostra di essere quello scelto, nessun nome esce in chiaro. Provato in QEMU con un server simulato.
 
 ![Pagina Rete di NOVA OS, due volte: un server dei nomi con il certificato di un altro non riceve nessun nome, poi quello scelto li traduce](docs/design/prototipo/nova-os-nomi-cifrati.jpg)
@@ -853,7 +853,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza e la cronologia, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - le password di RustyVault: una [finestra di sistema](docs/decisions/0359-password-di-rustyvault-nel-browser.md) mostra solo quelle del sito aperto, e la metti tu nel campo. Il browser non legge l'archivio.
 
-**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e i riquadri di altri siti dentro a una pagina ne usano il motore. Manca una finestra che non ricordi nulla, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
+**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato si riconosce solo se arriva l'elenco di chi lo garantiva, e i riquadri di altri siti dentro a una pagina ne usano il motore. Manca una finestra che non ricordi nulla, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->

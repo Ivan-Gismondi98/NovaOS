@@ -39,6 +39,14 @@ pub use names::{ADDRESSES, ADDRESSES_V6, ALIAS, MANY, MISSING, ONLY_V6, SILENT, 
 use rustls::server::ServerConnection;
 use vpn::Vpn;
 
+/// Dove si trova un sito. `None` se è il router. L'elenco dei certificati revocati deve essere su Internet.
+fn find(internet: &mut Option<Internet>, has_lists: bool, name: &str) -> Option<Option<Ipv4Addr>> {
+    if has_lists && name == sites::LISTS {
+        return Some(Some(PUBLIC));
+    }
+    internet.as_mut()?.find(name)
+}
+
 /// Durata di un indirizzo, in secondi.
 pub const LEASE: u32 = 600;
 /// Porta dell'eco.
@@ -136,6 +144,8 @@ pub struct Router {
     /// Server della VPN, e le porte per i suoi messaggi e per i comandi.
     vpn: Option<(Vpn, SocketHandle, SocketHandle)>,
     web: Option<web::Server>,
+    /// `web` offre l'elenco dei certificati revocati.
+    has_lists: bool,
     /// Server dell'ora, con le connessioni per accordarsi sulle chiavi e la porta per l'ora.
     time: Option<(time::Server, Vec<EncryptedSocket>, SocketHandle)>,
     /// Connessioni cifrate con cui si chiedono i nomi.
@@ -222,6 +232,7 @@ impl Router {
             sessions,
             vpn: None,
             web: None,
+            has_lists: false,
             time: None,
             private_names,
             asked_names: [Vec::new(), Vec::new()],
@@ -257,7 +268,7 @@ impl Router {
         router
     }
 
-    /// Come [`Self::new`], con il server di [`time`]. `date` è l'ora vera di adesso, dal 1970.
+    /// Come [`Self::new`], con il server di [`time`] e l'elenco dei certificati revocati. `date` è l'ora vera di adesso, dal 1970.
     #[must_use]
     pub fn with_time(address: Ipv4Addr, date: Duration) -> Self {
         let mut router = Self::new(address);
@@ -270,7 +281,16 @@ impl Router {
             .collect();
         let port = router.sockets.add(message_socket(time::PORT, 8192));
         router.time = Some((time::Server::new(date), keys, port));
-        router
+        router.with_lists()
+    }
+
+    /// Lo stesso router, con l'elenco dei certificati revocati su [`PUBLIC`].
+    #[must_use]
+    pub fn with_lists(mut self) -> Self {
+        let answer = Box::new(sites::answer_list);
+        self.web = Some(web::Server::new(&mut self.sockets, answer));
+        self.has_lists = true;
+        self
     }
 
     /// I nomi con cui si è chiesta l'ora finora, con [`Self::with_time`].
@@ -475,7 +495,8 @@ impl Router {
         while let Ok((data, sender)) = socket.recv() {
             self.asked_names[0].push(names::asked(data));
             let internet = &mut self.internet;
-            let find = |name: &str| internet.as_mut()?.find(name);
+            let has_lists = self.has_lists;
+            let find = |name: &str| find(internet, has_lists, name);
             if let Some(answer) = names::answer(data, self.address, find) {
                 socket.send_slice(&answer, sender).unwrap();
             }
@@ -485,9 +506,10 @@ impl Router {
     fn answer_private_names(&mut self) {
         let (address, asked) = (self.address, &mut self.asked_names[1]);
         let internet = &mut self.internet;
+        let has_lists = self.has_lists;
         let answer = |_: &ServerConnection, message: &[u8]| {
             asked.push(names::asked(message.get(2..).unwrap_or_default()));
-            names::answer_encrypted_with(message, address, |name| internet.as_mut()?.find(name))
+            names::answer_encrypted_with(message, address, |name| find(internet, has_lists, name))
         };
         let sessions = &mut self.private_names;
         serve_encrypted(

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use nova_browser_network::Local;
 use nova_net_simulator::Router;
-use nova_net_simulator::sites::{BANK, OLD, SHOP, Sites};
+use nova_net_simulator::sites::{BANK, LISTS, OLD, SHOP, Sites};
 use nova_net_simulator::{hidden, time, tls};
 
 use crate::Error;
@@ -45,7 +45,7 @@ pub(crate) fn echo(name: &str) -> String {
 /// Attende QEMU e gli risponde finché non termina, in un altro thread. Senza `has_v6` ci sono solo indirizzi IPv4, che
 /// non cambiano da una prova all'altra.
 pub(crate) fn start(directory: &Path, has_v6: bool) -> io::Result<()> {
-    let mut router = Router::new(ROUTER);
+    let mut router = Router::new(ROUTER).with_lists();
     router.has_v6 = has_v6;
     serve(directory, router)
 }
@@ -163,13 +163,13 @@ fn serve_time(
     serve_then(directory, router, move |router| Some(report(router)))
 }
 
-/// Nessun nome deve essere passato in chiaro. Chi ha il certificato sbagliato non ne ha ricevuti: l'unico chiesto è quello
-/// del server dell'ora, dopo averne scelto uno vero.
+/// Nessun nome deve essere passato in chiaro. Chi ha il certificato sbagliato non ne ha ricevuti. A quello con il certificato
+/// revocato si è chiesto solo dov'è l'elenco che lo dice, e a quello vero il server dell'ora.
 pub(crate) fn check_names(directory: &Path) -> Result<(), Error> {
     let report = read_report(directory)?;
     let seen: BTreeSet<_> = report.lines().collect();
-    let expected = format!("cifrato {}", tls::VALID);
-    if seen == BTreeSet::from([&*expected]) {
+    let expected = [LISTS, tls::VALID].map(|name| format!("cifrato {name}"));
+    if seen == expected.iter().map(String::as_str).collect() {
         return Ok(());
     }
     Err(format!("nomi chiesti inattesi: {seen:#?}").into())

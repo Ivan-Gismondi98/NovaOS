@@ -7,6 +7,7 @@ use rustls::pki_types::ServerName;
 use rustls::{AlertDescription, CertificateError, ClientConnection, Error, PeerIncompatible};
 
 use crate::Client;
+use crate::revocation::Certificate;
 
 /// Byte letti dal canale in una volta.
 const PART: usize = 16 << 10;
@@ -26,6 +27,8 @@ pub enum Refusal {
     UnknownAuthority,
     /// Il certificato è alterato, o chi lo presenta non ne ha la chiave.
     Forged,
+    /// Chi garantiva per il certificato ha detto di non fidarsene più.
+    Revoked,
     /// Il server non conosce nessuno degli algoritmi sicuri.
     TooOld,
     /// Non segue il protocollo, o i dati sono stati alterati.
@@ -49,6 +52,7 @@ impl From<&Error> for Refusal {
                 Wrong::NotValidYet | Wrong::NotValidYetContext { .. } => Self::NotYetValid,
                 Wrong::NotValidForName | Wrong::NotValidForNameContext { .. } => Self::OtherName,
                 Wrong::UnknownIssuer => Self::UnknownAuthority,
+                Wrong::Revoked => Self::Revoked,
                 _ => Self::Forged,
             },
             Error::NoCertificatesPresented => Self::UnknownAuthority,
@@ -69,6 +73,7 @@ impl From<&Error> for Refusal {
 /// Una connessione cifrata, senza il canale che la trasporta.
 pub struct Session {
     connection: ClientConnection,
+    name: ServerName<'static>,
     /// Il server ha chiuso il canale.
     is_cut: bool,
 }
@@ -95,11 +100,12 @@ impl Client {
     pub fn session(&self, name: &str) -> io::Result<Session> {
         let name = ServerName::try_from(name.to_owned())
             .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
-        let mut connection =
-            ClientConnection::new(Arc::clone(&self.config), name).map_err(io::Error::other)?;
+        let mut connection = ClientConnection::new(Arc::clone(&self.config), name.clone())
+            .map_err(io::Error::other)?;
         connection.set_buffer_limit(Some(MAX_WAITING));
         Ok(Session {
             connection,
+            name,
             is_cut: false,
         })
     }
@@ -154,6 +160,12 @@ impl Session {
     #[must_use]
     pub fn is_ready(&self) -> bool {
         !self.connection.is_handshaking()
+    }
+
+    /// I certificati del server, quando [`Self::is_ready`].
+    #[must_use]
+    pub fn certificate(&self) -> Option<Certificate> {
+        Certificate::new(self.connection.peer_certificates(), &self.name)
     }
 
     /// Il protocollo scelto dal server tra quelli di [`Client::with_protocols`].

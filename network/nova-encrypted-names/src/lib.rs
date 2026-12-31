@@ -12,6 +12,7 @@ pub mod service;
 use std::io::{self, Read, Write};
 use std::net::IpAddr;
 
+use nova_tls::revocation::Certificate;
 use nova_tls::{Client, Refusal, Stream};
 pub use question::{Kind, question};
 
@@ -42,9 +43,9 @@ impl From<io::Error> for Error {
         match Refusal::of(&error) {
             None => Self::Network,
             Some(Refusal::Expired | Refusal::NotYetValid) => Self::Date,
-            Some(Refusal::OtherName | Refusal::UnknownAuthority | Refusal::Forged) => {
-                Self::Certificate
-            }
+            Some(
+                Refusal::OtherName | Refusal::UnknownAuthority | Refusal::Forged | Refusal::Revoked,
+            ) => Self::Certificate,
             Some(Refusal::TooOld | Refusal::Protocol) => Self::Server,
         }
     }
@@ -69,6 +70,12 @@ impl<S: Read + Write> Connection<S> {
     #[must_use]
     pub fn channel(&self) -> &S {
         self.0.channel()
+    }
+
+    /// Il certificato del server, per sapere se è stato revocato.
+    #[must_use]
+    pub fn certificate(&self) -> Option<Certificate> {
+        self.0.certificate()
     }
 
     /// Chiede gli indirizzi di `name`. Un nome che non ne ha dà un elenco vuoto. `id` distingue le domande.

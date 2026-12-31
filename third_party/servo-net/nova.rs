@@ -530,14 +530,17 @@ fn is_within(cookie: &ServoCookie, site: &str) -> bool {
 }
 
 /// Se vale solo per il server che lo ha dato, nascita, ultimo uso, scadenza (0 se finisce con il browser) e il cookie
-/// come lo scriverebbe un sito.
+/// come lo scriverebbe un sito. La nascita ha anche i nanosecondi: decide l'ordine in cui si mandano, e una risposta ne
+/// crea molti nello stesso secondo.
 fn write_cookie(cookie: &ServoCookie) -> String {
-    let seconds =
-        |time: SystemTime| time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let since = |time: SystemTime| time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let seconds = |time| since(time).as_secs();
+    let creation = since(cookie.creation_time);
     format!(
-        "{} {} {} {} {}\n",
+        "{} {}.{:09} {} {} {}\n",
         u8::from(cookie.host_only),
-        seconds(cookie.creation_time),
+        creation.as_secs(),
+        creation.subsec_nanos(),
         seconds(cookie.last_access),
         cookie.expiry_time.map_or(0, seconds),
         cookie.cookie,
@@ -546,8 +549,14 @@ fn write_cookie(cookie: &ServoCookie) -> String {
 
 fn read_cookie(line: &str) -> Option<ServoCookie> {
     let mut parts = line.splitn(5, ' ');
+    let host_only = parts.next()?.parse::<u64>().ok()?;
+    // Senza i nanosecondi se lo ha conservato una versione precedente.
+    let creation = parts.next()?;
+    let (creation, nanos) = creation.split_once('.').unwrap_or((creation, "0"));
+    let creation = creation.parse().ok()?;
+    let nanos = nanos.parse().ok().filter(|nanos| *nanos < 1_000_000_000)?;
     let mut number = || parts.next()?.parse::<u64>().ok();
-    let (host_only, creation, access, expiry) = (number()?, number()?, number()?, number()?);
+    let (access, expiry) = (number()?, number()?);
     let time = |seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds));
     let cookie = cookie::Cookie::parse(parts.next()?.to_owned()).ok()?;
     if cookie.domain().is_none_or(str::is_empty) || cookie.path().is_none() {
@@ -557,7 +566,7 @@ fn read_cookie(line: &str) -> Option<ServoCookie> {
         cookie,
         host_only: host_only != 0,
         persistent: expiry != 0,
-        creation_time: time(creation)?,
+        creation_time: UNIX_EPOCH.checked_add(Duration::new(creation, nanos))?,
         last_access: time(access)?,
         expiry_time: if expiry == 0 { None } else { Some(time(expiry)?) },
     })

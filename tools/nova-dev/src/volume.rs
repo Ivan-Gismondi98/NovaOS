@@ -2797,7 +2797,7 @@ pub(crate) fn check_network_time(directory: &Path) -> Result<(), Error> {
     }
     let mut changes = read_operations(&volume)?;
     changes.retain(|change| change.starts_with("orologio "));
-    let mut expected = vec!["orologio ora-di-rete mario riuscita"; 4];
+    let mut expected = vec!["orologio ora-di-rete mario riuscita"; 5];
     expected.push("orologio data-modificata ora-di-rete riuscita");
     if changes != expected {
         return Err(format!("modifiche della data inattese: {changes:#?}").into());
@@ -2819,6 +2819,8 @@ pub(crate) fn check_names(directory: &Path) -> Result<(), Error> {
     changes.retain(|change| change.starts_with("permessi "));
     let expected = [
         "permessi amministrazione-firewall mario riuscita",
+        // Prima quello con il certificato revocato, poi quello vero.
+        "permessi nomi-cifrati rete riuscita",
         "permessi nomi-cifrati rete riuscita",
     ];
     if changes != expected {

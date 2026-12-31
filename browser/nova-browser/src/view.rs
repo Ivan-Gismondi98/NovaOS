@@ -503,6 +503,9 @@ fn explain(cause: Cause) -> (&'static str, &'static str) {
                 Refusal::Forged => {
                     "Il certificato del sito non è autentico: qualcuno potrebbe volersi mettere al suo posto. Nulla di ciò che hai scritto è stato inviato."
                 }
+                Refusal::Revoked => {
+                    "Chi garantiva per questo sito ha revocato il suo certificato, per esempio perché qualcuno ne ha rubato la chiave. Nulla di ciò che hai scritto è stato inviato."
+                }
                 Refusal::TooOld => {
                     "Il sito usa solo cifrature vecchie, che non proteggono più. Nulla di ciò che hai scritto è stato inviato."
                 }

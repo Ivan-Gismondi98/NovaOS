@@ -40,11 +40,23 @@ Di solito una connessione comincia dicendo in chiaro il nome del server. Se il s
 
 NOVA Browser fa tutto da solo. Le altre applicazioni devono chiederlo.
 
+## Certificati revocati
+
+Un'autorità può ritirare un certificato prima della scadenza, per esempio perché la chiave è stata rubata. Pubblica un elenco firmato, e nel certificato c'è scritto dove. I motivi delle scelte sono nella decisione [0401](../decisions/0401-certificati-revocati.md).
+
+1. `Session::certificate` restituisce i certificati del server, già verificati.
+2. `Certificate::list` dice dove leggere l'elenco. Lo scarica chi ha la rete, in chiaro: la firma basta.
+3. `Client::is_revoked` controlla la firma e cerca il certificato. Se l'elenco non serve a saperlo, lo dice.
+
+NOVA Browser lo fa per ogni sito, prima di inviare qualsiasi dato: un solo elenco alla volta per ogni certificato, al massimo 4 MB, e la risposta vale un'ora. `ora-di-rete`, `nomi-cifrati` e `nova-repository-client`, con cui si scaricano applicazioni e aggiornamenti, lo fanno per i propri server, con `Client::ask_list` ed elenchi fino a 512 KB. Un'altra applicazione deve chiederlo.
+
 ## Prove
 
 - Su Linux: ogni combinazione di accordo e cifratura; firme create da OpenSSL, corrette e alterate; dati alterati e connessioni tagliate. `cargo nova fuzz certificati firme` cerca certificati e firme alterati che vengano accettati.
 - Su Linux, per il browser: TLS 1.2 con ogni cifratura che usa un certificato ECDSA, motivo di ogni rifiuto con entrambe le versioni, e siti veri con certificato RSA in TLS 1.2.
-- In QEMU, scenario `browser-siti`: gli stessi certificati sbagliati, aperti da NOVA Browser.
+- Su Linux, per i certificati revocati: elenco giusto, alterato, tagliato, che non arriva e di un server che tace.
+- In QEMU, scenari `ora-di-rete` e `nomi-cifrati`: un server con il certificato revocato non dà l'ora e non traduce nomi. Scenario `permessi`: un archivio con il certificato revocato non riceve la richiesta.
+- In QEMU, scenario `browser-siti`: gli stessi certificati sbagliati, aperti da NOVA Browser, con uno revocato e uno controllato che resta valido.
 - Su Linux, per il nome nascosto: chiavi giuste, vecchie, tagliate e di una versione sconosciuta, e i certificati da rifiutare. A mano, con un server scritto con la libreria TLS di Go.
 - In QEMU, scenario `browser-nome-nascosto`: NOVA Browser apre tre siti, e la rete simulata cerca i loro nomi in ogni pacchetto. Quello che si può nascondere non c'è.
 - In QEMU, scenario `permessi`: un'applicazione scambia 60.000 byte, e rifiuta un certificato scaduto, di un'autorità sconosciuta, di un altro nome, garantito da una chiave troppo corta o da chi non può farlo, con la firma alterata o presentato da chi non ha la chiave.
@@ -56,7 +68,7 @@ Il server simulato e i suoi certificati, creati da `generate.sh`, sono in `netwo
 
 - I server con il solo TLS 1.2 si raggiungono solo da NOVA Browser.
 - Il nome si nasconde solo ai siti che pubblicano una chiave, e l'indirizzo resta visibile. Con siti veri non è stato provato.
-- **Non si controlla se un certificato è stato revocato.**
+- **I certificati revocati si riconoscono solo se l'autorità pubblica un elenco e se questo arriva.** Li controllano NOVA Browser, gli archivi, l'ora dalla rete e i nomi cifrati. Non si controllano i certificati intermedi.
 - L'accordo sulla chiave non resiste ai futuri computer quantistici.
 - L'elenco delle autorità fa parte di ogni programma: per aggiornarlo va ricompilato. Un amministratore non può aggiungerne una propria.
 - Un programma non può presentarsi con un proprio certificato, né accettare connessioni cifrate.

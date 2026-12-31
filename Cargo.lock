@@ -2114,6 +2114,7 @@ dependencies = [
  "nova-launcher",
  "nova-net-client",
  "nova-permissions-client",
+ "nova-repository-client",
  "nova-rt",
  "nova-secrets-client",
  "nova-supervision",

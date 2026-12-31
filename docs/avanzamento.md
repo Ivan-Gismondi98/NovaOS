@@ -194,7 +194,7 @@ Peso 4, conclusa.
 - QEMU, `nomi-cifrati`: nomi DNS cifrati con il server scelto da un amministratore, mai in chiaro
 - QEMU, `wifi`: indirizzo della scheda Wi-Fi diverso in ogni rete, oppure quello del costruttore se lo si sceglie
 - QEMU, `browser-nome-nascosto`: nome del sito nascosto a chi osserva la rete, con NOVA Browser e i siti che lo permettono
-- da fare: certificati revocati riconosciuti nelle connessioni cifrate
+- QEMU, `permessi`: certificati revocati riconosciuti nelle connessioni cifrate, con l'elenco pubblicato dall'autorità: archivi, ora dalla rete, nomi cifrati e siti
 - da fare: Network Performance Engine
 
 ## Fase 11: Audio

@@ -30,6 +30,16 @@ pub const FAKE: &str = "neg0zio.prova";
 pub const OLD: &str = "vecchio.prova";
 /// Conosce solo cifrature che nessuno dovrebbe più usare.
 pub const ANCIENT: &str = "antico.prova";
+/// Chi garantiva per il suo certificato lo ha revocato: lo dice l'elenco pubblicato da [`LISTS`].
+pub const REVOKED: &str = "revocato.prova";
+/// Il suo certificato non è nell'elenco.
+pub const CHECKED: &str = "garantito.prova";
+/// L'elenco indicato nel suo certificato non si può avere.
+pub const UNCERTAIN: &str = "muto.prova";
+/// Dove l'autorità di prova pubblica l'elenco dei certificati revocati. Si usa in chiaro.
+pub const LISTS: &str = "elenchi.prova";
+/// Il contenuto dell'elenco.
+pub const REVOCATIONS: &[u8] = include_bytes!("../certificates/revocati.crl");
 /// Un nome qualsiasi, che però indica il router di casa.
 pub const HOME: &str = "casa.prova";
 /// I nomi con un certificato valido. Vedere anche [`crate::tls::REFUSED`].
@@ -136,7 +146,10 @@ impl Sites {
     /// Il nome è di un sito, anche se il suo certificato non va accettato.
     #[must_use]
     pub fn has(name: &str) -> bool {
-        NAMES.contains(&name) || REFUSED.contains(&name) || [ANCIENT, TRACKER, FAKE].contains(&name)
+        NAMES.contains(&name)
+            || REFUSED.contains(&name)
+            || [ANCIENT, TRACKER, FAKE].contains(&name)
+            || [REVOKED, CHECKED, UNCERTAIN, LISTS].contains(&name)
     }
 
     /// Si collega al server di un nome, qualunque sia, come vuole [`crate::Router::with_internet`].
@@ -474,6 +487,17 @@ fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result
     Ok(())
 }
 
+/// Risposta di [`LISTS`] per chi non usa [`Sites`].
+pub(crate) fn answer_list(request: &[u8]) -> Vec<u8> {
+    let (status, content) = if request.starts_with(b"GET /revocati.crl ") {
+        ("200 OK", REVOCATIONS)
+    } else {
+        ("404 Not Found", &[][..])
+    };
+    let head = format!("HTTP/1.0 {status}\r\nConnection: close\r\n\r\n");
+    [head.as_bytes(), content].concat()
+}
+
 /// Contenuto del file da scaricare.
 pub const RECEIPT: &[u8] = "<title>Pagina</title>\nGrazie. Hai speso 12 €.\n".as_bytes();
 
@@ -528,6 +552,8 @@ fn respond(request: &Request) -> Response {
             "<p><a href=http://neg0zio.prova/>Vai al negozio</a></p>",
         ),
         (FAKE, _, "/") => page("Falso", "<p>Scrivi qui la tua password.</p>"),
+        (LISTS, "GET", "/revocati.crl") => file("application/pkix-crl", REVOCATIONS),
+        (REVOKED | CHECKED | UNCERTAIN, _, "/") => page("Sito", "<p>Il certificato è valido.</p>"),
         (TRACKER, _, "/conta.js") => file("text/javascript", b""),
         (TRACKER, _, "/punto.png") => file("image/png", include_bytes!("../siti/logo.png")),
         (SHOP, _, "/router") => page("Router", include_str!("../siti/router.html")),

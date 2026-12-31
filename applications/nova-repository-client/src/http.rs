@@ -6,8 +6,10 @@ use std::thread;
 use std::time::Duration;
 
 use nova_tls::Client;
+use nova_tls::revocation::Place;
 
 use crate::Error;
+use crate::revoked;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Attesa per la connessione: chi la chiede guarda una finestra vuota.
@@ -84,24 +86,32 @@ impl Server {
         result
     }
 
-    /// Cifra la connessione, se l'indirizzo lo prevede. `trust` indica di chi fidarsi.
+    /// Cifra la connessione, se l'indirizzo lo prevede. `trust` indica di chi fidarsi, e `dial` si collega a chi
+    /// pubblica l'elenco dei certificati revocati.
     fn protect(
         &self,
         stream: TcpStream,
         trust: impl FnOnce() -> io::Result<Client>,
+        dial: impl FnOnce(&Place) -> io::Result<TcpStream>,
     ) -> io::Result<Box<dyn Stream>> {
-        Ok(if self.is_encrypted {
-            Box::new(trust()?.connect(self.name(), stream)?)
-        } else {
-            Box::new(stream)
-        })
+        if !self.is_encrypted {
+            return Ok(Box::new(stream));
+        }
+        let client = trust()?;
+        let stream = client.connect(self.name(), stream)?;
+        if let Some(certificate) = stream.certificate() {
+            revoked::check(&client, certificate, dial)?;
+        }
+        Ok(Box::new(stream))
     }
 
-    fn open(&self) -> io::Result<Box<dyn Stream>> {
+    /// Si fida delle autorità pubbliche e di `others`, in formato DER.
+    fn open(&self, others: &[Vec<u8>]) -> io::Result<Box<dyn Stream>> {
         let stream = self.connect()?;
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
-        self.protect(stream, Client::public)
+        let others: Vec<&[u8]> = others.iter().map(Vec::as_slice).collect();
+        self.protect(stream, || Client::public_and(&others), revoked::dial)
     }
 }
 
@@ -111,6 +121,8 @@ pub struct Address {
     server: Server,
     /// Con `/` all'inizio e alla fine.
     path: String,
+    /// Autorità di cui fidarsi oltre a quelle pubbliche.
+    authorities: Vec<Vec<u8>>,
 }
 
 impl Address {
@@ -127,7 +139,18 @@ impl Address {
         } else {
             format!("/{path}/")
         };
-        Some(Self { server, path })
+        Some(Self {
+            server,
+            path,
+            authorities: Vec::new(),
+        })
+    }
+
+    /// Lo stesso indirizzo, di cui può garantire anche `authority`, un certificato in formato DER.
+    #[must_use]
+    pub fn trusting(mut self, authority: &[u8]) -> Self {
+        self.authorities.push(authority.into());
+        self
     }
 
     /// Falso se chi osserva la rete può vedere che cosa si scarica.
@@ -142,9 +165,11 @@ impl Address {
             server: self.server.clone(),
             target: format!("{}{file}", self.path),
         };
-        let (total, content) = source.request(0, Server::open)?;
+        let authorities = self.authorities.clone();
+        let (total, content) = source.request(0, |server| server.open(&authorities))?;
         let body = Body {
             source,
+            authorities,
             content: Some(content),
             position: 0,
             total,
@@ -321,6 +346,8 @@ fn number(text: &str) -> Option<u64> {
 /// Il file potrebbe essere cambiato nel frattempo: chi lo usa ne controlla comunque le impronte.
 pub struct Body {
     source: Source,
+    /// Come in [`Address`].
+    authorities: Vec<Vec<u8>>,
     /// Assente dopo un'interruzione.
     content: Option<Content>,
     position: u64,
@@ -349,7 +376,9 @@ impl Body {
 
     fn resume(&mut self) -> Result<(), Error> {
         thread::sleep(PAUSE * 2_u32.pow(self.attempts.saturating_sub(1)));
-        let (total, content) = self.source.request(self.position, Server::open)?;
+        let (total, content) = self
+            .source
+            .request(self.position, |server| server.open(&self.authorities))?;
         if total != self.total {
             return Err(Error::Response);
         }
@@ -396,6 +425,7 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
 
+    use nova_net_simulator::sites::{CHECKED, LISTS, REVOCATIONS, REVOKED, UNCERTAIN};
     use nova_net_simulator::tls::{ALTERED, AUTHORITY, REFUSED, Server as TlsServer, VALID};
 
     use super::*;
@@ -569,12 +599,44 @@ mod tests {
         // Il nome serve solo per il certificato: la connessione arriva a questo computer.
         let open = |server: &Server| {
             let stream = TcpStream::connect(("127.0.0.1", port))?;
-            server.protect(stream, || Client::trusting(&[AUTHORITY]))
+            server.protect(stream, || Client::trusting(&[AUTHORITY]), publish)
         };
         let (length, mut content) = source.request(0, open)?;
         let mut data = vec![0; length as usize];
         content.read_exact(&mut data)?;
         Ok(data)
+    }
+
+    /// L'elenco di prova, pubblicato da questo computer. Quello di un'altra autorità non si può avere.
+    fn publish(place: &Place) -> io::Result<TcpStream> {
+        if place.host != LISTS {
+            return Err(io::ErrorKind::ConnectionRefused.into());
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?;
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).unwrap();
+            stream.write_all(b"HTTP/1.0 200 OK\r\n\r\n").unwrap();
+            stream.write_all(REVOCATIONS).unwrap();
+        });
+        TcpStream::connect(address)
+    }
+
+    #[test]
+    fn revoked_certificates_are_refused() {
+        // Una volta controllati, quelli validi non si controllano di nuovo: il secondo giro usa ciò che si sa.
+        for _ in 0..2 {
+            for name in [CHECKED, UNCERTAIN] {
+                assert_eq!(download(name, content).unwrap(), b"nova", "{name}");
+            }
+            let result = download(REVOKED, content);
+            assert!(
+                matches!(&result, Err(Error::Network(error)) if error.kind() == io::ErrorKind::InvalidData),
+                "{result:?}"
+            );
+        }
     }
 
     fn content(_: &[u8]) -> Vec<u8> {

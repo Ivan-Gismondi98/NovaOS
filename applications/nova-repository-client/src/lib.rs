@@ -9,6 +9,7 @@
 mod http;
 #[cfg(target_os = "nova")]
 mod install;
+mod revoked;
 
 use std::io::{self, Read};
 
