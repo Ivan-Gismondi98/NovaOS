@@ -4671,6 +4671,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "trascinamento",
+        description: "un testo e un documento trascinati tra un programma per Linux e RustyFiles: annullati, rifiutati e ricevuti",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Exchange),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Documento ricevuto: file:///documenti/lettera.txt",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "shell-dal-vivo",
         description: "shell di NOVA OS in RustyTerminal: correzione, cronologia, tastiera ai programmi, Ctrl+C, permessi, applicazioni",
         program: Program::Kernel,

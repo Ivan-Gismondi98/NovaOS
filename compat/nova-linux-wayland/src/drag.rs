@@ -1,12 +1,16 @@
-//! Trascinamento di dati dentro il programma: da una parte all'altra delle sue finestre, dei suoi menu e delle sue
-//! schede. Finché dura, puntatore e dito non arrivano al programma come al solito, ma come passaggi sopra ciò che può
-//! ricevere i dati.
+//! Trascinamento di dati: da una parte all'altra del programma, o tra lui e un'altra applicazione. Finché dura, puntatore
+//! e dito non arrivano al programma come al solito, ma come passaggi sopra ciò che può ricevere i dati.
 //!
-//! I dati passano da un flusso che il programma apre con sé stesso: NOVA OS non li legge, e non escono dal programma.
+//! Dentro al programma i dati passano da un flusso che apre con sé stesso: NOVA OS non li legge. Con le altre applicazioni
+//! si scambiano testi, e se ne ricevono documenti. Il servizio grafico dice che cosa passa sopra a una finestra, e chiede
+//! il contenuto solo dopo che l'utente lo ha lasciato.
 
+use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_display_protocol::{Cursor, Point, WindowId};
+use nova_display_protocol::{Cargo, Cursor, Load, Point, WindowId};
+
+use crate::clipboard::TEXTS;
 
 use crate::objects::Object;
 use crate::pixels::Rect;
@@ -19,12 +23,18 @@ const COPY: u32 = 1;
 const MOVE: u32 = 2;
 /// Copia, spostamento e domanda all'utente.
 const ACTIONS: u32 = 7;
+/// Al posto della sorgente, quando i dati sono di un'altra applicazione.
+const OUTSIDE: u32 = u32::MAX;
+/// Indirizzi di file, uno per riga.
+const FILES: &str = "text/uri-list";
 
 /// Con cosa trascina l'utente.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Holder {
     Pointer,
     Finger(u16),
+    /// È un'altra applicazione che trascina qualcosa sopra a questa.
+    Outside,
 }
 
 /// Il trascinamento in corso. Nei numeri degli oggetti, zero indica che non c'è.
@@ -32,6 +42,8 @@ pub(crate) struct Drag {
     device: u32,
     /// Senza, il programma riconosce da sé ciò che trascina.
     source: u32,
+    /// Formati di ciò che arriva da un'altra applicazione.
+    formats: &'static [&'static str],
     /// Superficie che segue il puntatore.
     icon: u32,
     holder: Holder,
@@ -43,6 +55,10 @@ pub(crate) struct Drag {
     cursor: Cursor,
     /// Annullato: si attende solo che l'utente rilasci.
     is_over: bool,
+    /// Il puntatore non è più sulla finestra di partenza.
+    is_out: bool,
+    /// Finestra del programma, diversa da quella di partenza, su cui si trova, e se il servizio sa che lo riceve.
+    over: Option<(WindowId, bool)>,
 }
 
 /// Dati offerti a una superficie durante un trascinamento.
@@ -57,6 +73,26 @@ pub(crate) struct Offered {
     /// L'azione scelta, o zero.
     action: u32,
     is_dropped: bool,
+}
+
+impl Drag {
+    fn new(device: u32, holder: Holder, window: WindowId, position: Point) -> Self {
+        Self {
+            device,
+            source: 0,
+            formats: &[],
+            icon: 0,
+            holder,
+            window,
+            position,
+            target: 0,
+            offer: 0,
+            cursor: Cursor::Arrow,
+            is_over: false,
+            is_out: false,
+            over: None,
+        }
+    }
 }
 
 impl Offered {
@@ -94,16 +130,8 @@ impl<F> Server<F> {
             return Ok(());
         };
         let mut drag = Drag {
-            device,
             source,
-            icon: 0,
-            holder,
-            window: id,
-            position,
-            target: 0,
-            offer: 0,
-            cursor: Cursor::Arrow,
-            is_over: false,
+            ..Drag::new(device, holder, id, position)
         };
         if let Some(surface) = self.surfaces.get_mut(&icon) {
             surface.role = Role::Icon { parent: window };
@@ -113,6 +141,11 @@ impl<F> Server<F> {
             }
         }
         self.drag = Some(drag);
+        let cargo = match self.objects.get(&source) {
+            Some((_, Object::DataSource(copied))) if copied.has_text() => Cargo::text(),
+            _ => Cargo::private(),
+        };
+        self.actions.push_back(Action::Carry(id, Some(cargo)));
         self.input.release(holder);
         if holder == Holder::Pointer {
             self.enter(None);
@@ -131,9 +164,20 @@ impl<F> Server<F> {
             return;
         };
         drag.position = position;
-        let (window, device, old) = (drag.window, drag.device, drag.target);
+        let (window, is_out) = (drag.window, drag.is_out);
         self.place_icon();
-        let target = self.find(window, position);
+        // Fuori dalla sua finestra il servizio dice che cosa c'è sotto.
+        if !is_out {
+            self.aim(self.find(window, position), time);
+        }
+    }
+
+    /// Il puntatore è sopra a questa superficie, o a nessuna.
+    fn aim(&mut self, target: Option<(u32, Point)>, time: Duration) {
+        let Some(drag) = &self.drag else {
+            return;
+        };
+        let (device, old) = (drag.device, drag.target);
         if target.map_or(0, |(surface, _)| surface) != old {
             self.leave_target();
             if let Some((surface, position)) = target {
@@ -190,6 +234,135 @@ impl<F> Server<F> {
         }
     }
 
+    /// Il servizio dice se il puntatore è uscito dalla finestra di partenza.
+    pub(crate) fn set_out(&mut self, is_out: bool) {
+        let Some(drag) = self
+            .drag
+            .as_mut()
+            .filter(|drag| drag.holder != Holder::Outside && !drag.is_over)
+        else {
+            return;
+        };
+        drag.is_out = is_out;
+        if is_out {
+            self.leave_target();
+            self.show_answer();
+        } else {
+            let position = drag.position;
+            self.move_drag(position, self.now);
+        }
+    }
+
+    /// Qualcosa passa sopra a una finestra: ciò che trascina questo stesso programma, oppure un altro.
+    pub(crate) fn drag_over(&mut self, window: WindowId, load: Load, position: Point) {
+        if self.drag.is_none() {
+            let device = self
+                .objects_like(|object| matches!(object, Object::DataDevice))
+                .pop();
+            let is_known = load == Load::Text || load == Load::Files && self.takes_files;
+            let Some((device, _)) = device.filter(|_| is_known) else {
+                return;
+            };
+            self.has_landed = false;
+            self.drops.clear();
+            self.drag = Some(Drag {
+                source: OUTSIDE,
+                is_out: true,
+                over: Some((window, false)),
+                formats: if load == Load::Files {
+                    &[FILES]
+                } else {
+                    &TEXTS
+                },
+                ..Drag::new(device, Holder::Outside, window, position)
+            });
+        }
+        let Some(drag) = self.drag.as_mut().filter(|drag| !drag.is_over) else {
+            return;
+        };
+        if drag.over.is_none_or(|(over, _)| over != window) {
+            drag.over = Some((window, false));
+        }
+        self.aim(self.find(window, position), self.now);
+    }
+
+    /// Non passa più sopra a quella finestra.
+    pub(crate) fn drag_left(&mut self, window: WindowId) {
+        let Some(drag) = &mut self.drag else {
+            return;
+        };
+        if drag.over.take_if(|(over, _)| *over == window).is_none() {
+            return;
+        }
+        let is_foreign = drag.holder == Holder::Outside;
+        self.leave_target();
+        if is_foreign {
+            self.drag = None;
+            self.drops.clear();
+        }
+    }
+
+    /// L'utente ha lasciato qui ciò che trascinava da un'altra applicazione.
+    pub(crate) fn land(&mut self) {
+        let Some(drag) = self
+            .drag
+            .as_ref()
+            .filter(|drag| drag.holder == Holder::Outside)
+        else {
+            return;
+        };
+        let load = if drag.formats == [FILES] {
+            Load::Files
+        } else {
+            Load::Text
+        };
+        let offer = drag.offer;
+        if matches!(self.objects.get(&offer), Some((_, Object::DragOffer(it))) if it.can_drop()) {
+            self.has_landed = true;
+            self.actions.push_back(Action::Receive(load));
+        }
+        self.drop_dragged();
+    }
+
+    /// L'utente ha lasciato su un'altra applicazione ciò che questa trascinava.
+    pub(crate) fn hand_over(&mut self) {
+        let Some(drag) = self
+            .drag
+            .as_mut()
+            .filter(|drag| drag.holder != Holder::Outside && !drag.is_over && drag.over.is_none())
+        else {
+            return;
+        };
+        let source = core::mem::take(&mut drag.source);
+        let Some((version, Object::DataSource(copied))) = self.objects.get(&source) else {
+            return;
+        };
+        let (version, Some(text)) = (*version, copied.text_format()) else {
+            return;
+        };
+        self.send(Event::new(source, 0).text(text));
+        if version >= 3 {
+            self.send(Event::new(source, 5).number(COPY));
+            self.send(Event::new(source, 3));
+        }
+        self.actions.push_back(Action::Give(source));
+    }
+
+    /// Il testo di [`Action::Give`] è stato consegnato.
+    pub fn finish_give(&mut self, source: u32) {
+        self.tell_source(source, 3, Event::new(source, 4));
+    }
+
+    /// Un file in cui il programma attende ciò che l'utente gli ha lasciato, dopo [`Action::Receive`].
+    pub fn take_drop(&mut self) -> Option<F> {
+        self.drops.pop_front_if(|_| self.has_landed)
+    }
+
+    /// Il programma vede i documenti dell'utente, quindi li può ricevere.
+    pub fn take_files(&mut self) {
+        self.takes_files = true;
+    }
+
     fn enter_target(&mut self, surface: u32, position: Point) {
         let Some(drag) = &self.drag else {
             return;
@@ -208,10 +381,15 @@ impl<F> Server<F> {
 
     /// Offre al programma i dati della sorgente: zero se non c'è, o se gli oggetti sono troppi.
     fn offer_dragged(&mut self, device: u32, source: u32) -> u32 {
-        let Some((_, Object::DataSource(copied))) = self.objects.get(&source) else {
-            return 0;
+        let formats = match self.objects.get(&source) {
+            Some((_, Object::DataSource(copied))) => copied.formats.clone(),
+            _ if source == OUTSIDE => {
+                let formats = self.drag.as_ref().map_or(&[][..], |drag| drag.formats);
+                let formats = formats.iter().map(|format| format.as_bytes().to_vec());
+                formats.collect::<Vec<_>>()
+            }
+            _ => return 0,
         };
-        let formats = copied.formats.clone();
         let version = self.objects.get(&device).map_or(1, |(version, _)| *version);
         // Prima della versione 3 si poteva soltanto copiare.
         let actions = if version < 3 { COPY } else { 0 };
@@ -237,6 +415,7 @@ impl<F> Server<F> {
 
     fn source_actions(&self, source: u32) -> u32 {
         match self.objects.get(&source) {
+            _ if source == OUTSIDE => COPY,
             Some((3.., Object::DataSource(copied))) => copied.actions,
             Some((_, Object::DataSource(_))) => COPY,
             _ => 0,
@@ -280,6 +459,15 @@ impl<F> Server<F> {
             Some((_, Object::DragOffer(offered))) => offered.can_drop(),
             _ => drag.source == 0 && drag.target != 0,
         };
+        if let Some((window, known)) = drag.over {
+            if known != can_drop {
+                self.actions.push_back(Action::Accept(window, can_drop));
+                if let Some(drag) = &mut self.drag {
+                    drag.over = Some((window, can_drop));
+                }
+            }
+            return;
+        }
         let cursor = if can_drop {
             Cursor::Arrow
         } else {
@@ -370,6 +558,13 @@ impl<F> Server<F> {
             return;
         };
         let source = offered.source;
+        if source == OUTSIDE {
+            // Chi lo chiede prima del rilascio attende. Se poi l'utente rinuncia il flusso si chiude vuoto.
+            if format == FILES.as_bytes() || crate::clipboard::is_text(format) {
+                self.drops.push_back(file);
+            }
+            return;
+        }
         if let Some((_, Object::DataSource(copied))) = self.objects.get(&source)
             && copied.formats.iter().any(|known| known == format)
         {
@@ -436,7 +631,11 @@ impl<F> Server<F> {
         let Some(drag) = &mut self.drag else {
             return;
         };
+        if !drag.is_over && drag.holder != Holder::Outside {
+            self.actions.push_back(Action::Carry(drag.window, None));
+        }
         drag.is_over = true;
+        drag.over = None;
         let [source, icon] = [&mut drag.source, &mut drag.icon].map(core::mem::take);
         self.tell_source(source, 1, Event::new(source, 2));
         if icon != 0 {

@@ -109,7 +109,17 @@ La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci dis
 
 Quando si trascina un'applicazione, la scrivania ne disegna l'icona in una superficie `Place::Carried`. Il servizio la tiene sotto al puntatore o al primo dito, senza darle input, e dice a barra e dock dove si trova la mano con `EventKind::CarriedMoved`. Per le applicazioni la superficie è vietata e l'evento non arriva mai. Le scelte sono nella [decisione 0266](../decisions/0266-applicazioni-trascinate-nel-dock.md).
 
-Una finestra può lasciar uscire ciò che si trascina con `Request::Carry`, solo mentre ha il puntatore o un dito premuto. Fuori dai suoi bordi la scrivania ne sa il genere; il nome lo riceve se, dopo il rilascio, lo accetta nel dock. Se finisce sul Cestino elimina la finestra di partenza. Le altre applicazioni non sanno nulla. Le scelte sono nella [decisione 0267](../decisions/0267-trascinare-dalle-finestre.md).
+Una finestra può lasciar uscire ciò che si trascina con `Request::Carry`, solo mentre ha il puntatore o un dito premuto. Fuori dai suoi bordi la scrivania ne sa il genere; il nome lo riceve se, dopo il rilascio, lo accetta nel dock. Se finisce sul Cestino elimina la finestra di partenza. Le scelte sono nella [decisione 0267](../decisions/0267-trascinare-dalle-finestre.md).
+
+### Da una finestra all'altra
+
+Testi e documenti possono arrivare anche alla finestra di un altro programma. Il servizio grafico non consegna nulla prima del rilascio:
+
+1. La finestra sotto riceve `EventKind::CargoOver`, con il genere e la posizione, e risponde con `Request::AcceptCargo`. Se tace, non riceverà nulla.
+2. Al rilascio chi parte riceve `EventKind::CargoWanted` e consegna il contenuto con `Request::GiveCargo`.
+3. La finestra che aveva accettato riceve `EventKind::CargoLanded`, passa davanti e legge con `Request::ReadCargo`, una volta sola.
+
+Con Esc, a schermo bloccato, o se una delle due finestre si chiude, il contenuto si perde. Lo provano `cargo test --package nova-window-manager`, dalla cartella `graphics`, e lo scenario `trascinamento`. Le scelte sono nella [decisione 0385](../decisions/0385-trascinamento-tra-applicazioni.md).
 
 ## Schermo intero
 

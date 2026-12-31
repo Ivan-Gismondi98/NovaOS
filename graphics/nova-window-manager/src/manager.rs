@@ -8,7 +8,7 @@ use nova_display_protocol::{
     OpenWindow, Place, Point, Pointing, Refusal, Request, Size, Speech, Title, WindowId,
 };
 
-use crate::cargo::Carrying;
+use crate::cargo::{Carrying, Handover};
 use crate::full_screen::{Rest, Revealed};
 use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, TitleClicks, Touch};
@@ -88,6 +88,7 @@ pub struct WindowManager {
     pub(crate) carried: BTreeMap<WindowKey, Point>,
     /// Ciò che trascina da una finestra di un'applicazione.
     pub(crate) cargo: Option<Carrying>,
+    pub(crate) handover: Option<Handover>,
     /// Ciò che la scrivania ha accettato e non ha ancora ricevuto.
     pub(crate) accepted: Option<(ClientId, Cargo)>,
     pub(crate) sharing: Sharing,
@@ -143,6 +144,7 @@ impl WindowManager {
             hand: Point::default(),
             carried: BTreeMap::new(),
             cargo: None,
+            handover: None,
             accepted: None,
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -233,6 +235,7 @@ impl WindowManager {
         }
         self.clients.remove(&client);
         self.sharing.disconnect(client);
+        self.forget_handover(Some(client));
         let mut keys = self.windows_of(client);
         // Dalla più lontana, così il focus non passa da una all'altra.
         for key in keys.drain(..) {
@@ -328,6 +331,9 @@ impl WindowManager {
                 return Err(Violation);
             }
             Request::Carry(window, cargo) => self.carry(key(window), cargo),
+            Request::AcceptCargo(window, is_accepted) => {
+                self.accept_cargo(key(window), is_accepted);
+            }
             Request::TakeCargo(destination) => self.take_cargo(client, destination),
             Request::NextKeyboard if !self.is_guard(client) => return Err(Violation),
             Request::NextKeyboard => {
@@ -392,6 +398,8 @@ impl WindowManager {
             | Request::Paste
             | Request::Capture(_)
             | Request::DrawTitle(_)
+            | Request::GiveCargo(_)
+            | Request::ReadCargo
             | Request::DescribeScreens => {
                 return Err(Violation);
             }
@@ -666,6 +674,8 @@ impl WindowManager {
         if has_recovered {
             for key in self.windows_of(client) {
                 self.interrupt_input(key);
+                // Può aver perso anche la fine di un trascinamento.
+                self.send_input(key, EventKind::CargoLeft);
             }
             if self.is_desktop(client) {
                 self.lose_cargo();

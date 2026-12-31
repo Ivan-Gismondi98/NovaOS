@@ -50,8 +50,24 @@ impl Clipboard {
 
     /// Chiede gli appunti.
     pub fn request(display: &Display) -> Result<Self, Error> {
+        Self::ask(display, &Request::Paste)
+    }
+
+    /// Consegna ciò che l'utente ha trascinato via, dopo [`crate::EventKind::CargoWanted`]. Oltre [`MAX_CLIPBOARD`] il
+    /// risultato è falso, e chi doveva riceverlo non riceve nulla.
+    pub fn give(display: &Display, text: &str) -> Result<bool, Error> {
+        Self::send(display, text, Request::GiveCargo)
+    }
+
+    /// Chiede ciò che l'utente ha lasciato su una finestra, dopo [`crate::EventKind::CargoLanded`]. La risposta è la
+    /// stessa di [`Self::request`].
+    pub fn receive(display: &Display) -> Result<Self, Error> {
+        Self::ask(display, &Request::ReadCargo)
+    }
+
+    fn ask(display: &Display, request: &Request) -> Result<Self, Error> {
         let (mapping, handle) = memory(MAX_CLIPBOARD, Rights::READ | Rights::WRITE)?;
-        display.send(&Request::Paste, Some(handle))?;
+        display.send(request, Some(handle))?;
         Ok(Self(mapping))
     }
 

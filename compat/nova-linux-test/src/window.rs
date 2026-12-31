@@ -235,6 +235,12 @@ struct Window {
     /// Ciò che il programma ha copiato.
     copied: (u32, String),
     dragged: Option<Dragged>,
+    /// Ultima offerta, con il suo primo formato.
+    latest: (u32, String),
+    /// Quella che un'altra applicazione trascina qui sopra.
+    incoming: (u32, String),
+    /// Ciò che un'altra applicazione trascina sopra alla finestra: superficie e posizione.
+    passing: (u32, (i32, i32)),
 }
 
 /// Il testo che l'utente sta trascinando.
@@ -341,6 +347,9 @@ pub(crate) fn run() -> io::Result<()> {
         offer: 0,
         copied: (0, String::new()),
         dragged: None,
+        latest: (0, String::new()),
+        incoming: (0, String::new()),
+        passing: (0, (0, 0)),
     };
     while let Some((object, kind, data)) = window.connection.receive()? {
         if !window.handle(object, kind, &data)? {
@@ -395,6 +404,18 @@ impl Window {
                 .is_some_and(|dragged| dragged.source == object) =>
             {
                 self.give(kind)?;
+            }
+            0 if object == self.device => {
+                self.latest = (number(data, 0) as u32, String::new());
+            }
+            0 if object == self.latest.0 => {
+                if self.latest.1.is_empty() {
+                    let format = CStr::from_bytes_until_nul(&data[4..]).unwrap();
+                    self.latest.1 = format.to_str().unwrap().to_owned();
+                }
+            }
+            1..=4 if object == self.device && self.dragged.is_none() => {
+                self.receive_foreign(kind, data)?;
             }
             1..=4 if object == self.device => self.receive_dragged(kind, data)?,
             5 if object == self.device => self.offer = number(data, 0) as u32,
@@ -544,7 +565,50 @@ impl Window {
         Ok(())
     }
 
-    /// Risponde a chi riceve il testo, che è questo stesso programma.
+    /// Lo stesso, per ciò che trascina un'altra applicazione: un testo, o un documento.
+    fn receive_foreign(&mut self, kind: u32, data: &[u8]) -> io::Result<()> {
+        if kind == 1 {
+            self.incoming = self.latest.clone();
+        }
+        // Al rilascio la finestra passa davanti, e riceve anche l'offerta degli appunti.
+        let (offer, format) = self.incoming.clone();
+        match kind {
+            1 => {
+                self.passing = (number(data, 1) as u32, position(data, 2));
+                if self.passing.0 == self.surface {
+                    self.send(offer, 4, &[COPY_ACTION, COPY_ACTION])?;
+                    let request = Request::new(offer, 0).with(&[number(data, 0)]);
+                    self.connection.send(request.text(&format), None)?;
+                }
+            }
+            2 => self.send(offer, 2, &[])?,
+            3 => self.passing.1 = position(data, 1),
+            4 => {
+                let (mut reader, writer) = io::pipe()?;
+                let writer = File::from(OwnedFd::from(writer));
+                let request = Request::new(offer, 1).text(&format);
+                self.connection.send(request, Some(&writer))?;
+                drop(writer);
+                let mut text = String::new();
+                reader.read_to_string(&mut text)?;
+                self.send(offer, 3, &[])?;
+                self.send(offer, 2, &[])?;
+                let is_document = format == "text/uri-list";
+                if is_document {
+                    println!("Documento ricevuto: {}", text.trim_end());
+                    let path = text.trim_end().strip_prefix("file://");
+                    text = std::fs::read_to_string(path.ok_or(io::ErrorKind::InvalidData)?)?;
+                }
+                self.drawing.receive(self.passing.1, &text, is_document);
+                self.draw_text()?;
+                self.draw()?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Risponde a chi riceve il testo: questo stesso programma, o un'altra applicazione.
     fn give(&mut self, kind: u32) -> io::Result<()> {
         match kind {
             1 => {
@@ -554,10 +618,11 @@ impl Window {
                 let Some(dragged) = &mut self.dragged else {
                     return Ok(());
                 };
+                let Some(mut reader) = dragged.reader.take() else {
+                    return Ok(());
+                };
                 let mut text = String::new();
-                if let Some(mut reader) = dragged.reader.take() {
-                    reader.read_to_string(&mut text)?;
-                }
+                reader.read_to_string(&mut text)?;
                 let (offer, place) = (dragged.offer, dragged.pointed.1);
                 self.drawing.drop_text(place, &text);
                 self.send(offer, 3, &[])?;

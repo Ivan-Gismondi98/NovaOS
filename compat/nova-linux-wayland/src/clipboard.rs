@@ -12,7 +12,7 @@ use crate::server::{Action, Server};
 use crate::wire::Event;
 
 /// Nomi con cui i programmi indicano un testo UTF-8, dal migliore.
-const TEXTS: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+pub(crate) const TEXTS: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 /// Con cui i gestori delle password chiedono di non conservare un testo.
 const SECRET: &[u8] = b"x-kde-passwordManagerHint";
 /// Formati di una sorgente, al massimo.
@@ -31,6 +31,15 @@ pub(crate) struct Copied {
 }
 
 impl Copied {
+    pub(crate) fn has_text(&self) -> bool {
+        self.text.is_some()
+    }
+
+    /// Nome migliore con cui chiedere il testo.
+    pub(crate) fn text_format(&self) -> Option<&'static str> {
+        self.text.map(|text| TEXTS[text])
+    }
+
     pub(crate) fn add(&mut self, format: &[u8]) {
         let text = TEXTS.iter().position(|text| text.as_bytes() == format);
         self.text = self.text.into_iter().chain(text).min();
@@ -124,7 +133,7 @@ impl<F> Server<F> {
 
     /// Un oggetto creato dal servizio. Un programma che non elimina le offerte vecchie non ne riceve di nuove.
     pub(crate) fn new_offer(&mut self, version: u32, object: Object<F>) -> Option<u32> {
-        if self.objects.len() >= MAX_OBJECTS || self.last_offer == u32::MAX {
+        if self.objects.len() >= MAX_OBJECTS || self.last_offer >= u32::MAX - 1 {
             return None;
         }
         self.last_offer += 1;

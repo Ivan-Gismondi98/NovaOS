@@ -273,6 +273,9 @@ impl WindowManager {
 
     /// Forma del puntatore.
     pub fn cursor(&self) -> Cursor {
+        if let Some(cursor) = self.cargo_cursor() {
+            return cursor;
+        }
         let part = match self.pointer.grab {
             Some(Grab::Content(window)) => Some((window, Part::Content)),
             Some(Grab::Resize { window, edges, .. }) => Some((window, Part::Edge(edges))),
@@ -824,6 +827,7 @@ impl WindowManager {
     /// La finestra non esiste più.
     pub(crate) fn forget_input(&mut self, window: WindowKey) {
         self.forget_cargo(window);
+        self.lose_target(window);
         for grab in [&mut self.pointer.grab, &mut self.touch.grab] {
             if grab.is_some_and(|grab| grab.window() == Some(window)) {
                 *grab = Some(Grab::Nothing);

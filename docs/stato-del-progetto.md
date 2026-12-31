@@ -4,7 +4,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 
 ## In breve
 
-- **42,5% fatto.** Su 368 voci, 8 sono complete, 307 funzionano solo in QEMU e valgono metà, 53 sono da fare.
+- **42,6% fatto.** Su 368 voci, 8 sono complete, 308 funzionano solo in QEMU e valgono metà, 52 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -25,7 +25,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 12 | Schermo, finestre e input | 35% |
 | 13 | Desktop e applicazioni | 47% |
 | 14 | Pacchetti e aggiornamenti | 42% |
-| 14B | Compatibilità con Linux | 37% |
+| 14B | Compatibilità con Linux | 39% |
 | 15 | Installazione, riparazione e copie | 44% |
 | 16 | Browser e password | 45% |
 | 17 | AI facoltativa | 38% |
@@ -84,12 +84,12 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | Gli altri permessi per sito | 16 | 0,26 |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
-| Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
+| Estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
 | Scrittura di cinese, giapponese e coreano | 13 | 0,06 |
 
 ### Serve un computer fisico
 
-- **Prova su un primo computer:** 0,76 punti, la voce singola che vale di più. Poi le 307 voci provate solo in QEMU, che insieme valgono circa 39 punti.
+- **Prova su un primo computer:** 0,76 punti, la voce singola che vale di più. Poi le 308 voci provate solo in QEMU, che insieme valgono circa 39 punti.
 - Schede grafiche con accelerazione, touchpad, Bluetooth, batteria, Thunderbolt, schede di rete, Wi-Fi e audio vere.
 - Misure di prestazioni ed energia, elenco dei modelli compatibili.
 

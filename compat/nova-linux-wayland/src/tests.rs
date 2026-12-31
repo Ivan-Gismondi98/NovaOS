@@ -3,7 +3,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{
-    Button, Configuration, Cursor, EventKind, Modifiers, Phase, Point, Scale, Size, WindowId,
+    Button, Cargo, Configuration, Cursor, EventKind, Load, Modifiers, Phase, Point, Scale, Size,
+    WindowId,
 };
 
 use crate::{Action, Server};
@@ -518,7 +519,10 @@ fn data_is_dragged_inside_the_program() {
     assert_eq!(entered[1].1[1..], [SURFACE, 2560, 2560, DRAGGED]);
     assert_eq!(
         client.actions,
-        [Action::SetCursor(WINDOW, Cursor::Forbidden)]
+        [
+            Action::Carry(WINDOW, Some(Cargo::text())),
+            Action::SetCursor(WINDOW, Cursor::Forbidden)
+        ]
     );
 
     client.send(DRAGGED, 4, &[COPY | MOVE, MOVE]);
@@ -691,6 +695,150 @@ fn a_finger_drags_too() {
     assert_eq!(client.take(DEVICE), [(4, vec![])]);
 }
 
+fn over(load: Load, x: i32) -> EventKind {
+    let position = Point {
+        x: x * Point::UNIT,
+        y: 2560,
+    };
+    EventKind::CargoOver { load, position }
+}
+
+#[test]
+fn a_text_leaves_for_another_application() {
+    for version in [1, 3] {
+        let mut client = Client::with_drag(version);
+        client.press(true);
+        client.send(DEVICE, 0, &[SOURCE, SURFACE, 0, 1]);
+        client.take(DEVICE);
+        client.event(&EventKind::CargoOut(Some(Load::Text)));
+        assert_eq!(client.take(DEVICE), [(2, vec![])]);
+        // Fuori, anche dove un'altra finestra copre la sua, il programma non sa più nulla.
+        client.point(20, 20);
+        assert_eq!(client.peek(DEVICE), []);
+        client.take(SOURCE);
+        client.actions.clear();
+        client.event(&EventKind::CargoWanted);
+        let mut expected = vec![(0, text("text/plain"))];
+        if version >= 3 {
+            expected.extend([(5, vec![COPY]), (3, vec![])]);
+        }
+        assert_eq!(client.take(SOURCE), expected);
+        assert_eq!(client.actions, [Action::Give(SOURCE)]);
+        client.press(false);
+        assert_eq!(client.peek(SOURCE), []);
+        client.server.collect(SOURCE, ());
+        client.collect();
+        assert_eq!(client.take(SOURCE), [(1, text("text/plain"))]);
+        client.server.finish_give(SOURCE);
+        client.collect();
+        let end = if version >= 3 {
+            vec![(4, vec![])]
+        } else {
+            vec![]
+        };
+        assert_eq!(client.take(SOURCE), end);
+        assert!(client.server.drag.is_none());
+    }
+
+    // Tornato nella finestra, e poi annullato.
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.send(DEVICE, 0, &[SOURCE, SURFACE, 0, 1]);
+    client.event(&EventKind::CargoOut(Some(Load::Text)));
+    client.take(DEVICE);
+    client.point(20, 10);
+    client.event(&EventKind::CargoOut(None));
+    assert_eq!(client.take(DEVICE)[1].1[1..4], [SURFACE, 5120, 2560]);
+    client.actions.clear();
+    client.key(0x29, true, Modifiers::default());
+    assert!(client.actions.contains(&Action::Carry(WINDOW, None)));
+    client.event(&EventKind::CargoWanted);
+    client.press(false);
+    assert_eq!(client.take(SOURCE), [(2, vec![])]);
+}
+
+#[test]
+fn what_the_program_does_not_describe_as_text_stays_inside() {
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.send(DEVICE, 0, &[0, SURFACE, 0, 1]);
+    let carried = Action::Carry(WINDOW, Some(Cargo::private()));
+    assert_eq!(client.actions[0], carried);
+    // Un'altra finestra dello stesso programma: qui è la stessa, che ne fa le veci.
+    client.event(&EventKind::CargoOut(Some(Load::Private)));
+    client.take(DEVICE);
+    client.actions.clear();
+    client.event(&over(Load::Private, 30));
+    assert_eq!(client.take(DEVICE)[0].1[1..], [SURFACE, 7680, 2560, 0]);
+    assert_eq!(client.actions, [Action::Accept(WINDOW, true)]);
+    client.event(&EventKind::CargoWanted);
+    client.press(false);
+    assert_eq!(client.take(DEVICE), [(4, vec![])]);
+}
+
+#[test]
+fn a_text_arrives_from_another_application() {
+    let mut client = Client::with_drag(3);
+    // Senza il permesso di vedere i documenti non arrivano.
+    client.event(&over(Load::Files, 10));
+    client.event(&over(Load::Application, 10));
+    assert_eq!(client.take(DEVICE), []);
+    client.event(&over(Load::Text, 10));
+    let entered = client.peek(DEVICE);
+    assert_eq!(entered[1].1[1..], [SURFACE, 2560, 2560, DRAGGED]);
+    let offered = client.take(DRAGGED);
+    assert_eq!(offered[0], (0, text("text/plain;charset=utf-8")));
+    assert_eq!(offered[3], (1, vec![COPY]));
+    assert_eq!(client.actions, []);
+    client.send(DRAGGED, 4, &[COPY | MOVE, MOVE]);
+    client.send(DRAGGED, 0, &[&[1], &text("text/plain")[..]].concat());
+    assert_eq!(client.take(DRAGGED), [(2, vec![COPY])]);
+    assert_eq!(client.actions, [Action::Accept(WINDOW, true)]);
+    // Il puntatore è di un altro: nemmeno Esc lo riguarda.
+    client.key(0x29, true, Modifiers::default());
+    client.event(&over(Load::Text, 20));
+    assert_eq!(client.take(DEVICE), [(3, vec![1000, 5120, 2560])]);
+    // Chi chiede il testo prima del rilascio attende.
+    client.send_with_file(DRAGGED, 1, &text("text/plain"));
+    client.send_with_file(DRAGGED, 1, &text("image/png"));
+    assert_eq!(client.server.take_drop(), None);
+    client.actions.clear();
+    client.event(&EventKind::CargoLanded);
+    assert_eq!(client.take(DEVICE), [(4, vec![])]);
+    assert_eq!(client.actions, [Action::Receive(Load::Text)]);
+    client.send_with_file(DRAGGED, 1, &text("UTF8_STRING"));
+    let files = [(); 3].map(|()| client.server.take_drop());
+    assert_eq!(files, [Some(()), Some(()), None]);
+    client.send(DRAGGED, 3, &[]);
+    client.send(DRAGGED, 2, &[]);
+    // Ora può trascinare lui.
+    client.press(true);
+    client.send(DEVICE, 0, &[SOURCE, SURFACE, 0, 1]);
+    assert!(client.take(DEVICE).len() > 1 && !client.server.is_broken());
+}
+
+#[test]
+fn documents_arrive_where_they_are_visible_and_can_be_refused() {
+    let mut client = Client::with_drag(3);
+    client.server.take_files();
+    client.event(&over(Load::Files, 10));
+    let offered = client.take(DRAGGED);
+    assert_eq!(offered[0], (0, text("text/uri-list")));
+    assert_eq!(offered.len(), 2);
+    client.send_with_file(DRAGGED, 1, &text("text/uri-list"));
+    // L'utente ci ripensa.
+    client.event(&EventKind::CargoLeft);
+    assert_eq!(client.take(DEVICE), [(2, vec![])]);
+    client.event(&EventKind::CargoLanded);
+    assert_eq!(client.server.take_drop(), None);
+    assert_eq!(client.actions, []);
+    // Lasciato dove il programma non lo vuole.
+    client.event(&over(Load::Files, 10));
+    client.event(&EventKind::CargoLanded);
+    assert_eq!(client.take(DEVICE).last(), Some(&(2, vec![])));
+    assert_eq!(client.actions, []);
+}
+
 /// Oggetto, richiesta e valori: nuovo oggetto, superficie, immagine, scala, formato, misura e numero qualsiasi.
 const REQUESTS: [(u32, u32, &str); 42] = [
     (DEVICE, 0, "dsix"),
@@ -774,6 +922,7 @@ fn hostile_programs_only_break_their_connection() {
             client.send(object, kind, values);
         }
         assert!(!client.server.is_broken());
+        client.server.take_files();
         for (kind, values) in client.take(MENU_SHELL) {
             assert_eq!(kind, 0);
             client.send(MENU_SHELL, 4, &values);
@@ -819,7 +968,13 @@ fn hostile_programs_only_break_their_connection() {
                 y: random(30_000) as i32,
             };
             let is_pressed = random(2) == 0;
-            client.event(&match random(5) {
+            let load = [Load::Text, Load::Files, Load::Private][random(3) as usize];
+            client.event(&match random(10) {
+                5 => EventKind::CargoOver { load, position },
+                6 => EventKind::CargoLeft,
+                7 => EventKind::CargoLanded,
+                8 => EventKind::CargoWanted,
+                9 => EventKind::CargoOut(is_pressed.then_some(load)),
                 0 => EventKind::PointerMoved {
                     position,
                     time: NOW,
@@ -851,8 +1006,16 @@ fn hostile_programs_only_break_their_connection() {
                 }
             }
             for action in core::mem::take(&mut client.actions) {
-                if let Action::Present(window, area) = action {
-                    client.server.draw(window, area, |_, _, _| {});
+                match action {
+                    Action::Present(window, area) => {
+                        client.server.draw(window, area, |_, _, _| {});
+                    }
+                    Action::Give(source) => {
+                        client.server.collect(source, ());
+                        client.server.finish_give(source);
+                    }
+                    Action::Receive(_) => while client.server.take_drop().is_some() {},
+                    _ => {}
                 }
             }
         }

@@ -174,6 +174,15 @@ pub enum Request {
     /// Mostra un titolo disegnato dalla scrivania, che ha anche i caratteri installati dall'utente, al posto di quello
     /// che disegnerebbe il servizio. Handle: la memoria condivisa con l'immagine, leggibile, che il servizio copia subito.
     DrawTitle(TitleImage),
+    /// Questa finestra riceverebbe, o no, ciò che l'utente le sta trascinando sopra. Risponde a
+    /// [`crate::EventKind::CargoOver`], e vale finché non cambia. Senza, non riceve nulla.
+    AcceptCargo(WindowId, bool),
+    /// Consegna ciò che l'utente ha trascinato via: un testo UTF-8 lungo questi byte. Handle: la memoria condivisa che lo
+    /// contiene, leggibile. Risponde a [`crate::EventKind::CargoWanted`]: altrimenti non ha effetto.
+    GiveCargo(u32),
+    /// Legge ciò che l'utente ha lasciato su una finestra del programma, una volta sola. Handle: la memoria condivisa in
+    /// cui scriverlo. Effetto: [`crate::EventKind::Pasted`], con zero se non c'è nulla.
+    ReadCargo,
 }
 
 impl Request {
@@ -188,6 +197,8 @@ impl Request {
                 | Self::Paste
                 | Self::Capture(_)
                 | Self::DrawTitle(_)
+                | Self::GiveCargo(_)
+                | Self::ReadCargo
         ))
     }
 
@@ -286,12 +297,22 @@ impl Request {
             Self::ListCopies => 30,
             Self::DrawTitle(image) => {
                 image.encode(&mut put);
-                32
+                35
             }
             Self::PasteCopy(number) => {
                 put(&number.to_le_bytes());
                 31
             }
+            Self::AcceptCargo(window, is_accepted) => {
+                put(&window.0.to_le_bytes());
+                put(&[u8::from(*is_accepted)]);
+                32
+            }
+            Self::GiveCargo(length) => {
+                put(&length.to_le_bytes());
+                33
+            }
+            Self::ReadCargo => 34,
             Self::Describe(window, text) => {
                 put(&window.0.to_le_bytes());
                 put(text.as_bytes());
@@ -358,10 +379,14 @@ impl Request {
             (25, []) => return Some(Self::NextKeyboard),
             (26, []) => return Some(Self::SwitchKeyboard),
             (30, []) => return Some(Self::ListCopies),
-            (32, _) => return TitleImage::decode(data).map(Self::DrawTitle),
+            (35, _) => return TitleImage::decode(data).map(Self::DrawTitle),
             (31, &[a, b, c, d]) => {
                 return Some(Self::PasteCopy(u32::from_le_bytes([a, b, c, d])));
             }
+            (33, &[a, b, c, d]) => {
+                return Some(Self::GiveCargo(u32::from_le_bytes([a, b, c, d])));
+            }
+            (34, []) => return Some(Self::ReadCargo),
             (18, []) => return Some(Self::DescribeScreens),
             (29, [0]) => return Some(Self::TakeCargo(Destination::Dock)),
             (29, [1]) => return Some(Self::TakeCargo(Destination::Trash)),
@@ -411,6 +436,7 @@ impl Request {
             }
             (15, []) => Some(Self::TakeKeyboard(window)),
             (22, _) => Some(Self::ShowPreviews(window, Previews::decode(rest)?)),
+            (32, &[is_accepted @ 0..=1]) => Some(Self::AcceptCargo(window, is_accepted == 1)),
             (28, []) => Some(Self::Carry(window, None)),
             (28, _) => Some(Self::Carry(window, Some(Cargo::decode(rest)?))),
             (24, _) => Some(Self::Describe(window, Speech::decode(rest)?)),
@@ -492,6 +518,11 @@ mod tests {
                 height: 256,
             }),
             Request::PasteCopy(u32::MAX - 6),
+            Request::AcceptCargo(WINDOW, true),
+            Request::AcceptCargo(WINDOW, false),
+            Request::GiveCargo(u32::MAX),
+            Request::ReadCargo,
+            Request::Carry(WINDOW, Some(Cargo::text())),
             Request::Copy(u32::MAX),
             Request::CopyBriefly(7),
             Request::Paste,
@@ -596,7 +627,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 33, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 36, &data[..round % data.len()]);
         }
     }
 
@@ -611,9 +642,9 @@ mod tests {
             (31, &[0; 3]),
             (31, &[0; 5]),
             // Senza ingrandimento, vuota, troppo grande.
-            (32, &[0; 14]),
-            (32, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 9, 0]),
-            (32, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 2, 1, 2]),
+            (35, &[0; 14]),
+            (35, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 9, 0]),
+            (35, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 2, 1, 2]),
             (29, &[2]),
             (29, &[]),
             (18, &[0; 4]),

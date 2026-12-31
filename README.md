@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 42% fatto, 58% da fare.**
 
-Su 368 voci, 8 sono complete, 307 funzionano solo in QEMU e 53 sono da fare.
+Su 368 voci, 8 sono complete, 308 funzionano solo in QEMU e 52 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 368 voci, 8 sono complete, 307 funzionano solo in QEMU e 53 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 47% | 0 | 94 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 39% | 0 | 22 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 45% | 0 | 20 | 2 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
@@ -651,6 +651,12 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - `git`, `python3.12`, `perl` e `curl`;
 - `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS, e i programmi che usano PulseAudio. Il microfono richiede il permesso;
 - programmi con finestre che usano Wayland, come la calcolatrice `galculator` e gli editor `l3afpad` e `featherpad`, scritti con GTK e Qt. La cornice è quella di NOVA OS, il testo segue la tastiera scelta nel sistema, e si copia e incolla tra questi programmi e gli altri. Dentro la stessa finestra il testo si trascina, con il mouse o con il dito;
+- lo stesso testo [si trascina anche verso le applicazioni di NOVA OS](docs/display/finestre.md#da-una-finestra-allaltra) e da queste, per esempio nella ricerca di RustyFiles. Un documento passa da RustyFiles a un programma che può già leggere i documenti. Prima del rilascio il programma sotto al puntatore sa solo se è un testo o un documento, mai che cosa contiene;
+
+![Una lettera trascinata da RustyFiles sulla finestra di un programma per Linux, e l'inizio del suo contenuto dopo il rilascio](docs/design/prototipo/nova-os-trascinare-linux.jpg)
+
+*Schermate reali in QEMU, affiancate, con un programma di prova che disegna ogni lettera come un quadrato colorato.*
+
 - [WordCraft](docs/apps/artcraft.md), una delle applicazioni di ArtCraft chieste per RustyStore: la versione ufficiale si apre, scrive, copia, incolla e salva nei Documenti. Disegna con il processore, senza scheda grafica.
 
 ![WordCraft in NOVA OS, con un documento salvato](docs/design/prototipo/nova-os-wordcraft.jpg)

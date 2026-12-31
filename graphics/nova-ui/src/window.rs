@@ -127,7 +127,15 @@ impl Surface {
                 Clipboard::copy_briefly(display, &text)?;
             }
             Some(ClipboardRequest::Paste) => self.clipboard = Some(Clipboard::request(display)?),
+            Some(ClipboardRequest::Give(content)) => {
+                Clipboard::give(display, &content)?;
+            }
+            Some(ClipboardRequest::Receive) => self.clipboard = Some(Clipboard::receive(display)?),
             None => {}
+        }
+        if let Some(is_accepted) = self.view.take_answer() {
+            let request = Request::AcceptCargo(self.window.id(), is_accepted);
+            display.send(&request, None)?;
         }
         Ok(())
     }
