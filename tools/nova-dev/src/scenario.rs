@@ -3200,6 +3200,7 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Posizione dei file provata",
+            "File usato da più thread provato",
             "Il disco non ferma gli altri thread",
             "Thread provati",
             KERNEL_FINISHED,

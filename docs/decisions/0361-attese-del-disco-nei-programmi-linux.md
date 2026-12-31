@@ -13,6 +13,17 @@ Il traduttore esegue una chiamata alla volta per ogni programma. Chi attende dat
 
 Si aggiungeva un difetto del filesystem: svuotare un file di 500 MB fermava il servizio dei file, e chiunque lo usasse, per dieci secondi in QEMU.
 
+## Correzioni
+
+La prima versione, del 31 dicembre 2026, ha avuto quattro difetti, corretti lo stesso giorno:
+
+- la posizione poteva avanzare due volte, e un file grande scritto con più chiamate restava con un buco di zeri;
+- se un thread sostituiva un file mentre un altro vi scriveva, il resto dei dati finiva nel file nuovo;
+- due letture insieme con la stessa posizione potevano lasciarla oltre la fine del file;
+- due aggiunte grandi insieme si mescolavano.
+
+Avevano la stessa origine: prima il blocco proteggeva l'intera chiamata, e dopo nulla lo sostituiva mentre era libero.
+
 ## Alternative
 
 | Alternativa | Motivo |
@@ -27,21 +38,24 @@ Si aggiungeva un difetto del filesystem: svuotare un file di 500 MB fermava il s
 - Vale per le chiamate su file e cartelle: aprire, chiudere, leggere, scrivere, salvare, elencare, spostare, eliminare, accorciare e bloccare. Le altre che usano il disco, come `mmap`, `execve` e `fork`, attendono come prima.
 - Un programma con un thread solo segue la strada di prima, che richiede un passaggio in meno.
 - Per ogni cartella concessa possono essere in viaggio sei richieste, di cui due con contenuti. Il servizio risponde nello stesso ordine.
-- Una lettura o scrittura che usa la posizione del file la sposta subito, e la corregge se trasferisce meno. Così due thread che scrivono nello stesso file non si sovrascrivono.
-- Da quando una chiamata deve attendere, ciò che resta da eseguire non cambia più nulla. All'inizio non era così: la posizione poteva avanzare due volte, e un file grande scritto con più chiamate restava con un buco di zeri (corretto il 31 dicembre 2026).
+- Come su Linux, la posizione di un file aperto appartiene a una chiamata per volta: chi vuole leggere, scrivere, spostarla o accorciare il file con lo stesso file aperto attende la fine. Ogni ripetizione ricomincia dalla posizione iniziale, quindi una chiamata interrotta a metà non la cambia mai.
+- Una chiamata usa fino alla fine il file con cui è cominciata, anche se intanto un altro thread lo chiude o dà il suo numero a un altro. Se era l'ultimo riferimento lo chiude lei.
+- Un'aggiunta in fondo al file (`O_APPEND`) che richiede più richieste trattiene il blocco, altrimenti quella di un altro thread potrebbe finirvi in mezzo.
 - Come su Linux, un segnale non interrompe l'attesa del disco.
 - `rsext4` libera insieme i blocchi vicini, con un solo controllo della mappa: vedere [`rsext4-0013`](../../third_party/README.md).
 
 ## Conseguenze
 
 - La memoria condivisa con il servizio dei file passa da 256 a 512 KiB per ogni cartella concessa e processo.
-- Se un programma chiude un file mentre un altro suo thread lo sta usando, può restare aperto nel servizio dei file finché il programma non finisce.
+- Se un thread cambia la cartella corrente mentre un altro sta aprendo, spostando o eliminando un file con un percorso relativo, la chiamata ripetuta può usare la cartella nuova.
+- Due scritture senza `O_APPEND` nello stesso punto, con due file aperti diversi e oltre 128 KiB, possono mescolarsi. Lo stesso vale per un file accorciato con un altro file aperto durante una scrittura.
 - Il servizio dei file fa ancora un lavoro alla volta. Un thread che chiede un file attende quindi chi è arrivato prima, ma non trattiene gli altri.
 
 ## Verifica
 
 - Scenario `linux-thread`: mentre un thread scrive 1 MB con una sola chiamata, un altro ne esegue più di mille. Prima ne eseguiva una. Sei thread insieme creano, scrivono, leggono, accorciano, spostano, elencano ed eliminano file, e scrivono in uno comune senza perdere righe.
 - Nello stesso scenario, un file da 2 MB scritto e riletto a pezzi, anche da una copia del file aperto e in fondo: dopo ogni chiamata la posizione è quella attesa e il contenuto non cambia.
+- Sempre lì, tre casi con lo stesso file usato da due thread: il numero passa a un altro file durante una scrittura, due letture insieme, due aggiunte insieme.
 - Brave in QEMU, senza KVM, mentre un altro programma scrive 500 MB alla volta sullo stesso disco. Dal tasto all'immagine sullo schermo:
 
 | | Prima | Dopo |
