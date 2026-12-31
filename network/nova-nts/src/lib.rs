@@ -36,9 +36,9 @@ impl From<io::Error> for Error {
         match Refusal::of(&error) {
             None => Self::Network,
             Some(Refusal::Expired | Refusal::NotYetValid) => Self::Date,
-            Some(Refusal::OtherName | Refusal::UnknownAuthority | Refusal::Forged) => {
-                Self::Certificate
-            }
+            Some(
+                Refusal::OtherName | Refusal::UnknownAuthority | Refusal::Forged | Refusal::Revoked,
+            ) => Self::Certificate,
             Some(Refusal::TooOld | Refusal::Protocol) => Self::Server,
         }
     }

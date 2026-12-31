@@ -231,6 +231,7 @@ mod tests {
             cookie: vec![3; 99],
             server: None,
             port: 123,
+            certificate: None,
         };
         let mut random = [0; 56];
         for (index, byte) in random.iter_mut().enumerate() {

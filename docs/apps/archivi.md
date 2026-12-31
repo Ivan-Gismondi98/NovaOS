@@ -55,8 +55,8 @@ In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con
 ## Limiti attuali
 
 - Con un indirizzo `http` la connessione **non è cifrata**: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
-- Con `https` il server deve usare TLS 1.3. I certificati revocati non si riconoscono: resta la firma dell'archivio.
-- Uno scaricamento cifrato riuscito è provato su Linux. In QEMU è provato il rifiuto di un certificato sconosciuto.
+- Con `https` il server deve usare TLS 1.3. Un certificato [revocato](../network/connessioni-cifrate.md#certificati-revocati) si rifiuta, se arriva l'elenco di chi lo garantiva. Altrimenti resta la firma dell'archivio.
+- Uno scaricamento cifrato riuscito è provato su Linux. In QEMU è provato il rifiuto di un certificato sconosciuto e di uno revocato, nello scenario `permessi`.
 - Si installa solo la versione più recente, e uno scaricamento interrotto ricomincia da capo.
 - La scadenza dipende dall'orologio del computer.
 - Le risposte HTTP a pezzi non sono previste.

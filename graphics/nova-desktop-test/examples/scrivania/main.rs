@@ -30,7 +30,7 @@ use comune::Outcome;
 use nova_desktop::{End, Part};
 use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
-use nova_net_simulator::sites::{ANCIENT, FAKE, HOME as HOUSE};
+use nova_net_simulator::sites::{ANCIENT, CHECKED, FAKE, HOME as HOUSE, REVOKED};
 use nova_net_simulator::tls::REFUSED;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
@@ -1602,9 +1602,12 @@ fn mario_visits(session: &mut Session) -> Outcome {
     ] {
         open_site(session, address, title, name)?;
     }
+    // L'elenco dei certificati revocati si legge davvero: il primo non c'è, il secondo sì.
+    open_site(session, CHECKED, "Sito - ", "garantito")?;
     for (address, text, name) in [
         // Lontano da `perso`, che finisce nello stesso indirizzo: sembrerebbe già arrivato.
         ("inventato.prova", "non esiste", "inesistente"),
+        (REVOKED, "ha revocato il suo certificato", "revocato"),
         (HOUSE, "nella tua rete", "casa"),
         ("http://192.168.1.1", "nella tua rete", "indirizzo-di-casa"),
         ("negozio.prova/perso", "non esiste", "perso"),
@@ -4101,7 +4104,7 @@ fn follow(session: &mut Session, server: &str, name: &str) -> Outcome {
     session.look(name)
 }
 
-/// Il server scelto prima della prova non risponde, e il computer funziona. Altri tre non meritano fiducia, e la data non
+/// Il server scelto prima della prova non risponde, e il computer funziona. Altri quattro non meritano fiducia, e la data non
 /// cambia. L'ultimo la corregge.
 fn mario_time(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -4118,6 +4121,7 @@ fn mario_time(session: &mut Session) -> Outcome {
     session.wheel(4)?;
     session.look("piu-in-basso")?;
     follow(session, "altro.prova", "certificato-errato")?;
+    follow(session, REVOKED, "certificato-revocato")?;
     follow(session, "negozio.prova", "risposta-alterata")?;
     follow(session, "banca.prova", "ora-assurda")?;
     follow(session, "tls.prova", "ora-giusta")?;
@@ -4142,7 +4146,8 @@ fn anna_time(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
-/// Il server dei nomi non è quello scelto: nessun nome si traduce, e quello dell'ora non si trova. Con quello giusto sì.
+/// Il server dei nomi non è quello scelto: nessun nome si traduce, e quello dell'ora non si trova. Uno con il certificato
+/// revocato non vale di più. Con quello giusto sì.
 fn mario_names(session: &mut Session) -> Outcome {
     session.use_names("altro.prova");
     session.look("vuota")?;
@@ -4167,6 +4172,12 @@ fn mario_names(session: &mut Session) -> Outcome {
     session.look("rete-modificabile")?;
     session.click_in(Role::TextField, NAME_SERVER)?;
     session.look("campo")?;
+    session.control(A)?;
+    session.write(&format!("10.0.2.2 {REVOKED}"))?;
+    session.key(ENTER)?;
+    session.look("server-revocato")?;
+    session.click_in(Role::TextField, NAME_SERVER)?;
+    session.look("di-nuovo-campo")?;
     session.control(A)?;
     session.write("10.0.2.2 tls.prova")?;
     session.key(ENTER)?;

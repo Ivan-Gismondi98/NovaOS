@@ -1,6 +1,7 @@
 # Chiede l'ora ai server scelti da un amministratore, che all'inizio sono nessuno. Non può cambiare la data: la propone al
 # servizio dell'orologio.
-pagine = 1000
+# Più della metà serve solo per leggere un elenco di certificati revocati.
+pagine = 2100
 stack = 64
 thread = 2
 risposta = 15000

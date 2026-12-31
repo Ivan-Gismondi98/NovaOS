@@ -27,7 +27,8 @@ use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
 use nova_engine_client::{FIRST_TAB, OWN_TABS};
 use nova_net_simulator::sites::{
-    self, ADS, ANCIENT, BANK, FAKE, HOME, NAMES, OLD, SHOP, Seen, Sites, TRACKER,
+    self, ADS, ANCIENT, BANK, CHECKED, FAKE, HOME, LISTS, NAMES, OLD, REVOKED, SHOP, Seen, Sites,
+    TRACKER,
 };
 use nova_net_simulator::tls;
 use nova_ui::Application as _;
@@ -176,7 +177,8 @@ fn main() {
     let sites = Sites::start().unwrap();
     if addresses.is_empty() {
         let names = NAMES.into_iter().chain(tls::REFUSED);
-        for name in names.chain([ANCIENT, HOME, TRACKER, FAKE]) {
+        let names = names.chain([ANCIENT, HOME, TRACKER, FAKE]);
+        for name in names.chain([REVOKED, CHECKED, LISTS]) {
             for (port, address) in [(80, sites.plain), (443, sites.encrypted)] {
                 system.servers.insert((name.into(), port), address);
             }
@@ -822,6 +824,10 @@ fn check(test: &mut Test, seen: &Seen) {
         assert!(seen.with(&format!("https://{name}")).is_empty(), "{name}");
     }
     test.save("certificato");
+    test.open(CHECKED, "Sito");
+    test.refused(REVOKED, "ha revocato");
+    assert_eq!(seen.with(LISTS).len(), 2);
+    assert!(seen.with(&format!("https://{REVOKED}")).is_empty());
     test.refused(ANCIENT, "cifrature vecchie");
     test.refused("inventato.prova", "non esiste");
     test.refused("negozio.prova/perso", "non esiste");

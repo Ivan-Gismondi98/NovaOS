@@ -169,6 +169,15 @@ impl ResolvesServerCert for Certificates {
                 own = include_bytes!("../certificates/abusivo.der").into();
                 others.insert(0, CERTIFICATE);
             }
+            Some(crate::sites::REVOKED) => {
+                own = include_bytes!("../certificates/revocato.der").into();
+            }
+            Some(crate::sites::CHECKED) => {
+                own = include_bytes!("../certificates/garantito.der").into();
+            }
+            Some(crate::sites::UNCERTAIN) => {
+                own = include_bytes!("../certificates/muto.der").into();
+            }
             Some("manomesso.prova") => *own.last_mut()? ^= 1,
             Some("falso.prova") => key[31] ^= 1,
             Some(name) if crate::sites::NAMES.contains(&name) => {

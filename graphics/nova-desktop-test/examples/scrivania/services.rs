@@ -29,6 +29,7 @@ use nova_intelligence_protocol::{
 };
 use nova_net_protocol::Status;
 use nova_net_protocol::names::State as NamesState;
+use nova_net_simulator::sites::REVOKED;
 use nova_net_simulator::{time, tls};
 use nova_package::{MAX_HEAD, Package, SecretKey};
 use nova_package_protocol::{Application, Refusal as PackageRefusal};
@@ -167,9 +168,10 @@ impl World {
 }
 
 /// I server dell'ora simulati da `nova-net-simulator`, `time.rs`, e che cosa succede scegliendoli.
-const TIME_SERVERS: [TimeSource; 5] = [
+const TIME_SERVERS: [TimeSource; 6] = [
     TimeSource(time::MUTE, Some(Err(TimeFailure::Network))),
     TimeSource(tls::REFUSED[2], Some(Err(TimeFailure::Certificate))),
+    TimeSource(REVOKED, Some(Err(TimeFailure::Certificate))),
     TimeSource(time::FORGED, Some(Err(TimeFailure::Forged))),
     TimeSource(time::ABSURD, Some(Err(TimeFailure::TooFar))),
     TimeSource(tls::VALID, Some(Ok(()))),

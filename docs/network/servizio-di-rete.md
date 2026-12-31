@@ -52,7 +52,7 @@ Di solito gli indirizzi dei nomi li dà il server indicato dalla rete, in chiaro
 
 1. Il servizio dei permessi conserva la scelta in `firewall.txt`, con la riga `nomi 9.9.9.9 dns.esempio.it`.
 2. Il servizio di rete non traduce più i nomi: li passa a `nomi-cifrati`, che è `network/nova-encrypted-names`.
-3. `nomi-cifrati` si collega alla porta 853, controlla il certificato e solo allora invia le domande, tutte lunghe un multiplo di 128 byte.
+3. `nomi-cifrati` si collega alla porta 853, controlla il certificato, anche che [non sia revocato](connessioni-cifrate.md#certificati-revocati), e solo allora invia le domande, tutte lunghe un multiplo di 128 byte.
 
 **Nessun nome torna in chiaro.** Se il server non risponde, non dimostra di essere quello scelto, o il servizio si interrompe, il nome resta senza indirizzo. La pagina Rete dice perché.
 
@@ -116,7 +116,7 @@ Scenario `wifi`: dal [Wi-Fi](wifi.md#prove) al cavo e ritorno.
 
 Scenario `schede-a-caldo`: una scheda collegata a computer acceso, poi tolta e ricollegata durante una connessione, che riprende.
 
-Scenario `nomi-cifrati`: un server con il certificato di un altro non riceve nessun nome, e i programmi non trovano gli indirizzi; con quello giusto sì. La rete simulata controlla che nessun nome sia passato in chiaro.
+Scenario `nomi-cifrati`: un server con il certificato di un altro non riceve nessun nome, e i programmi non trovano gli indirizzi; lo stesso vale per uno con il certificato revocato; con quello giusto sì. La rete simulata controlla che nessun nome sia passato in chiaro.
 
 Scenario `browser-nome-nascosto`: le chiavi dei siti, chieste al server cifrato, bastano a non far leggere il nome sul cavo.
 

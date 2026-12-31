@@ -16,7 +16,14 @@ use super::Target;
 pub(super) const TARGETS: &[Target] = &[
     Target {
         name: "certificati",
-        seeds: || vec![join(&[CERTIFICATE, INTERMEDIATE])],
+        seeds: || {
+            let revoked =
+                include_bytes!("../../../../network/nova-net-simulator/certificates/revocato.der");
+            vec![
+                join(&[CERTIFICATE, INTERMEDIATE]),
+                join(&[revoked, INTERMEDIATE]),
+            ]
+        },
         run: verify_certificates,
         is_fixed: false,
     },
@@ -43,6 +50,10 @@ fn verify_certificates(data: &[u8]) {
     let Some((own, other)) = split(data) else {
         return;
     };
+    // Si legge solo dopo la verifica, ma chi garantisce potrebbe avere scritto qualsiasi cosa.
+    if let Some(place) = nova_tls::revocation::find_list(own) {
+        assert!(!place.host.is_empty() && place.path.starts_with('/'));
+    }
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from(AUTHORITY)).unwrap();
     let provider = Arc::new(nova_tls::provider());

@@ -26,6 +26,7 @@ certificate() {
 }
 touch "$work/index"
 echo 1000 >"$work/serial"
+echo 01 >"$work/number"
 cat >"$work/ca" <<END
 [ca]
 default_ca = prova
@@ -34,9 +35,14 @@ database = $work/index
 serial = $work/serial
 new_certs_dir = $work
 unique_subject = no
+default_md = sha256
+crlnumber = $work/number
+crl_extensions = elenco
 policy = nomi
 [nomi]
 commonName = supplied
+[elenco]
+authorityKeyIdentifier = keyid
 END
 
 ec() { key "$1" -algorithm EC -pkeyopt "ec_paramgen_curve:$2"; }
@@ -50,7 +56,7 @@ key ed25519 -algorithm ED25519
 rsa corta 1024
 
 always=(20250101000000Z 20991231000000Z)
-authority=$'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign'
+authority=$'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign'
 name() { printf 'subjectAltName=DNS:%s' "$1"; }
 for root in radice sconosciuta; do
     certificate "$root" "$root" "Autorita di prova $root" "$root" sha384 "${always[@]}" "$authority"
@@ -62,6 +68,18 @@ certificate siti server siti.prova intermedia sha256 "${always[@]}" \
     "$(name negozio.prova),DNS:banca.prova,DNS:annunci.prova,DNS:vecchio.prova"
 certificate scaduto server scaduto.prova intermedia sha256 20250101000000Z 20250201000000Z "$(name scaduto.prova)"
 certificate ignoto server ignoto.prova sconosciuta sha384 "${always[@]}" "$(name ignoto.prova)"
+# Certificati che dicono dove leggere quali sono stati revocati. Solo il primo lo è.
+for name in revocato garantito muto; do
+    list=http://elenchi.prova/revocati.crl
+    [ "$name" = muto ] && list=http://assente.prova/revocati.crl
+    certificate "$name" server "$name.prova" intermedia sha256 "${always[@]}" \
+        "$(name "$name.prova")"$'\n'"crlDistributionPoints=URI:$list"
+done
+openssl ca -batch -config "$work/ca" -cert "$work/intermedia.crt" -keyfile "$work/intermedia.key" \
+    -revoke "$work/revocato.crt" 2>/dev/null
+openssl ca -batch -config "$work/ca" -cert "$work/intermedia.crt" -keyfile "$work/intermedia.key" -md sha256 \
+    -gencrl -crl_lastupdate 20250101000000Z -crl_nextupdate 20991231000000Z -out "$work/revocati.pem" 2>/dev/null
+openssl crl -in "$work/revocati.pem" -outform der -out revocati.crl
 # Un'autorità intermedia con una chiave troppo corta.
 certificate corta corta "Intermedia con chiave corta" radice sha384 "${always[@]}" "$authority"
 certificate debole server debole.prova corta sha256 "${always[@]}" "$(name debole.prova)"

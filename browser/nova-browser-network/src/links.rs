@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 use nova_engine_client::{Replies, Reply, Request};
 use nova_tls::Client;
 
-use crate::connection::{Connection, End, Stage};
+use crate::checks::{self, Checks};
+use crate::connection::{Connection, End, Learned, Stage};
 use crate::keys::Known;
 use crate::{Report, Server, System};
 
-/// Connessioni insieme: il limite del servizio di rete per ogni programma.
-const MAX_OPEN: usize = 32;
+/// Connessioni insieme: il limite del servizio di rete per ogni programma è 32, e alcune servono per controllare i
+/// certificati.
+const MAX_OPEN: usize = 32 - checks::MAX_ASKED;
 /// Nomi cercati insieme, per lo stesso motivo.
 const MAX_RESOLVING: usize = 8;
 /// Con lo stesso server, come negli altri browser.
@@ -40,7 +42,7 @@ pub(crate) struct Links<S: System, R> {
     system: S,
     /// Per chi può scegliere HTTP/2, e per chi no.
     clients: [Client; 2],
-    known: Known,
+    learned: Learned<S>,
     replies: Replies,
     report: R,
     connections: BTreeMap<u32, Connection<S>>,
@@ -54,7 +56,10 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
                 client.with_protocols(&[MULTIPLEXED, PLAIN]),
                 client.with_protocols(&[PLAIN]),
             ],
-            known: Known::default(),
+            learned: Learned {
+                keys: Known::default(),
+                certificates: Checks::new(client.clone()),
+            },
             replies,
             report,
             connections: BTreeMap::new(),
@@ -183,6 +188,14 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         }
     }
 
+    /// Quanti nomi si cercano ora.
+    fn resolving(&self) -> usize {
+        let connections = self.connections.values();
+        let resolving = connections
+            .filter(|other| matches!(other.stage, Stage::Resolving(_) | Stage::FindingKeys(..)));
+        resolving.count() + self.learned.certificates.resolving()
+    }
+
     fn turn(&mut self, number: u32) -> Turn {
         let connection = &self.connections[&number];
         let mut same = 0;
@@ -218,10 +231,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         if same >= MAX_SAME {
             return Turn::Wait;
         }
-        let connections = self.connections.values();
-        let resolving = connections
-            .filter(|other| matches!(other.stage, Stage::Resolving(_) | Stage::FindingKeys(..)));
-        if resolving.count() >= MAX_RESOLVING {
+        if self.resolving() >= MAX_RESOLVING {
             return Turn::Wait;
         }
         let connections = self.connections.iter();
@@ -251,7 +261,9 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
 
     /// Porta avanti tutte. Falso se non resta che attendere.
     fn step(&mut self) -> bool {
-        let mut has_moved = false;
+        let room = MAX_RESOLVING.saturating_sub(self.resolving());
+        let certificates = &mut self.learned.certificates;
+        let mut has_moved = certificates.step(&mut self.system, room);
         let mut ended = Vec::new();
         let [multiplexed, plain] = &self.clients;
         for (number, connection) in &mut self.connections {
@@ -265,7 +277,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             let replies = &self.replies;
             let result = connection.step(
                 &mut self.system,
-                &mut self.known,
+                &mut self.learned,
                 |host, can_multiplex, hidden| {
                     let client = if can_multiplex { multiplexed } else { plain };
                     match hidden {
@@ -301,6 +313,10 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         let mut timeout: Option<Duration> = None;
         let mut limit = |new: Duration| timeout = Some(timeout.map_or(new, |old| old.min(new)));
         let now = Instant::now();
+        let certificates = &self.learned.certificates;
+        if let Some(end) = certificates.wait(&mut lookups, &mut channels) {
+            limit(end.saturating_duration_since(now));
+        }
         for connection in self.connections.values() {
             if let Some(end) = connection.deadline() {
                 limit(end.saturating_duration_since(now));
@@ -308,7 +324,9 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             match &connection.stage {
                 Stage::Queued => limit(REVIEW),
                 Stage::Resolving(lookup) | Stage::FindingKeys(lookup, _) => lookups.push(lookup),
-                Stage::Connecting(channel, _) | Stage::Securing(channel, _) => {
+                Stage::Connecting(channel, _)
+                | Stage::Securing(channel, _)
+                | Stage::Checking(channel, _) => {
                     channels.push(channel);
                 }
                 Stage::Open(channel, _) => {

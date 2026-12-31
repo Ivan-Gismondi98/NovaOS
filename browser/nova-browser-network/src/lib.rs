@@ -11,7 +11,7 @@
     allow(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")
 )]
 
-mod address;
+mod checks;
 mod connection;
 mod keys;
 mod links;
@@ -33,10 +33,10 @@ use std::time::Duration;
 use nova_engine_client::{Replies, Request};
 use nova_tls::Client;
 
-pub use address::is_public;
 #[cfg(target_os = "linux")]
 pub use local::Local;
 pub use nova_tls::Refusal;
+pub use nova_tls::is_public;
 #[cfg(target_os = "nova")]
 pub use system::Internet;
 

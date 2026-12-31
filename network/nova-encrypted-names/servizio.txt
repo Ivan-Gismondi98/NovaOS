@@ -1,6 +1,7 @@
 # Chiede gli indirizzi dei nomi a un server cifrato, se un amministratore ne ha scelto uno. Riceve le domande dal servizio
 # di rete, senza sapere quale programma le ha fatte. Non vede la scheda di rete, i file o le finestre.
-pagine = 1000
+# Più della metà serve solo per leggere un elenco di certificati revocati.
+pagine = 2100
 stack = 64
 thread = 2
 # Il servizio di rete, se si blocca, viene sostituito prima.

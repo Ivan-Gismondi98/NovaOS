@@ -217,7 +217,7 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `http_loader.rs` ripete su un'altra connessione una richiesta di sola lettura rimasta senza risposta, o che il server chiede di mandare altrove, tranne quando l'utente ha fermato la pagina.
 - `http_loader.rs` consegna a chi usa la libreria i file da salvare, invece di mostrarli come pagine.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
-- `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna, li rimette e sostituisce quelli di un sito: chi usa la libreria li può conservare.
+- `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna, li rimette e sostituisce quelli di un sito: chi usa la libreria li può conservare. Con la data di nascita completa, altrimenti cambierebbe l'ordine in cui partono.
 - `nova.rs` accetta che una pagina sia dichiarata come arrivata da un collegamento di un altro sito: i cookie `SameSite=Strict` non partono.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie, e conserva un disegno finché lo usa almeno un elemento: prima, togliendo un'icona dalla pagina sparivano tutte quelle uguali.
 - `http_loader.rs` non conserva audio e video, che possono essere più grandi della memoria, e di una pagina fatta solo da un film non scarica il contenuto: il lettore lo chiede a parte.
