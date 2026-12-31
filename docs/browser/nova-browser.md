@@ -121,6 +121,12 @@ Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tra
 
 Un sito può chiedere di avvisarti solo da una connessione cifrata e subito dopo un tuo clic o un tasto. La domanda la fa il browser, con il nome del sito, e la risposta vale finché non la cambi nelle impostazioni. L'avviso compare come quelli delle altre applicazioni, con il nome del sito davanti al titolo, e resta nell'elenco delle notifiche. **Arriva solo finché la pagina è aperta.** NOVA OS può togliere le notifiche a tutto il browser, nelle Impostazioni di sistema.
 
+### Permessi di un sito
+
+Il pulsante con i cursori, accanto all'indirizzo, dice che cosa può fare il sito che vedi: farsi sentire, aprire altre schede, darti file, ricordare chi sei dopo la chiusura, mostrare notifiche. Il divieto vale per tutto il sito, subito e anche le volte successive. Se la pagina prova lo stesso ad aprire una scheda o a darti un file, il pulsante lo dice.
+
+Le impostazioni elencano i siti con dei limiti, e da lì si tolgono. Scelte e limiti: [decisione 0372](../decisions/0372-permessi-per-sito.md).
+
 ### Quando un sito non si apre
 
 Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro.

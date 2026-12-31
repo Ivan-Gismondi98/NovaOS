@@ -18,6 +18,7 @@ mod history;
 mod keys;
 mod pages;
 mod passwords;
+mod permits;
 mod programs;
 mod safe;
 mod settings;
@@ -38,6 +39,7 @@ pub use history::{
     VISIT,
 };
 pub use passwords::{ASK_PASSWORD, FORGET_PASSWORD, PUT_PASSWORD, PUT_USER, Secret, Vault};
+pub use permits::{PERMIT, PERMIT_AGAIN, PERMIT_NOTIFICATIONS, PERMITS};
 pub use safe::{KEY, Random, Safe};
 pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, ISOLATE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH,

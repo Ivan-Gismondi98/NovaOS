@@ -13,6 +13,7 @@ use nova_engine_client::{Command, FIRST_TAB, OWN_TABS, Site};
 
 use crate::address::site;
 use crate::browser::{Browser, Motor, Notice, Page, Shown, Tab};
+use crate::permits::Permit;
 use crate::programs::Programs;
 
 /// Memoria da cui conviene avviare un motore in più: ne usa circa la metà per un sito comune.
@@ -370,6 +371,20 @@ impl Browser {
         self.engine.used = self.uses;
     }
 
+    /// Dice al motore corrente se il suo sito si può sentire.
+    pub(crate) fn silence(&mut self) {
+        if let Duty::Site(site) = &self.engine.duty {
+            let is_silent = !self.choices.permits.allows(site, Permit::Sound);
+            if let Some(motor) = &mut self.engine.motor {
+                motor.set_silent(is_silent);
+            }
+        }
+    }
+
+    pub(crate) fn silence_engines(&mut self) {
+        self.with_each_engine(Self::silence);
+    }
+
     /// Porta la scheda corrente nel motore di questo indirizzo, se non c'è già.
     pub(crate) fn move_to(&mut self, address: &str) {
         if !self.is_isolated() {
@@ -391,6 +406,7 @@ impl Browser {
             self.board(number);
             self.engine.duty = duty;
             self.engine.failure = None;
+            self.silence();
             // Il registro del sistema non deve dire quale.
             println!("Motore riservato a un sito");
             number

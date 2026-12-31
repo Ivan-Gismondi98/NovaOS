@@ -9,12 +9,13 @@ use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::TITLE;
 use crate::address::shown;
-use crate::browser::{Asked, Browser, Cause, Notice, Safety, Shown, plain};
+use crate::browser::{Asked, Browser, Cause, Notice, Panel, Safety, Shown, plain};
 use crate::downloads;
 use crate::find;
 use crate::history;
 use crate::pages;
 use crate::passwords::{self, ASK_PASSWORD};
+use crate::permits;
 use crate::settings;
 use crate::shield::{self, OPEN_ANYWAY};
 
@@ -162,8 +163,11 @@ pub(crate) fn layers(
             }
             _ => show_question(browser, asked, dialog_width),
         });
-    } else if browser.is_shield_open {
-        layers.extend(shield::show_panel(browser, dialog_width));
+    } else if let Some(panel) = browser.panel {
+        layers.extend(match panel {
+            Panel::Shield => shield::show_panel(browser, dialog_width),
+            Panel::Permits => permits::show_panel(browser, dialog_width),
+        });
     }
     layers
 }
@@ -242,6 +246,7 @@ fn show_bar(browser: &Browser) -> Node {
         &browser.tab.address,
     ));
     nodes.extend(shield::show_button(browser));
+    nodes.extend(permits::show_button(browser));
     if is_page && browser.zoom() != browser.choices.zoom() {
         let label = format!("{}%", browser.zoom());
         nodes.push(Node::button(ZOOM, label, ButtonStyle::Secondary));

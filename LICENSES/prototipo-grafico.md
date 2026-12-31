@@ -227,7 +227,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 |  | https://github.com/paholg/typenum |
 | `unicode-bidi` | 0.3.18 | MIT OR Apache-2.0 |  | https://github.com/servo/unicode-bidi |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | sì | https://github.com/dtolnay/unicode-ident |
-| `unicode-linebreak` | 0.1.5 | Apache-2.0 |  | https://github.com/axelf4/unicode-linebreak |
+| `unicode-linebreak` | 0.1.5 | Apache-2.0 | sì | https://github.com/axelf4/unicode-linebreak |
 | `unicode-script` | 0.5.9 | MIT OR Apache-2.0 |  | https://github.com/unicode-rs/unicode-script |
 | `unicode-segmentation` | 1.14.0 | MIT OR Apache-2.0 |  | https://github.com/unicode-rs/unicode-segmentation |
 | `unicode-width` | 0.2.3 | MIT OR Apache-2.0 |  | https://github.com/unicode-rs/unicode-width |

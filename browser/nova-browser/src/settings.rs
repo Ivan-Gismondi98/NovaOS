@@ -6,6 +6,7 @@ use nova_ui::theme::base;
 
 use crate::browser::{Browser, plain};
 use crate::choices::{SEARCHES, next_zoom};
+use crate::permits;
 use crate::shield;
 
 pub const SETTINGS_LIST: WidgetId = WidgetId::new("browser.impostazioni.elenco");
@@ -37,6 +38,7 @@ pub(crate) fn show(browser: &Browser, width: f32, scale: f32) -> Node {
         show_zoom(browser),
         show_isolation(browser),
         shield::show_settings(browser),
+        permits::show_settings(browser),
     ]
     .concat();
     let column = Node::column(nodes)

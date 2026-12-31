@@ -1580,6 +1580,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.look("accesso")?;
     mario_tabs(session)?;
     mario_engines(session)?;
+    mario_permits(session)?;
     // Che cosa un sito può fare con un altro.
     for (address, title, name) in [
         ("http://negozio.prova/qui", "Arrivato - ", "senza-cookie"),
@@ -1723,6 +1724,30 @@ fn mario_tabs(session: &mut Session) -> Outcome {
     session.control(W)?;
     session.browse("Ciao anna - ")?;
     session.look("una-scheda")
+}
+
+/// Mario non vuole che il negozio apra altre schede.
+fn mario_permits(session: &mut Session) -> Outcome {
+    let name = "Aprire altre schede, anche dai collegamenti";
+    open_site(
+        session,
+        "negozio.prova/schede",
+        "Schede - ",
+        "schede-ammesse",
+    )?;
+    session.click_in(Role::Button, "Permessi del sito")?;
+    session.browse(name)?;
+    session.look("permessi")?;
+    session.click_in(Role::Switch, name)?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.click_page((100, 90))?;
+    session.browse("non ammessi 1 scheda")?;
+    session.look("scheda-non-ammessa")?;
+    session.click_in(Role::Button, "Permessi del sito: non ammessi 1 scheda")?;
+    session.browse(name)?;
+    session.look("limiti")?;
+    session.click_in(Role::Switch, name)?;
+    session.click_in(Role::Button, "Chiudi")
 }
 
 /// Un sito che conta i visitatori di un altro non lo sa, finché mario non lo permette; un nome quasi uguale a uno conosciuto

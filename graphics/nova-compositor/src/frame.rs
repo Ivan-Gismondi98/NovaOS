@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(pixel(end, 20), [0; 4]);
 
         // Non c'è posto nemmeno per i pulsanti.
-        paint(&look(20, 1000));
+        let _ = paint(&look(20, 1000));
     }
 
     /// Un programma può chiedere molte finestre larghissime: le loro cornici non devono esaurire la memoria

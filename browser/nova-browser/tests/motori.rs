@@ -13,7 +13,8 @@ use std::rc::Rc;
 
 use comune::Window;
 use nova_browser::{
-    BACK, Browser, FORWARD, Motor, NEW_TAB, REOPEN, RETURN, SETTINGS, TAB, engines_for,
+    BACK, Browser, CANCEL, FORWARD, Motor, NEW_TAB, PERMIT, PERMIT_AGAIN, PERMITS, REOPEN, RETURN,
+    SETTINGS, SETTINGS_LIST, TAB, engines_for,
 };
 use nova_browser_network::Report;
 use nova_display_protocol::Modifiers;
@@ -24,6 +25,7 @@ use nova_ui::Application as _;
 struct Engine {
     commands: Vec<Command>,
     events: VecDeque<Result<Event, Broken>>,
+    is_silent: bool,
 }
 
 /// Motori avviati finora, compresi quelli chiusi.
@@ -60,6 +62,10 @@ impl Motor for Fake {
     }
 
     fn stop(&mut self) {}
+
+    fn set_silent(&mut self, is_silent: bool) {
+        self.0.borrow_mut().is_silent = is_silent;
+    }
 }
 
 struct Test {
@@ -453,6 +459,53 @@ fn a_tab_opened_only_for_a_file_closes() {
     assert_eq!(test.window.address(), SHOP);
     test.window.click(nova_browser::CANCEL);
     assert_eq!(test.window.nodes().len(), count);
+}
+
+#[test]
+fn a_site_does_only_what_the_user_allows() {
+    let mut test = Test::new(3);
+    test.window.keep_files();
+    let is_silent = |test: &Test, engine: usize| test.world.0.borrow()[engine].borrow().is_silent;
+    test.window.visit(SHOP);
+    test.arrive(0, SHOP, false);
+    test.window.click(PERMITS);
+    for permit in 0..3 {
+        test.window.click(PERMIT.item(permit));
+    }
+    // Senza i segreti dell'utente nessun accesso si ricorda.
+    assert!(test.window.find(PERMIT.item(3)).unwrap().disabled);
+    test.window.click(CANCEL);
+    assert!(is_silent(&test, 0));
+    // Una scheda in più e un file: il motore riceve un no, e la pagina resta.
+    test.commands(0);
+    let offer = Event::Download {
+        number: 7,
+        tab: FIRST_TAB,
+        host: "altrove.it".into(),
+        name: "a.zip".into(),
+        length: None,
+    };
+    test.tell(0, [Event::Opened(OWN_TABS), offer.clone()]);
+    let commands = test.commands(0);
+    assert!(commands.contains(&Command::Close(OWN_TABS)));
+    assert!(commands.contains(&Command::Download(7, false)));
+    assert!(!test.window.has("vuole darti"));
+    assert!(test.window.has("non ammessi 1 scheda e 1 file"));
+    assert_eq!(test.window.address(), SHOP);
+    // Un altro sito non ha quei limiti.
+    test.window.visit(BANK);
+    test.arrive(1, BANK, false);
+    assert!(!is_silent(&test, 1));
+    test.tell(1, [offer]);
+    assert!(test.window.has("vuole darti"));
+    test.window.click(CANCEL);
+    // Un altro server dello stesso sito sì. Dalle impostazioni tornano tutti i permessi.
+    test.window.visit("https://www.negozio.it/");
+    assert!(is_silent(&test, 0));
+    test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, PERMIT_AGAIN.item(0));
+    test.window.click(PERMIT_AGAIN.item(0));
+    assert!(!is_silent(&test, 0));
 }
 
 #[test]

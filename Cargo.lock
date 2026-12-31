@@ -1148,6 +1148,7 @@ version = "0.0.0"
 name = "nova-dev"
 version = "0.0.0"
 dependencies = [
+ "nova-abi",
  "nova-app-manifest",
  "nova-audio-core",
  "nova-audio-protocol",
