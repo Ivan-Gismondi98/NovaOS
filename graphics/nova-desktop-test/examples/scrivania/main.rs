@@ -1426,9 +1426,10 @@ fn mario_visits(session: &mut Session) -> Outcome {
         open_site(session, address, title, name)?;
     }
     for (address, text, name) in [
+        // Lontano da `perso`, che finisce nello stesso indirizzo: sembrerebbe già arrivato.
+        ("inventato.prova", "non esiste", "inesistente"),
         (HOUSE, "nella tua rete", "casa"),
         ("http://192.168.1.1", "nella tua rete", "indirizzo-di-casa"),
-        ("inventato.prova", "non esiste", "inesistente"),
         ("negozio.prova/perso", "non esiste", "perso"),
         (ANCIENT, "cifrature vecchie", "cifratura-vecchia"),
     ] {
@@ -5240,17 +5241,17 @@ fn main() -> Outcome {
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
         Some("browser") => (BROWSING.to_vec(), &[BROWSER]),
         Some("browser-siti") => {
-            browser::start_sites()?;
+            browser::start_sites(false)?;
             (SITES.to_vec(), &[BROWSER])
         }
         Some("browser-video") => {
-            browser::start_sites()?;
+            browser::start_sites(false)?;
             (FILMS.to_vec(), &[BROWSER])
         }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-cronologia") => (REMEMBERED.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-nome-nascosto") => {
-            browser::start_sites()?;
+            browser::start_sites(true)?;
             (HIDDEN.to_vec(), &[BROWSER, APPLICATIONS[0]])
         }
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
