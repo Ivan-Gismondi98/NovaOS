@@ -104,7 +104,8 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
             Ok(())
         }),
     })
-    .with_keeper(Box::new(services));
+    .with_keeper(Box::new(services.clone()))
+    .with_vault(Box::new(services));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));
     browser

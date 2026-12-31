@@ -287,7 +287,10 @@ pub(crate) fn boot(
             }
             if matches!(
                 script,
-                Script::BrowserSites | Script::BrowserVideo | Script::Craft(crafts::BRAVE)
+                Script::BrowserSites
+                    | Script::BrowserPasswords
+                    | Script::BrowserVideo
+                    | Script::Craft(crafts::BRAVE)
             ) {
                 network::start_sites(&work_dir.0)?;
             }
@@ -501,6 +504,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
+        Devices::Desktop(Script::BrowserPasswords) => Some(desktop::check_browser_passwords),
         Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
@@ -573,7 +577,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
-        Devices::Desktop(Script::Browser | Script::BrowserVideo) => 240,
+        Devices::Desktop(Script::Browser | Script::BrowserPasswords | Script::BrowserVideo) => 240,
         // Quasi ogni sito attende un motore nuovo.
         Devices::Desktop(Script::BrowserSites) => 900,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
@@ -732,6 +736,10 @@ pub(crate) fn boot(
             volume::check_engine_programs(&work_dir.0)?;
         }
         Devices::Desktop(Script::BrowserHidden) => network::check_hidden(&work_dir.0)?,
+        Devices::Desktop(Script::BrowserPasswords) => {
+            desktop::check_visits(&work_dir.0)?;
+            volume::check_passwords(&work_dir.0)?;
+        }
         Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::BrowserVideo) => sound::check_video(&work_dir.0)?,
@@ -1913,6 +1921,7 @@ fn device_args(
                     | Script::Browser
                     | Script::BrowserSites
                     | Script::BrowserHidden
+                    | Script::BrowserPasswords
                     | Script::BrowserVideo
                     | Script::Craft(crafts::BRAVE)
             )
@@ -1950,6 +1959,7 @@ fn device_args(
                         | Script::Names
                         | Script::BrowserSites
                         | Script::BrowserHidden
+                        | Script::BrowserPasswords
                         | Script::BrowserVideo
                         | Script::Craft(crafts::BRAVE)
                 )

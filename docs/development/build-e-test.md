@@ -361,6 +361,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `motore-isolato` | Il [motore di NOVA Browser](../browser/motore.md) non raggiunge file, rete e dispositivi, e i suoi guasti non fermano il programma |
 | `motore` | Servo disegna pagine e risponde a clic, testo e rotellina. Richiede il pacchetto di `cargo nova engine --test`: `cargo nova scenarios` lo esegue solo se è pronto |
 | `browser` | [NOVA Browser](../browser/nova-browser.md) con Servo: pagine, moduli, siti esclusi, dita e ingrandimento. Richiede lo stesso pacchetto |
+| `browser-password` | Una [password di RustyVault](../decisions/0359-password-di-rustyvault-nel-browser.md) usata in una pagina di NOVA Browser: solo per il suo sito, senza che il browser legga l'archivio. Richiede lo stesso pacchetto |
 | `browser-video` | NOVA Browser riproduce un film consegnato a tratti dalla pagina e un video, con immagini e suono. Richiede lo stesso pacchetto |
 | `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
 | `browser-cronologia` | NOVA Browser con pagine da ricordare: si cercano, restano cifrate dopo la chiusura, si eliminano, e un altro utente non le vede |

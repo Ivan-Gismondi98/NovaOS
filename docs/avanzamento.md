@@ -444,7 +444,7 @@ Peso 8, in corso.
 - da fare: siti reali provati
 - QEMU, `rustyvault`: RustyVault, con archivio cifrato, password principale, chiave di recupero e blocco automatico
 - da fare: revisione esperta della cifratura di RustyVault
-- da fare: password di RustyVault proposte nel browser
+- QEMU, `browser-password`: password di RustyVault proposte nel browser, solo per lo stesso sito
 - QEMU, `rustyvault-copia`: archivio di RustyVault ripreso da una copia, che si rifiuta se è alterata o se la password è sbagliata
 
 ## Fase 17: AI facoltativa
