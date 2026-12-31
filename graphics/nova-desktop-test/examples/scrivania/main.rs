@@ -2271,6 +2271,71 @@ fn mario_rscode(session: &mut Session) -> Outcome {
 }
 
 fn mario_codium(session: &mut Session) -> Outcome {
+    open_codium(session)?;
+    // La shell nel terminale interno elenca i documenti.
+    trust_folder(session);
+    session.line("riposa 90");
+    session.line("cambia terminale 500000");
+    type_keys(session, &["l", "s", "ret"]);
+    session.line("riposa 45");
+    session.line("cambia comando 1000");
+    close_craft(session)
+}
+
+/// Registra la modifica con Git, poi installa un'estensione che scrive un file.
+fn mario_code_work(session: &mut Session) -> Outcome {
+    open_codium(session)?;
+    trust_folder(session);
+    session.line("riposa 60");
+    session.line("tasti ctrl shift g");
+    session.line("riposa 30");
+    session.line("cambia versioni 5000");
+    type_keys(session, &["s", "e", "c", "o", "n", "d", "a"]);
+    session.line("riposa 10");
+    session.line("cambia messaggio 100");
+    session.line("tasti ctrl ret");
+    session.line("riposa 60");
+    session.line("cambia registrata 500");
+    session.line("tasti ctrl shift p");
+    session.line("riposa 20");
+    type_keys(session, &["v", "s", "i", "x"]);
+    session.line("riposa 30");
+    session.line("cambia comando 5000");
+    session.line("tasti ret");
+    session.line("riposa 30");
+    // L'unico file che si può scegliere.
+    session.line("cambia scelta 100000");
+    session.point_at(640, 400)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("cambia estensione 500");
+    // La seconda finestra di sistema si apre un po' più in basso della prima.
+    session.point_at(1034, 700)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("riposa 90");
+    session.line("cambia installata 1000");
+    close_craft(session)
+}
+
+fn type_keys(session: &mut Session, keys: &[&str]) {
+    for key in keys {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+}
+
+/// Apre il terminale interno: prima di eseguire programmi l'editor chiede se ci si fida della cartella.
+fn trust_folder(session: &mut Session) {
+    session.line("tasti ctrl grave_accent");
+    session.line("riposa 20");
+    session.line("cambia fiducia 500000");
+    session.line("riposa 5");
+    session.line("tasti ret");
+}
+
+/// Apre la cartella dei documenti in VSCodium, scrive in una lettera e la salva.
+fn open_codium(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "VSCodium")?;
     session.line("cambia aperta 200000");
@@ -2304,22 +2369,7 @@ fn mario_codium(session: &mut Session) -> Outcome {
     session.line("tasti ctrl s");
     session.line("riposa 20");
     session.line("cambia salvato 0");
-    // La shell nel terminale interno elenca i documenti.
-    session.line("tasti ctrl grave_accent");
-    session.line("riposa 20");
-    // Prima di eseguire programmi chiede se ci si fida della cartella.
-    session.line("cambia fiducia 500000");
-    session.line("riposa 5");
-    session.line("tasti ret");
-    session.line("riposa 90");
-    session.line("cambia terminale 500000");
-    for key in ["l", "s", "ret"] {
-        session.line(&format!("tasti {key}"));
-        session.line("riposa 1");
-    }
-    session.line("riposa 45");
-    session.line("cambia comando 1000");
-    close_craft(session)
+    Ok(())
 }
 
 fn mario_brave(session: &mut Session) -> Outcome {
@@ -5726,6 +5776,10 @@ fn main() -> Outcome {
         ),
         Some("codium") => (
             vec![("mario", "", mario_codium, End::ShutDown)],
+            &["codium"],
+        ),
+        Some("codium-git") => (
+            vec![("mario", "", mario_code_work, End::ShutDown)],
             &["codium"],
         ),
         Some("brave") => (vec![("mario", "", mario_brave, End::ShutDown)], &["brave"]),

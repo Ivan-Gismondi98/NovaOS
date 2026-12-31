@@ -4619,6 +4619,12 @@ pub(crate) const ALL: &[Scenario] = &[
         ..opened_craft(crafts::VSCODIUM)
     },
     Scenario {
+        name: "codium-git",
+        description: "VSCodium in italiano: registra una modifica con Git e installa un'estensione da un file; serve prima `cargo nova craft codium --test`",
+        devices: Devices::Desktop(Script::CodeWork),
+        ..opened_craft(crafts::VSCODIUM)
+    },
+    Scenario {
         name: "brave",
         description: "Brave, il programma ufficiale per Linux: la sua pagina sulla protezione, un sito e uno scaricamento; serve prima `cargo nova craft brave --test`",
         messages: &[
@@ -6497,7 +6503,12 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 );
                 continue;
             }
-            if let Devices::Desktop(Script::Craft(index)) = scenario.devices {
+            let craft = match scenario.devices {
+                Devices::Desktop(Script::Craft(index)) => Some(index),
+                Devices::Desktop(Script::CodeWork) => Some(crafts::VSCODIUM),
+                _ => None,
+            };
+            if let Some(index) = craft {
                 let craft = &crafts::CRAFTS[index];
                 if craft.folder().is_err() {
                     println!(

@@ -515,6 +515,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserHidden) => Some(desktop::check_browser_hidden),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
+        Devices::Desktop(Script::CodeWork) => Some(desktop::check_code_work),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Exchange) => Some(desktop::check_exchange),
@@ -592,7 +593,7 @@ pub(crate) fn boot(
         // Python e git leggono molti file.
         Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
-        Devices::Desktop(Script::Craft(_)) => 1200,
+        Devices::Desktop(Script::Craft(_) | Script::CodeWork) => 1200,
         // Il programma supera i 300 MB, e qui si legge e si traduce lentamente.
         Devices::Desktop(Script::ClaudeCode) => 600,
         Devices::Blank(Medium::Voice) => 120,
@@ -713,6 +714,7 @@ pub(crate) fn boot(
                 sound::check_film(&work_dir.0)?;
             }
         }
+        Devices::Desktop(Script::CodeWork) => volume::check_code_work(&work_dir.0)?,
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Suspension(_)) => {
@@ -1035,7 +1037,9 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
     let memory = match devices {
         Some(Devices::Desktop(Script::Real)) => real_memory.as_str(),
         // Ne può usare fino a 4 GB, e il disco si legge attraverso la memoria.
-        Some(Devices::Desktop(Script::Craft(crafts::VSCODIUM | crafts::BRAVE))) => "8192",
+        Some(Devices::Desktop(
+            Script::Craft(crafts::VSCODIUM | crafts::BRAVE) | Script::CodeWork,
+        )) => "8192",
         // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria. NOVA Browser non si apre se
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(

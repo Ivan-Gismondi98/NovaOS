@@ -1585,7 +1585,26 @@ const CRAFT_CHOICES: [&str; 5] = [
 ];
 
 const VSCODIUM_SETTINGS: &str = r#"{"workbench.startupEditor": "none", "workbench.reduceMotion": "on",
-"chat.disableAIFeatures": true, "workbench.secondarySideBar.defaultVisibility": "hidden"}"#;
+"chat.disableAIFeatures": true, "workbench.secondarySideBar.defaultVisibility": "hidden",
+"git.enableSmartCommit": true}"#;
+/// Un'estensione che lascia una traccia: un file nella cartella aperta.
+const EXTENSION: [(&str, &str); 2] = [
+    (
+        "package.json",
+        r#"{"name": "saluto", "displayName": "Saluto", "publisher": "prova", "version": "1.0.0",
+"engines": {"vscode": "^1.100.0"}, "main": "./saluto.js", "activationEvents": ["onStartupFinished"]}"#,
+    ),
+    (
+        "saluto.js",
+        r#"const vscode = require("vscode");
+exports.activate = () => {
+  const folder = vscode.workspace.workspaceFolders[0].uri;
+  const file = vscode.Uri.joinPath(folder, "estensione.txt");
+  return vscode.workspace.fs.writeFile(file, Buffer.from("Ciao dall'estensione"));
+};
+"#,
+    ),
+];
 const CLAUDE_CODE_SETTINGS: &str = r#"{"hasCompletedOnboarding":true,"theme":"light"}"#;
 const CLAUDE_CODE_CHOICES: &str = "nova-permessi 1\n\
                                    1000 standard claude-code rete nega\n\
@@ -1621,6 +1640,7 @@ pub(crate) fn create_desktop(
         | Script::BrowserReal
         | Script::BrowserVideo => ENGINE,
         Script::Craft(index) => crafts::space(index),
+        Script::CodeWork => crafts::space(crafts::VSCODIUM),
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
         Script::Real => natural_voice::SPACE + others,
@@ -1907,7 +1927,11 @@ fn prepare_desktop<'a>(
             add_translator(directory, &linux::translator(architecture)?)?;
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
-        Script::Craft(index) => {
+        Script::Craft(_) | Script::CodeWork => {
+            let index = match script {
+                Script::Craft(index) => index,
+                _ => crafts::VSCODIUM,
+            };
             // Il disco contiene collegamenti agli stessi file: la cartella occupa quasi mezzo gibibyte.
             let craft = &crafts::CRAFTS[index];
             let source = craft.folder()?;
@@ -1919,6 +1943,9 @@ fn prepare_desktop<'a>(
             }
             if index >= crafts::RSCODE {
                 install_documents(&content, &[])?;
+            }
+            if script == Script::CodeWork {
+                prepare_code_work(&content.join("utenti/1000/documenti"), directory)?;
             }
             let choices = content.join("permessi");
             fs::create_dir_all(&choices)?;
@@ -3172,6 +3199,77 @@ pub(crate) fn check_craft(directory: &Path, index: usize) -> Result<(), Error> {
     };
     if !text.contains(expected) {
         return Err(format!("contenuto inatteso in {name}: {text:?}").into());
+    }
+    Ok(())
+}
+
+/// Git, senza le impostazioni di chi esegue la prova.
+fn git(folder: &Path) -> Command {
+    let mut command = Command::new("/usr/bin/git");
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("-C")
+        .arg(folder);
+    command
+}
+
+/// Una cartella seguita da Git, con una versione già registrata, e un'estensione da installare.
+fn prepare_code_work(documents: &Path, directory: &Path) -> Result<(), Error> {
+    for arguments in [
+        &["init", "--quiet", "--template=", "--initial-branch=main"][..],
+        &["config", "user.name", "Mario"],
+        &["config", "user.email", "mario@esempio.prova"],
+        &["add", "lettera.txt"],
+        &["commit", "--quiet", "--message=prima"],
+    ] {
+        image::execute(git(documents).args(arguments))?;
+    }
+    let folder = directory.join("estensione");
+    fs::create_dir_all(folder.join("extension"))?;
+    for (name, text) in EXTENSION {
+        fs::write(folder.join("extension").join(name), text)?;
+    }
+    image::execute(
+        Command::new("python3")
+            .args(["-I", "-m", "zipfile", "--create"])
+            .arg(documents.join("saluto.vsix"))
+            .arg("extension")
+            .current_dir(folder),
+    )
+}
+
+/// La modifica è stata registrata da Git, e l'estensione installata ha lasciato la sua traccia.
+pub(crate) fn check_code_work(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let documents = "/utenti/1000/documenti";
+    expect_file(
+        &volume,
+        &format!("{documents}/estensione.txt"),
+        b"Ciao dall'estensione",
+    )?;
+    let folder = directory.join("registrata");
+    fs::create_dir_all(&folder)?;
+    image::execute(
+        Command::new("debugfs")
+            .arg("-R")
+            .arg(format!("rdump {documents}/.git {}", folder.display()))
+            .arg(&volume),
+    )?;
+    let read = |arguments: &[&str]| -> Result<String, Error> {
+        let output = git(&folder)
+            .args(["-c", "safe.directory=*"])
+            .args(arguments)
+            .output()?;
+        Ok(String::from_utf8(output.stdout)?)
+    };
+    let history = read(&["log", "--format=%an: %s"])?;
+    if history != "Mario: seconda\nMario: prima\n" {
+        return Err(format!("versioni inattese: {history:?}").into());
+    }
+    let letter = read(&["show", "HEAD:lettera.txt"])?;
+    if !letter.starts_with("Nova Gentile Anna") {
+        return Err(format!("lettera inattesa: {letter:?}").into());
     }
     Ok(())
 }

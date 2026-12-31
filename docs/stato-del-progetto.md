@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 5:50**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 6:40**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **43,0% fatto.** Su 368 voci, 8 sono complete, 310 funzionano solo in QEMU e valgono metà, 50 sono da fare.
+- **43,0% fatto.** Su 369 voci, 8 sono complete, 311 funzionano solo in QEMU e valgono metà, 50 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -83,7 +83,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | ARM64: sospensione | 18 | 0,31 |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
-| Estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
+| Debug negli editor; estensioni e Git in RSCode; altre app di ArtCraft | 14B | 0,07 ciascuna |
 | Scrittura di cinese, giapponese e coreano | 13 | 0,06 |
 
 ### Serve un computer fisico
