@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Controlla in sola lettura gli strumenti della Fase 0 dentro Ubuntu.
+# Controlla in sola lettura gli strumenti dentro Ubuntu.
 # Non installa e non configura nulla. Le prove usano una cartella temporanea,
 # rimossa all'uscita.
 #
@@ -115,6 +115,13 @@ prova "mtools crea un'immagine FAT" mformat -C -i "$prove/prova.img" -f 1440 ::
 prova "QEMU crea una macchina q35" qemu-system-x86_64 -machine q35,accel=tcg \
     -nodefaults -display none -S -monitor none -daemonize -pidfile "$prove/qemu.pid"
 [[ -s $prove/qemu.pid ]] && kill "$(<"$prove/qemu.pid")"
+if percorso_linux qemu-system-x86_64 >/dev/null; then
+    if qemu-system-x86_64 -display help 2>/dev/null | grep -qx gtk; then
+        ok "QEMU può aprire una finestra"
+    else
+        manca "QEMU non può aprire una finestra: serve a cargo nova desktop"
+    fi
+fi
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     ok "KVM accessibile (accelerazione facoltativa)"
 else

@@ -5,6 +5,10 @@ versioni "provate" vengono da un container Ubuntu 24.04 pulito, il 25 dicembre
 2026. La colonna "sul PC" riporta le versioni rilevate su Windows 11 (build
 26300) con WSL2, tra il 25 e il 26 dicembre 2026.
 
+Il 31 dicembre 2026 i passaggi 3, 4 e 5 della [guida](ambiente-windows-wsl.md) sono stati ripetuti da zero in
+un'Ubuntu 24.04.5 con gli stessi pacchetti di quella per WSL, dal download del repository a `cargo nova desktop`.
+Non sono stati ripetuti su Windows.
+
 ## Ubuntu 24.04
 
 Fonte: archivio ufficiale Ubuntu, con pacchetti firmati e verificati da `apt`.
@@ -19,6 +23,7 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `git` | controllo di versione | `1:2.43.0-1ubuntu7.5` | 2.43.0 | GPL-2.0 |
 | `build-essential` | compilatore C e linker (GCC 13) | `12.10ubuntu1` | GCC 13.3.0, Make 4.3 | GPL-3.0-or-later con eccezione runtime (GCC) |
 | `qemu-system-x86` | macchina virtuale x86-64 | `1:8.2.2+ds-0ubuntu1.20` | 8.2.2 | GPL-2.0 |
+| `qemu-system-gui` | finestra e suono di `cargo nova desktop` | `1:8.2.2+ds-0ubuntu1.20` | non rilevata | GPL-2.0 |
 | `ovmf` | firmware UEFI virtuale | `2024.02-2ubuntu0.10` | 2024.02-2ubuntu0.10 | BSD-2-Clause-Patent |
 | `qemu-system-arm` | macchina virtuale ARM64 | `1:8.2.2+ds-0ubuntu1.20` | non rilevata | GPL-2.0 |
 | `qemu-efi-aarch64` | firmware UEFI virtuale per ARM64 (AAVMF) | `2024.02-2ubuntu0.10` | non rilevata | BSD-2-Clause-Patent |

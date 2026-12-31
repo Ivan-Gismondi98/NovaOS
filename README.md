@@ -962,7 +962,7 @@ flowchart TD
 
 ## Compilare e provare
 
-Servono Rust, QEMU, OVMF, mtools ed e2fsprogs. La [guida per Windows e WSL2](docs/development/ambiente-windows-wsl.md) prepara tutto. Poi, dal terminale di Ubuntu:
+Servono Rust, QEMU, OVMF, mtools ed e2fsprogs. La [guida per Windows e WSL2](docs/development/ambiente-windows-wsl.md) prepara tutto, e indica [quanto spazio](docs/development/ambiente-windows-wsl.md#spazio-su-disco) occorre: almeno 30 GB. Poi, dal terminale di Ubuntu:
 
 ```sh
 cargo nova check                       # formattazione, clippy e test
