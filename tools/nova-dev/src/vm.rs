@@ -89,12 +89,12 @@ pub(crate) fn boot(
         Devices::EncryptedVolume => encrypted::create(&work_dir.0)?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs(architecture)?)?,
         Devices::Shell => volume::create_shell(&work_dir.0, &std_library::programs(architecture)?)?,
-        Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
+        Devices::Linux => volume::create(&work_dir.0, &linux::programs(architecture)?)?,
         Devices::LinuxTerminal => {
-            volume::create(&work_dir.0, &linux::terminal_programs()?)?;
+            volume::create(&work_dir.0, &linux::terminal_programs(architecture)?)?;
         }
         Devices::LinuxNetwork => {
-            volume::create(&work_dir.0, &linux::programs()?)?;
+            volume::create(&work_dir.0, &linux::programs(architecture)?)?;
             network::start(&work_dir.0, true)?;
         }
         Devices::Graphics => {
@@ -379,7 +379,7 @@ pub(crate) fn boot(
             volume::create_linux_applications(
                 &work_dir.0,
                 &std_library::programs(architecture)?,
-                &linux::programs()?,
+                &linux::programs(architecture)?,
                 architecture,
             )?;
             network::start(&work_dir.0, true)?;
@@ -388,7 +388,7 @@ pub(crate) fn boot(
             volume::create_linux_tools(
                 &work_dir.0,
                 &std_library::programs(architecture)?,
-                &linux::programs()?,
+                &linux::programs(architecture)?,
                 script,
                 has_sound(scenario.devices),
                 architecture,

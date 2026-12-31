@@ -317,7 +317,7 @@ pub(crate) fn create_engine(
     architecture: Architecture,
 ) -> Result<(), Error> {
     add_services(directory, architecture)?;
-    add_translator(directory, &linux::translator()?)?;
+    add_translator(directory, &linux::translator(architecture)?)?;
     let folder = content_path(directory).join("programmi");
     let extra = if is_real {
         link_engine(&folder.join("motore"))?;
@@ -380,7 +380,7 @@ fn install_browser(
         )?;
     }
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
-    add_translator(directory, &linux::translator()?)
+    add_translator(directory, &linux::translator(Architecture::X86_64)?)
 }
 
 /// Ciò che è passato dalla scheda di rete mentre si usava NOVA Browser.
@@ -873,10 +873,14 @@ pub(crate) fn create_linux_applications(
                            permesso = rete-locale: Raggiungere il router\n\
                            permesso = connessioni-in-ingresso: Rispondere ad altri programmi\n";
     let needs = "richiede = libreria-c 2.39.0\n";
+    let (loader, folder, others) = match architecture {
+        Architecture::X86_64 => ("ld-linux-x86-64.so.2", "lib64", "lib/x86_64-linux-gnu"),
+        Architecture::Arm64 => ("ld-linux-aarch64.so.1", "lib", "lib/aarch64-linux-gnu"),
+    };
     let libraries = [
-        ("ld-linux-x86-64.so.2", "lib64"),
-        ("libc.so.6", "lib/x86_64-linux-gnu"),
-        ("libgcc_s.so.1", "lib/x86_64-linux-gnu"),
+        (loader, folder),
+        ("libc.so.6", others),
+        ("libgcc_s.so.1", others),
     ];
     let test: [(&str, &str); 2] = [("dash", "bin"), ("prova-linux-dinamica", "usr/bin")];
     for (name, version, rest, script, files) in [
@@ -1533,7 +1537,7 @@ pub(crate) fn create_desktop(
     architecture: Architecture,
 ) -> Result<(), Error> {
     let others = match script {
-        Script::Real => add_prepared(directory, programs)?,
+        Script::Real => add_prepared(directory, programs, architecture)?,
         _ => 0,
     };
     let programs = prepare_desktop(directory, programs, script, architecture)?;
@@ -1560,13 +1564,17 @@ pub(crate) fn add_browser(directory: &Path, programs: &[(&str, PathBuf)]) -> Res
 }
 
 /// Applicazioni che si preparano a parte, se sono pronte. Restituisce i byte che servono in più.
-fn add_prepared(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<u64, Error> {
+fn add_prepared(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<u64, Error> {
     let mut others = STORE_SPACE;
     if add_browser(directory, programs)? {
         others += ENGINE;
     }
     // Anche se ora l'archivio è vuoto: i pacchetti si possono preparare dopo.
-    add_translator(directory, &linux::translator()?)?;
+    add_translator(directory, &linux::translator(architecture)?)?;
     Ok(others)
 }
 
@@ -1581,7 +1589,7 @@ pub(crate) fn update_desktop(
         fs::remove_dir_all(&new)?;
     }
     fs::create_dir_all(&new)?;
-    add_prepared(&new, programs)?;
+    add_prepared(&new, programs, architecture)?;
     let programs = prepare_desktop(&new, programs, Script::Real, architecture)?;
     let content = add_programs(&new, &programs)?;
     refresh::refresh(directory, &content)?;
@@ -1793,7 +1801,7 @@ fn prepare_desktop<'a>(
                             editore = Prova\nambiente = linux\nfinestre = sì\n";
             fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
             package::seal(&folder, &SecretKey::new(&[1; 32]))?;
-            add_translator(directory, &linux::translator()?)?;
+            add_translator(directory, &linux::translator(architecture)?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
         }
         Script::Craft(index) => {
@@ -1817,7 +1825,7 @@ fn prepare_desktop<'a>(
                 choices.join("scelte.txt"),
                 format!("nova-permessi 1\n{}", lines.concat()),
             )?;
-            add_translator(directory, &linux::translator()?)?;
+            add_translator(directory, &linux::translator(architecture)?)?;
             if index == crafts::VSCODIUM {
                 // Con il processore imitato la barra che si muove finché la pagina iniziale non è pronta occupa tutto il
                 // tempo, e la pagina non lo è mai.
@@ -1841,7 +1849,7 @@ fn prepare_desktop<'a>(
             let choices = content.join("permessi");
             fs::create_dir_all(&choices)?;
             fs::write(choices.join("scelte.txt"), CLAUDE_CODE_CHOICES)?;
-            add_translator(directory, &linux::translator()?)?;
+            add_translator(directory, &linux::translator(architecture)?)?;
             add_terminal(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = claude-code\n")
         }
@@ -2238,7 +2246,7 @@ fn install_tools(
     );
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
-    add_translator(directory, &linux::translator()?)?;
+    add_translator(directory, &linux::translator(Architecture::X86_64)?)?;
     add_terminal(&content, programs)
 }
 

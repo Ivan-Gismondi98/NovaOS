@@ -467,7 +467,7 @@ Peso 4, non iniziata.
 - da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
 - QEMU, `arm64-driver`: driver
 - QEMU, `arm64-iommu`: isolamento dei dispositivi con SMMU
-- da fare: programmi per Linux su ARM64
+- QEMU, `arm64-linux-pacchetti`: programmi per Linux su ARM64
 - QEMU, `arm64-sistema`: sistema completo in emulazione
 - da fare: installazione, aggiornamenti e Secure Boot su ARM64
 - da fare: applicazioni e kit di sviluppo per più architetture

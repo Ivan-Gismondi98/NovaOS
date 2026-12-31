@@ -9,7 +9,9 @@ use core::{ptr, slice};
 
 use crate::clocks;
 use crate::shared::{PROGRAM_END, View};
-use nova_linux_abi::{Access, Action, Area, Areas, Errno, MAX_PATH, PAGE, clock_library, round_up};
+use nova_linux_abi::{
+    Access, Action, Area, Areas, Errno, MAX_PATH, Machine, PAGE, clock_library, round_up,
+};
 use nova_rt::placed::{place, protect, remove};
 use nova_rt::{PLACED_START, PlacedAccess};
 
@@ -133,7 +135,8 @@ impl Memory {
         let start = start.map_err(|_| Errno::NoMemory)?;
         let code = start..start + PAGE;
         self.add(code.start..code.end + PAGE, READ_WRITE)?;
-        self.write(start, PAGE)?.copy_from_slice(&clock_library());
+        self.write(start, PAGE)?
+            .copy_from_slice(&clock_library(Machine::OWN));
         let access = Access {
             execute: true,
             ..READ
@@ -142,6 +145,12 @@ impl Memory {
         self.clock = start;
         self.connect_clock()?;
         Ok(start)
+    }
+
+    /// Indirizzo della libreria, zero se manca.
+    #[cfg(target_arch = "aarch64")]
+    pub(crate) fn clock(&self) -> u64 {
+        self.clock
     }
 
     /// Indica alla libreria le funzioni di questo processo. Quelle di un altro, di cui questo è una copia, sono altrove.

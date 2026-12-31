@@ -97,6 +97,34 @@ static STATUS: AtomicI32 = AtomicI32::new(0);
 static ADDRESS: AtomicUsize = AtomicUsize::new(0);
 static RESULT: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_arch = "x86_64")]
+const WIDE_REGISTERS: &str = "Registri AVX";
+#[cfg(target_arch = "aarch64")]
+const WIDE_REGISTERS: &str = "Registri vettoriali e ordinari";
+
+/// Come può fare una funzione che riceve un segnale.
+#[cfg(target_arch = "x86_64")]
+fn clear_wide_registers() {
+    if is_x86_feature_detected!("avx") {
+        // SAFETY: il processore ha l'istruzione. Una funzione può cambiare tutti questi registri.
+        unsafe { asm!("vzeroall", clobber_abi("C")) };
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+fn clear_wide_registers() {
+    // SAFETY: una funzione può cambiare tutti questi registri.
+    unsafe {
+        asm!(
+            "movi v7.16b, #0",
+            "movi v20.16b, #0",
+            "mov x12, #0",
+            "msr nzcv, xzr",
+            clobber_abi("C")
+        );
+    }
+}
+
 extern "C" fn receive(signal: c_int, information: *const Information, context: *const c_void) {
     // SAFETY: chi ha chiamato la funzione le consegna informazioni valide.
     let information = unsafe { &*information };
@@ -104,10 +132,7 @@ extern "C" fn receive(signal: c_int, information: *const Information, context: *
     // Usa i registri vettoriali, che chi è stato interrotto deve ritrovare.
     let numbers: [f64; 8] = array::from_fn(|index| hint::black_box(index as f64) * 1.5);
     RESULT.store(numbers.iter().sum::<f64>().to_bits(), Ordering::Relaxed);
-    if is_x86_feature_detected!("avx") {
-        // SAFETY: il processore ha l'istruzione. Una funzione può cambiare tutti questi registri.
-        unsafe { asm!("vzeroall", clobber_abi("C")) };
-    }
+    clear_wide_registers();
     SIGNAL.store(signal, Ordering::Relaxed);
     SENDER.store(information.process, Ordering::Relaxed);
     STATUS.store(information.status, Ordering::Relaxed);
@@ -189,11 +214,9 @@ fn receive_own() -> io::Result<()> {
     assert_eq!(before.iter().sum::<f64>(), 30.0);
     assert_eq!(f64::from_bits(RESULT.load(Ordering::Relaxed)), 42.0);
     assert_eq!((count(), SIGNAL.load(Ordering::Relaxed)), (1, USER_1));
-    if is_x86_feature_detected!("avx") {
-        // SAFETY: il processore ha le istruzioni e il sistema ne permette l'uso.
-        unsafe { keep_wide_registers(own) };
+    if keep_wide_registers(own) {
         COUNT.store(1, Ordering::SeqCst);
-        println!("Registri AVX conservati");
+        println!("{WIDE_REGISTERS} conservati");
     }
     assert_eq!(SENDER.load(Ordering::Relaxed), own);
 
@@ -249,8 +272,53 @@ fn receive_own() -> io::Result<()> {
 }
 
 /// La funzione del segnale azzera i registri AVX, che il programma ritrova comunque.
+#[cfg(target_arch = "x86_64")]
+fn keep_wide_registers(own: c_int) -> bool {
+    let is_wide = is_x86_feature_detected!("avx");
+    if is_wide {
+        // SAFETY: il processore ha le istruzioni e il sistema ne permette l'uso.
+        unsafe { keep_avx_registers(own) };
+    }
+    is_wide
+}
+
+/// Come sopra, con registri di ogni tipo: dopo una chiamata cambia solo quello del risultato, anche se nel frattempo
+/// arriva un segnale.
+#[cfg(target_arch = "aarch64")]
+fn keep_wide_registers(own: c_int) -> bool {
+    let [low, high, ordinary, flags]: [u64; 4];
+    let (result, last): (i64, i64);
+    // SAFETY: la chiamata `kill` (129) torna dopo aver eseguito `receive`, e cambia solo i registri indicati.
+    unsafe {
+        asm!(
+            "fmov v7.2d, #1.5",
+            "fmov v20.2d, #2.5",
+            "mov x12, #1234",
+            "cmp xzr, xzr",
+            "svc #0",
+            "mrs {flags}, nzcv",
+            "umov {low}, v7.d[1]",
+            "umov {high}, v20.d[1]",
+            in("x8") 129_i64,
+            inout("x0") i64::from(own) => result,
+            inout("x1") i64::from(USER_1) => last,
+            low = out(reg) low,
+            high = out(reg) high,
+            flags = out(reg) flags,
+            out("x12") ordinary,
+            out("v7") _,
+            out("v20") _,
+        );
+    }
+    assert_eq!((result, last), (0, USER_1.into()));
+    assert_eq!([low, high].map(f64::from_bits), [1.5, 2.5]);
+    assert_eq!((ordinary, flags), (1234, 0b0110 << 28));
+    true
+}
+
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
-fn keep_wide_registers(own: c_int) {
+fn keep_avx_registers(own: c_int) {
     use std::arch::x86_64::{_mm256_loadu_pd, _mm256_storeu_pd};
 
     let values = [1.5, 2.5, 3.5, 4.5];
