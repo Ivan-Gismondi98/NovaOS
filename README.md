@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 42% fatto, 58% da fare.**
 
-Su 368 voci, 8 sono complete, 305 funzionano solo in QEMU e 55 sono da fare.
+Su 368 voci, 8 sono complete, 306 funzionano solo in QEMU e 54 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 368 voci, 8 sono complete, 305 funzionano solo in QEMU e 55 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 43% | 0 | 19 | 3 | 8 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 45% | 0 | 20 | 2 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `████░░░░░░` 40% | 0 | 9 | 2 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -800,6 +800,10 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *A sinistra un sito vero, a destra uno simulato. In QEMU.*
 
+![Hackage e RubyGems aperti in NOVA Browser, con la connessione cifrata](docs/design/prototipo/nova-os-siti-veri.jpg)
+
+*Due siti veri su Internet, in QEMU, dallo scenario `browser-veri`.*
+
 ![Impostazioni di NOVA Browser, e l'avviso di un sito](docs/design/prototipo/nova-os-browser-impostazioni.jpg)
 
 *Le impostazioni del browser e la notifica di un sito, in QEMU.*
@@ -820,7 +824,7 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *Due siti veri prima e dopo le correzioni della [decisione 0301](docs/decisions/0301-resa-dei-siti.md), con lo stesso browser su Linux.*
 
-NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con sedici siti veri. Repubblica, Amazon e ANSA si vedono bene; GitHub e Reddit male, e in Stack Overflow non si entra: vedere l'[elenco](docs/browser/nova-browser.md#siti-veri). Sono pronti:
+NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con sedici siti veri. Repubblica, Amazon e ANSA si vedono bene; GitHub e Reddit male, e in Stack Overflow non si entra: vedere l'[elenco](docs/browser/nova-browser.md#siti-veri). Quattro si riaprono in QEMU con una [prova](docs/browser/nova-browser.md#a-ogni-prova) che confronta ogni punto con Linux. Sono pronti:
 
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;
 - le schede, fino a 32, che si aprono anche da un collegamento;

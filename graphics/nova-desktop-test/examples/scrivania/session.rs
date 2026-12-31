@@ -1,11 +1,11 @@
 //! Un computer finto con la vera scrivania e le vere regole delle finestre, che annota le azioni di chi lo usa.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{env, fs};
 
 use nova_app_protocol::{Controls, FilesPage, Network, Opening, System, Volume};
 use nova_assistant::NovaAssistant;
@@ -59,12 +59,23 @@ use crate::vault::{self, Safe};
 const SCREEN: (u32, u32) = (1280, 800);
 /// Millesimi di immagine al secondo, come dichiara la scheda di QEMU.
 const REFRESH: u32 = 75_000;
-/// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
-const START: u64 = DATE / 60 + 9 * 60 + 30;
+/// Minuti da mezzanotte a quando la macchina virtuale si accende.
+const START: u64 = 9 * 60 + 30;
 /// Mezzanotte UTC del 26 dicembre 2026.
 const DATE: u64 = 1_798_243_200;
 /// Con il fuso orario iniziale.
 const SHOWN: &str = "10:30";
+
+/// Quando la macchina virtuale si accende, in minuti dal 1970. I certificati dei siti veri valgono pochi mesi: con loro
+/// il giorno è oggi, come in `tools/nova-dev`, `desktop.rs`.
+fn start() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let day = match now {
+        Ok(now) if env::args().nth(2).as_deref() == Some("browser-veri") => now.as_secs() / 86_400,
+        _ => DATE / 86_400,
+    };
+    day * 24 * 60 + START
+}
 const MINUTES: u64 = 6;
 /// Con il motore vero di NOVA Browser, che in QEMU è lento.
 const MANY_MINUTES: u64 = 20;
@@ -289,7 +300,7 @@ pub(crate) struct Computer {
     /// Rete, volume e versione, come li dicono i servizi.
     controls: Controls,
     search: Option<Search>,
-    /// Minuti dal 1970, regolati da un amministratore o da [`START`].
+    /// Minuti dal 1970, regolati da un amministratore o da [`start`].
     now: u64,
     time_source: TimeSource,
     /// Il firmware impone Secure Boot, e la macchina virtuale non può sospendersi.
@@ -308,7 +319,7 @@ impl Computer {
                 system: None,
             },
             search: None,
-            now: START + correction,
+            now: start() + correction,
             time_source: TimeSource::default(),
             is_protected: false,
         }
@@ -676,7 +687,7 @@ impl Session {
         computer: Computer,
         output: PathBuf,
     ) -> Self {
-        let mut services = Services::new(preferences, name, computer.now, START);
+        let mut services = Services::new(preferences, name, computer.now, start());
         computer.tell(&mut services);
         services.set_output(output.clone());
         let is_favorite = |wanted| applications.favorites().iter().any(|name| name == wanted);
@@ -814,7 +825,7 @@ impl Session {
         restyle(&mut self.desk, &preferences, self.computer.now)?;
         self.name = name;
         self.password = password;
-        self.services = Services::new(preferences, name, self.computer.now, START);
+        self.services = Services::new(preferences, name, self.computer.now, start());
         self.computer.tell(&mut self.services);
         self.state = state(name, applications, &self.services, self.computer.now);
         self.desk.windows.set_can_lock(password.is_some());
@@ -2543,11 +2554,21 @@ impl Session {
     /// Lascia lavorare il motore di NOVA Browser finché la finestra mostra `text`, nel titolo o altrove, e per un altro
     /// po'. In QEMU serve più tempo.
     pub(crate) fn browse(&mut self, text: &str) -> Outcome {
-        const QUIET: Duration = Duration::from_millis(600);
-        const LIMIT: Duration = Duration::from_secs(30);
+        self.browse_within(text, Duration::from_millis(600))
+    }
+
+    /// Come [`Self::browse`], per un sito lontano: attende anche che abbia finito, e ciò che mostra poco dopo.
+    pub(crate) fn browse_far(&mut self, text: &str) -> Outcome {
+        self.browse(text)?;
+        self.browse_within("Ricarica", Duration::from_secs(3))
+    }
+
+    /// `quiet` indica da quanto il testo deve esserci.
+    fn browse_within(&mut self, text: &str, quiet: Duration) -> Outcome {
+        const LIMIT: Duration = Duration::from_secs(60);
         let begin = Instant::now();
         let mut found = None;
-        while found.is_none_or(|found: Instant| found.elapsed() < QUIET) {
+        while found.is_none_or(|found: Instant| found.elapsed() < quiet) {
             let mut applications = self.applications.iter_mut();
             let running = applications.find(|running| running.name == BROWSER);
             let running = running.ok_or("NOVA Browser è chiuso")?;

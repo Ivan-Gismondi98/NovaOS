@@ -1334,6 +1334,7 @@ const HIDDEN: [Turn; 2] = [
     ("mario", "", mario_hidden, End::LogOut),
     ("anna", DEEP_BLUE, anna_hidden, End::ShutDown),
 ];
+const REAL_SITES: [Turn; 1] = [("mario", "", mario_real_sites, End::ShutDown)];
 const KEPT_PASSWORDS: [Turn; 1] = [("mario", "", mario_password, End::ShutDown)];
 const SMALL_MEMORY: [Turn; 1] = [("mario", "", mario_memory, End::ShutDown)];
 
@@ -1497,6 +1498,57 @@ fn open_site(session: &mut Session, address: &str, text: &str, name: &str) -> Ou
     visit(session, address)?;
     session.browse(text)?;
     session.look(name)
+}
+
+/// Siti di altri, su Internet. Sono pagine che cambiano di rado e uguali per tutti: ogni immagine si confronta con quella
+/// ottenuta su Linux pochi minuti prima.
+fn mario_real_sites(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    session.line("attendi-con-calma Programmi del motore conservati");
+    for (address, title, name) in [
+        ("hackage.haskell.org", "Introduction", "hackage"),
+        (
+            "nodejs.org/api/synopsis.html",
+            "Usage and example",
+            "nodejs",
+        ),
+        ("rubygems.org/pages/about", "About", "rubygems"),
+        ("archive.apache.org/dist/", "Apache Archive", "apache"),
+    ] {
+        session.control(L)?;
+        session.write(address)?;
+        // Intanto parte il motore per il sito successivo: la tastiera simulata, piena, perderebbe Invio.
+        session.look(&format!("{name}-scritto"))?;
+        session.key(ENTER)?;
+        session.browse_far(title)?;
+        session.look(name)?;
+    }
+    // Si usa come ogni altra pagina: scorre, e i suoi collegamenti portano altrove.
+    session.wheel(3)?;
+    session.browse_far("Apache Archive")?;
+    session.look("scorsa")?;
+    session.control(L)?;
+    session.write("hackage.haskell.org")?;
+    session.look("di-nuovo-scritto")?;
+    session.key(ENTER)?;
+    session.browse_far("Introduction")?;
+    // Il puntatore è fermo dov'era: il clic vale solo a pagina arrivata.
+    session.look("di-nuovo")?;
+    session.click_page((818, 24))?;
+    session.browse_far("Upload")?;
+    session.look("collegamento")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.browse_far("Introduction")?;
+    session.look("tornata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// I siti di `network/nova-net-simulator`, `sites.rs`: gli stessi provati da `browser/nova-browser`, `examples/siti.rs`.
@@ -5506,6 +5558,10 @@ fn main() -> Outcome {
         Some("browser-nome-nascosto") => {
             browser::start_sites(true)?;
             (HIDDEN.to_vec(), &[BROWSER, APPLICATIONS[0]])
+        }
+        Some("browser-veri") => {
+            browser::reach_real_sites()?;
+            (REAL_SITES.to_vec(), &[BROWSER])
         }
         Some("browser-password") => {
             browser::start_sites(false)?;
