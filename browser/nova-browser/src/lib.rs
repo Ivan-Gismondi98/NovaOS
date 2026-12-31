@@ -17,6 +17,7 @@ mod find;
 mod history;
 mod keys;
 mod pages;
+mod permits;
 mod programs;
 mod safe;
 mod settings;
@@ -36,6 +37,7 @@ pub use history::{
     FORGET_PERIOD, FORGET_VISIT, FORGET_VISITS, HISTORY_LIST, HISTORY_SEARCH, KEEP_HISTORY, PERIOD,
     VISIT,
 };
+pub use permits::{PERMIT, PERMIT_AGAIN, PERMIT_NOTIFICATIONS, PERMITS};
 pub use safe::{KEY, Random, Safe};
 pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, ISOLATE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH,

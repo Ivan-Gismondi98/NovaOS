@@ -3,7 +3,7 @@
 //! Sul disco va solo la parte con una scadenza, cifrata con una chiave che sta tra i segreti dell'utente: senza la sua
 //! password non si legge. Senza chiave non si scrive niente.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use nova_engine_client::MAX_COOKIES;
@@ -31,6 +31,8 @@ pub(crate) struct Cookies {
     safe: Option<Safe>,
     /// Gli ultimi ricevuti, da ridare a un motore nuovo. Con un nome vuoto, quelli di cui non si capisce il sito.
     jars: BTreeMap<String, Jar>,
+    /// Siti i cui cookie finiscono sempre con la finestra.
+    forgetful: BTreeSet<String>,
 }
 
 /// Il sito di un cookie. Non si fida di una riga ambigua: un motore ingannato potrebbe scriverne una per un altro sito.
@@ -91,6 +93,7 @@ impl Cookies {
         Self {
             safe: Some(safe),
             jars,
+            forgetful: BTreeSet::new(),
         }
     }
 
@@ -162,8 +165,17 @@ impl Cookies {
         changed
     }
 
+    /// Siti i cui cookie non vanno sul disco. Vero se sono cambiati.
+    pub(crate) fn set_forgetful(&mut self, sites: BTreeSet<String>) -> bool {
+        let is_new = self.forgetful != sites;
+        self.forgetful = sites;
+        is_new
+    }
+
     pub(crate) fn save(&mut self) -> io::Result<()> {
-        let mut content = join(self.jars.values().map(|jar| &jar.lasting));
+        let kept = self.jars.iter();
+        let kept = kept.filter(|(site, _)| !self.forgetful.contains(*site));
+        let mut content = join(kept.map(|(_, jar)| &jar.lasting));
         let result = self
             .safe
             .as_mut()

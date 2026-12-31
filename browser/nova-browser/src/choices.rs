@@ -1,5 +1,6 @@
 //! Ciò che l'utente ha scelto per il browser, conservato nella sua cartella tra una volta e l'altra. Dei siti contiene solo
-//! i preferiti, i nomi di quelli che hanno chiesto di mostrare notifiche e le eccezioni di Web Shield.
+//! i preferiti, i nomi di quelli che hanno chiesto di mostrare notifiche le eccezioni di Web Shield
+//! e quelli a cui ha vietato qualcosa.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use nova_engine_client::{MAX_HOST, MAX_SITES};
 
 use crate::address::lasting;
 use crate::browser::plain;
+use crate::permits::Permits;
 use crate::shield::Shield;
 
 /// Byte del file. Uno più lungo non lo ha scritto il browser.
@@ -110,6 +112,7 @@ pub(crate) struct Choices {
     /// Dal primo aggiunto.
     favorites: Vec<Favorite>,
     pub(crate) shield: Shield,
+    pub(crate) permits: Permits,
 }
 
 impl Default for Choices {
@@ -124,6 +127,7 @@ impl Default for Choices {
             notifications: BTreeMap::new(),
             favorites: Vec::new(),
             shield: Shield::default(),
+            permits: Permits::default(),
         }
     }
 }
@@ -156,6 +160,7 @@ impl Choices {
                     let (address, title) = value.split_once(' ').unwrap_or((value, ""));
                     choices.insert_favorite(address, title);
                 }
+                _ if choices.permits.read(name, value) => {}
                 _ => choices.shield.read(name, value),
             }
         }
@@ -294,6 +299,7 @@ impl Choices {
             answer(self.isolates)
         );
         text.push_str(&self.shield.write());
+        text.push_str(&self.permits.write());
         for (site, can_notify) in &self.notifications {
             let name = if *can_notify {
                 "notifiche"

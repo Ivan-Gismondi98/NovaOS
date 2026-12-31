@@ -430,7 +430,7 @@ Peso 8, in corso.
 - QEMU, `browser-siti`: impostazioni del browser, con motore di ricerca a scelta ed eliminazione di cookie, dati e copie
 - QEMU, `browser-siti`: notifiche dei siti, con un permesso per ciascuno
 - QEMU, `browser-siti`: un motore isolato per ogni sito, con i soli cookie di quel sito
-- da fare: gli altri permessi per sito
+- QEMU, `browser-siti`: permessi per sito, per suono, altre schede, file e accesso ricordato
 - QEMU, `browser-siti`: preferiti, conservati dopo la chiusura
 - QEMU, `browser`: testo cercato in una pagina
 - QEMU, `browser`: pagine ingrandite e rimpicciolite

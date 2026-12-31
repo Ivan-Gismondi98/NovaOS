@@ -37,6 +37,7 @@ use crate::history::{
 };
 use crate::keys;
 use crate::pages;
+use crate::permits::{self, PERMIT, PERMIT_NOTIFICATIONS, PERMITS, Permit, Refused};
 use crate::safe::Safe;
 use crate::settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, ISOLATE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH,
@@ -62,6 +63,8 @@ pub trait Motor {
     fn report(&mut self) -> Option<Report>;
     /// Interrompe le connessioni in corso.
     fn stop(&mut self);
+    /// Le sue pagine si sentono o no. I video proseguono lo stesso.
+    fn set_silent(&mut self, _is_silent: bool) {}
     /// Pronto quando arriva un messaggio.
     #[cfg(target_os = "nova")]
     fn arrived(&self) -> &nova_rt::ipc::Handle;
@@ -225,11 +228,26 @@ pub(crate) struct Tab {
     opener: Option<u32>,
     find: Option<Find>,
     pub(crate) blocked: Blocked,
+    pub(crate) refused: Refused,
     /// L'utente sa già che in questa pagina una password si può leggere.
     is_warned: bool,
 }
 
+/// Un riquadro della barra.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Panel {
+    Shield,
+    Permits,
+}
+
 impl Tab {
+    /// Ciò che è successo in una pagina non vale per la successiva.
+    fn forget_page(&mut self) {
+        self.blocked = Blocked::default();
+        self.refused = Refused::default();
+        self.is_warned = false;
+    }
+
     pub(crate) fn new(number: u32) -> Self {
         Self {
             number,
@@ -261,6 +279,7 @@ impl Tab {
             opener: None,
             find: None,
             blocked: Blocked::default(),
+            refused: Refused::default(),
             is_warned: false,
         }
     }
@@ -335,8 +354,8 @@ pub struct Browser {
     pub(crate) start_scroll: f32,
     notifications: VecDeque<Message>,
     pub(crate) downloads: Downloads,
-    /// Si vede che cosa Web Shield ha fatto per la pagina.
-    pub(crate) is_shield_open: bool,
+    /// Riquadro aperto dalla barra, sul sito che si vede.
+    pub(crate) panel: Option<Panel>,
 }
 
 /// Un punto della pagina, che può essere fuori da essa.
@@ -396,7 +415,7 @@ impl Browser {
             start_scroll: 0.0,
             notifications: VecDeque::new(),
             downloads: Downloads::default(),
-            is_shield_open: false,
+            panel: None,
         }
     }
 
@@ -416,6 +435,38 @@ impl Browser {
         server(address).map(|(server, _)| server.host)
     }
 
+    fn switch_permit(&mut self, permit: Permit) {
+        let site = site(&self.tab.page.address);
+        if site.is_empty() || self.shown_host().is_none() {
+            return;
+        }
+        if !self.choices.permits.switch(&site, permit) {
+            self.remark =
+                Some("I siti con dei limiti sono troppi: togline qualcuno nelle impostazioni.");
+            return;
+        }
+        self.keep_permits();
+    }
+
+    /// Dopo un cambiamento dei permessi.
+    fn keep_permits(&mut self) {
+        let result = self.choices.save();
+        self.keep(result);
+        self.silence_engines();
+        let is_new = self.cookies.set_forgetful(self.choices.permits.forgetful());
+        if is_new && self.choices.keeps_cookies() {
+            let result = self.cookies.save();
+            self.check_cookies(result);
+        }
+    }
+
+    fn switch_notifications(&mut self) {
+        if let Some(host) = self.secure_site() {
+            let can_notify = self.choices.can_notify(&host) == Some(true);
+            self.set_notifications(&host, Some(!can_notify));
+        }
+    }
+
     /// Dopo un cambiamento di Web Shield, che vale per le richieste successive.
     fn keep_shield(&mut self) {
         let result = self.choices.save();
@@ -427,7 +478,7 @@ impl Browser {
         if let Some(host) = self.shown_host() {
             self.choices.shield.switch(&host);
             self.keep_shield();
-            self.is_shield_open = false;
+            self.panel = None;
             if self.tab.is_loading {
                 self.reload();
             }
@@ -478,7 +529,7 @@ impl Browser {
         // Il motore ha fatto la sua parte: ora si attende il sito.
         self.tab.opened = None;
         self.tab.visit = Some((address.clone(), Instant::now()));
-        (self.tab.blocked, self.tab.is_warned) = (Blocked::default(), false);
+        self.tab.forget_page();
         self.engine.requests.remove(&request);
         self.send(Command::Go(request));
         self.stop_again();
@@ -508,6 +559,7 @@ impl Browser {
         self.history
             .open(&safe, self.choices.keeps_history(), now());
         self.cookies = Cookies::open(safe, self.choices.keeps_cookies());
+        self.cookies.set_forgetful(self.choices.permits.forgetful());
         self
     }
 
@@ -678,7 +730,7 @@ impl Browser {
         }
         self.board_own();
         self.release_keys();
-        self.is_shield_open = false;
+        self.panel = None;
         self.send(Command::Leave);
         self.conceal();
         // Tornando qui il motore manda un'immagine nuova.
@@ -767,7 +819,14 @@ impl Browser {
         if self.owner(number).is_some() {
             return Err(Broken::Format);
         }
-        if self.order.len() >= MAX_TABS {
+        let is_allowed = self
+            .choices
+            .permits
+            .allows(&site(&self.tab.page.address), Permit::Tabs);
+        if !is_allowed {
+            self.tab.refused.tabs = self.tab.refused.tabs.saturating_add(1);
+        }
+        if !is_allowed || self.order.len() >= MAX_TABS {
             self.send(Command::Close(number));
             return Ok(());
         }
@@ -866,7 +925,7 @@ impl Browser {
 
     pub(crate) fn show(&mut self, shown: Shown) {
         self.tab.is_editing = false;
-        self.is_shield_open = false;
+        self.panel = None;
         if matches!(shown, Shown::Notice(_)) {
             if !matches!(self.tab.shown, Shown::Notice(_)) {
                 self.tab.before = mem::replace(&mut self.tab.shown, shown);
@@ -1156,6 +1215,7 @@ impl Browser {
         match (self.start)(limited(size, largest), largest) {
             Ok(motor) => {
                 self.engine.motor = Some(motor);
+                self.silence();
                 self.engine.started = Some(Instant::now());
                 // Il motore comincia dalla prima, che può essere già stata chiusa.
                 if !self.is_isolated() {
@@ -1231,8 +1291,21 @@ impl Browser {
         true
     }
 
-    /// Al posto di una pagina è arrivato un file: si torna a quella di prima.
-    fn leave_visit(&mut self, tab: u32) {
+    /// Se il sito mostrato in questa scheda può dare file.
+    fn accepts_files(&mut self, tab: u32) -> bool {
+        let is_accepted = self.inside(tab, |browser| {
+            let site = site(&browser.tab.page.address);
+            let is_accepted = browser.choices.permits.allows(&site, Permit::Files);
+            if !is_accepted {
+                browser.tab.refused.files = browser.tab.refused.files.saturating_add(1);
+            }
+            is_accepted
+        });
+        is_accepted.unwrap_or(true)
+    }
+
+    /// Al posto di una pagina è arrivato un file: si torna a quella di prima. Restituisce la scheda che lo ha chiesto.
+    fn leave_visit(&mut self, tab: u32) -> u32 {
         let is_only_for_it = self.inside(tab, |browser| {
             let tab = &mut browser.tab;
             (tab.is_loading, tab.is_stopped) = (false, false);
@@ -1252,8 +1325,11 @@ impl Browser {
         });
         // Una scheda aperta solo per il file.
         if is_only_for_it == Some(true) && self.order.len() > 1 {
+            let opener = self.inside(tab, |browser| browser.tab.opener).flatten();
             self.close_tab(tab);
+            return opener.unwrap_or(tab);
         }
+        tab
     }
 
     fn stop_download(&mut self) {
@@ -1331,8 +1407,11 @@ impl Browser {
                 name,
                 length,
             } => {
-                if let Some(tab) = self.owner(tab) {
-                    self.leave_visit(tab);
+                let tab = self.owner(tab);
+                let source = tab.map_or(self.tab.number, |tab| self.leave_visit(tab));
+                if !self.accepts_files(source) {
+                    self.send(Command::Download(number, false));
+                    return Ok(());
                 }
                 let place = (self.engine.number, number);
                 match self.downloads.receive(place, &host, &name, length) {
@@ -1446,7 +1525,7 @@ impl Browser {
                     .retain(|server, _| Some(server) == current.as_ref());
                 // Una pagina tornata dalla memoria del motore non fa altre richieste.
                 if address != self.tab.page.address && self.tab.arrived.is_none() {
-                    (self.tab.blocked, self.tab.is_warned) = (Blocked::default(), false);
+                    self.tab.forget_page();
                 }
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
@@ -1813,6 +1892,8 @@ impl Browser {
             self.keep_shield();
         } else if self.choices.shield.forget(id) {
             self.keep_shield();
+        } else if self.choices.permits.forget(id) {
+            self.keep_permits();
         } else {
             let sites = self.choices.notifications();
             let count = sites.len();
@@ -2201,7 +2282,9 @@ impl Application for Browser {
                     self.open_page(address);
                 }
             }
-            Action::Activate(SHIELD) => self.is_shield_open = true,
+            Action::Activate(SHIELD) => self.panel = Some(Panel::Shield),
+            Action::Activate(PERMITS) => self.panel = Some(Panel::Permits),
+            Action::Activate(PERMIT_NOTIFICATIONS) => self.switch_notifications(),
             Action::Activate(PROTECT) => self.switch_protection(),
             Action::Activate(CLEAR) => self.clear(),
             Action::Activate(SETTINGS) => self.open_settings(),
@@ -2219,8 +2302,8 @@ impl Application for Browser {
                 } else if self.downloads.asked().is_some() {
                     self.stop_download();
                     self.focus(PAGE);
-                } else if self.question().is_none() && self.is_shield_open {
-                    self.is_shield_open = false;
+                } else if self.question().is_none() && self.panel.is_some() {
+                    self.panel = None;
                     self.focus(PAGE);
                 } else {
                     self.reply(Answer::Dismiss);
@@ -2255,6 +2338,11 @@ impl Application for Browser {
                 self.tab.is_muted = true;
             }
             Action::Activate(id) => {
+                let mut kinds = (0..).zip(permits::KINDS);
+                if let Some((_, (permit, ..))) = kinds.find(|(index, _)| id == PERMIT.item(*index))
+                {
+                    return self.switch_permit(permit);
+                }
                 let is_done = match self.tab.shown {
                     Shown::Settings => self.act_settings(id),
                     Shown::History => self.act_history(id),

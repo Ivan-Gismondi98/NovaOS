@@ -19,9 +19,9 @@ use std::{env, fs, thread};
 
 use comune::{Window, safe};
 use nova_browser::{
-    BACK, Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, Horn, NEW_TAB,
-    Open, PAGE, PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SHIELD,
-    SOUND_PERIOD, STOP, TAB, start_local,
+    BACK, Browser, CANCEL, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, Horn,
+    NEW_TAB, Open, PAGE, PERMIT, PERMITS, PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS,
+    SETTINGS_LIST, SHIELD, SOUND_PERIOD, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
@@ -231,6 +231,7 @@ fn main() {
         check_controls(&mut test);
         check_big_file(&mut test);
         if most > 1 {
+            check_permits(&mut test);
             check_engines(&mut test, &sites.seen);
         }
         check(&mut test, &sites.seen);
@@ -658,6 +659,7 @@ fn check_shield(test: &mut Test, seen: &Seen) {
 /// File dati da un sito, che non prendono il posto della pagina.
 fn check_files(test: &mut Test, seen: &Seen) {
     let kept = test.window.keep_files();
+    let before = seen.with("/ricevuta").len();
     test.open("negozio.prova/scarica", "Scarica");
     let top = test.window.find(PAGE).unwrap().bounds.y;
     let tabs = test
@@ -693,7 +695,7 @@ fn check_files(test: &mut Test, seen: &Seen) {
         ("Ricevuta perché.txt".into(), sites::RECEIPT.into())
     );
     assert_eq!(asked[1], ("archivio nuovo.zip".into(), b"PK".into()));
-    assert_eq!(seen.with("/ricevuta").len(), 1);
+    assert_eq!(seen.with("/ricevuta").len(), before + 1);
 
     test.window.click_at(100.0, top + 145.0);
     test.wait("lungo", |window| window.has("lungo.zip"));
@@ -901,4 +903,65 @@ fn check_cookies(test: &mut Test, seen: &Seen, open: impl Fn() -> Window) {
     test.open("negozio.prova/conto", "Non sei entrato");
     let asked = seen.with("GET https://negozio.prova/conto");
     assert!(asked.last().unwrap().ends_with(" [visto=si]"), "{asked:?}");
+
+    // Il sito non deve ricordare chi lo visita: alla prossima finestra non riceve nemmeno quello.
+    test.window.click(PERMITS);
+    test.window.click(PERMIT.item(3));
+    test.save("permessi");
+    test.window.click(CANCEL);
+    test.window = open();
+    test.wait("la finestra dopo", |window| window.has("Pronto."));
+    test.open("negozio.prova/conto", "Non sei entrato");
+    let asked = seen.with("GET https://negozio.prova/conto");
+    assert!(asked.last().unwrap().ends_with(" []"), "{asked:?}");
+}
+
+/// Ciò che l'utente vieta a un sito, anche se la pagina insiste.
+fn check_permits(test: &mut Test) {
+    let switch = |test: &mut Test, index: u32| {
+        test.window.click(PERMITS);
+        test.window.click(PERMIT.item(index));
+        test.window.click(CANCEL);
+    };
+    let refused = |test: &mut Test, y: f32, text: &'static str| {
+        let top = test.window.find(PAGE).unwrap().bounds.y;
+        test.window.click_at(100.0, top + y);
+        test.wait(text, |window| window.has(text));
+    };
+    test.open("negozio.prova/schede", "Schede");
+    switch(test, 1);
+    refused(test, 30.0, "non ammessi 1 scheda");
+    refused(test, 90.0, "non ammessi 2 schede");
+    test.rest(20);
+    let title = test.window.browser.title();
+    assert_eq!(title, Some("Schede - NOVA Browser"));
+    switch(test, 1);
+    test.open("negozio.prova/scarica", "Scarica");
+    switch(test, 2);
+    refused(test, 25.0, "non ammessi 1 file");
+    refused(test, 85.0, "non ammessi 2 file");
+    assert!(!test.window.has("vuole darti"));
+    switch(test, 2);
+
+    // Il video prosegue in silenzio, e poi si risente.
+    switch(test, 0);
+    test.open("negozio.prova/video", "Premi sul video");
+    let count = test.tapes.lock().unwrap().len();
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(300.0, top + 200.0);
+    test.wait("suono vietato", |window| {
+        window.browser.title() == Some("Suona - NOVA Browser")
+    });
+    let tape = Arc::clone(&test.tapes.lock().unwrap()[count]);
+    let start = Instant::now();
+    let is_silent = |tape: &Tape| tape.periods.iter().flatten().all(|frame| *frame == [0, 0]);
+    while start.elapsed() < Duration::from_millis(1500) {
+        test.rest(1);
+    }
+    assert!(tape.lock().unwrap().heard() > 1.0 && is_silent(&tape.lock().unwrap()));
+    switch(test, 0);
+    while start.elapsed() < Duration::from_millis(2500) {
+        test.rest(1);
+    }
+    assert!(!is_silent(&tape.lock().unwrap()));
 }

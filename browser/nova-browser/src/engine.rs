@@ -1,6 +1,8 @@
 //! I motori veri, ciascuno con la propria rete.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -21,6 +23,7 @@ struct Connected {
     engine: Engine,
     stopper: Stopper,
     reports: Receiver<Report>,
+    is_silent: Arc<AtomicBool>,
 }
 
 struct Handler {
@@ -51,13 +54,14 @@ fn connect<S: System>(
     let (sender, reports) = channel();
     let mut system = Some((system, sender, speakers));
     let mut stopper = None;
+    let is_silent = Arc::new(AtomicBool::new(false));
     let engine = begin(&mut |replies| {
         let (system, sender, speakers) = system.take().ok_or(io::ErrorKind::InvalidInput)?;
         let report = move |report| {
             // La finestra può aver già lasciato questo motore.
             let _ = sender.send(report);
         };
-        let sounds = Sounds::new(replies.clone(), speakers);
+        let sounds = Sounds::new(replies.clone(), speakers, Arc::clone(&is_silent));
         let (network, own) = start_network(system, authorities, replies, report)?;
         stopper = Some(own);
         let network = Box::new(network);
@@ -67,6 +71,7 @@ fn connect<S: System>(
         engine,
         stopper: stopper.ok_or(io::ErrorKind::InvalidInput)?,
         reports,
+        is_silent,
     }))
 }
 
@@ -141,6 +146,10 @@ impl Motor for Connected {
 
     fn stop(&mut self) {
         self.stopper.stop();
+    }
+
+    fn set_silent(&mut self, is_silent: bool) {
+        self.is_silent.store(is_silent, Ordering::Relaxed);
     }
 
     #[cfg(target_os = "nova")]

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::thread;
 use std::time::Duration;
@@ -51,14 +51,17 @@ pub(crate) struct Sounds {
     replies: Replies,
     open: Open,
     sounds: HashMap<u32, Sound>,
+    /// L'utente non vuole sentirli. Escono come silenzio, così i film proseguono.
+    is_silent: Arc<AtomicBool>,
 }
 
 impl Sounds {
-    pub(crate) fn new(replies: Replies, open: Open) -> Self {
+    pub(crate) fn new(replies: Replies, open: Open, is_silent: Arc<AtomicBool>) -> Self {
         Self {
             replies,
             open,
             sounds: HashMap::new(),
+            is_silent,
         }
     }
 
@@ -98,6 +101,7 @@ impl Sounds {
             given: 0,
             silent: 0,
             told: 0,
+            is_silent: Arc::clone(&self.is_silent),
         };
         let open = Arc::clone(&self.open);
         let result = thread::Builder::new().spawn(move || {
@@ -122,6 +126,7 @@ struct Playing {
     given: u64,
     silent: u64,
     told: u64,
+    is_silent: Arc<AtomicBool>,
 }
 
 impl Playing {
@@ -151,7 +156,12 @@ impl Playing {
             }
             let mut used = 0;
             while inside < AHEAD && self.data.len() - used >= LENGTH {
-                if !horn.play(&period(&self.data[used..used + LENGTH])) {
+                let period = if self.is_silent.load(Ordering::Relaxed) {
+                    [[0; 2]; SOUND_PERIOD]
+                } else {
+                    period(&self.data[used..used + LENGTH])
+                };
+                if !horn.play(&period) {
                     return;
                 }
                 used += LENGTH;
@@ -279,7 +289,7 @@ mod tests {
         let (source, mut output) = pipe().unwrap();
         let (mut input, target) = pipe().unwrap();
         let limit = Duration::from_secs(10);
-        let connect = |replies| Ok(Only(Sounds::new(replies, open)));
+        let connect = |replies| Ok(Only(Sounds::new(replies, open, Arc::default())));
         let _link = Link::new(source, target, limit, || {}, connect).unwrap();
         // 1000 istanti, a pezzi che non sono periodi.
         let data: Vec<u8> = (0..1000_i16)

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e 58 sono da fare.
+Su 366 voci, 8 sono complete, 301 funzionano solo in QEMU e 57 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e 58 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 18 | 4 | 8 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 43% | 0 | 19 | 3 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -820,7 +820,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - l'ingrandimento delle pagine, di una scheda o di tutte;
 - i file da scaricare: il browser chiede prima, e tu scegli dove salvarli;
 - le impostazioni: motore di ricerca, cookie, dati e copie da eliminare per tutti i siti o per uno solo;
-- le notifiche dei siti, solo di quelli che accetti;
+- le notifiche dei siti, solo di quelli che accetti, e [altri permessi per sito](docs/decisions/0372-permessi-per-sito.md): suono, altre schede, file e accesso ricordato;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - [Web Shield](docs/browser/nova-browser.md#web-shield): ferma pubblicità e statistiche di altri siti, con un'eccezione per sito e tre modalità, e avvisa se il nome di un sito, una pagina o un file possono ingannare. Decide tutto il computer, senza inviare indirizzi, e non riconosce ogni truffa;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa. Se la memoria basta, ogni sito ha [un motore isolato suo](docs/decisions/0371-un-motore-per-ogni-sito.md), con i soli suoi cookie;
