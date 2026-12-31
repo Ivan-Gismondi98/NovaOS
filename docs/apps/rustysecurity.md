@@ -13,7 +13,7 @@ Mostra che cosa protegge il computer, che cosa manca ancora, e il [registro dell
 | Firewall | Dal servizio dei [permessi](../services/permessi.md): fiducia nella rete in uso e blocchi scelti da un amministratore |
 | Sistema | Dal servizio degli [aggiornamenti](../boot/versioni-del-sistema.md): versione in uso e versione pronta |
 | Applicazioni | Vale sempre: ogni applicazione è separata dalle altre |
-| Disco | Come capire se è cifrato: la finestra non lo riconosce ancora da sola |
+| Disco | Se i documenti sono cifrati sul disco |
 | Avvio | Dallo [stato di Secure Boot](../boot/protocollo-di-avvio.md#stato-di-secure-boot) letto all'accensione: protetto, non protetto o sconosciuto |
 
 Applicazioni e Disco descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cambiate insieme a ciò che descrivono. Da qui non si cambia niente: per firewall e permessi ci sono le [Impostazioni](impostazioni.md).

@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use nova_display_protocol::{Configuration, EventKind, KeyboardLayout, Scale, Size};
 use nova_login::{
-    AGAIN, Accounts, ENTER, End, GUEST, KEYBOARD, Login, NAME, PASSWORD, Purpose, Refusal, Request,
+    AGAIN, Accounts, BACK, CHANGE, ENTER, End, GUEST, KEYBOARD, Login, NAME, NEW, PASSWORD,
+    Purpose, Refusal, Request,
 };
 use nova_ui::core::{Action, EditCommand, WidgetId};
 use nova_ui::{Application, View};
@@ -30,6 +31,7 @@ impl Accounts for Fake {
             Request::LogIn { name, password } => format!("entra {name} {password}"),
             Request::Guest => "ospite".into(),
             Request::OpenData { phrase } => format!("apri {phrase}"),
+            Request::ChangePhrase { current, new } => format!("cambia {current} in {new}"),
         });
     }
 
@@ -202,4 +204,57 @@ fn encrypted_data_needs_only_the_phrase() {
     );
     answer(&mut login, &world, Ok(()));
     assert!(login.is_done());
+}
+
+#[test]
+fn the_phrase_changes_before_opening_the_data() {
+    let (mut login, world) = start(Purpose::OpenData);
+    login.act(Action::Activate(CHANGE));
+    write(&mut login, PASSWORD, "otto gatti");
+    login.act(Action::Submit(PASSWORD));
+    assert_eq!(focus(&login), NEW);
+    write(&mut login, NEW, "nove cani");
+    login.act(Action::Submit(NEW));
+    assert_eq!(focus(&login), AGAIN);
+    login.act(Action::Activate(ENTER));
+    assert!(read(&mut login).contains("Servono almeno 12 caratteri"));
+    write(&mut login, NEW, " al sole");
+    write(&mut login, AGAIN, "nove cani");
+    login.act(Action::Submit(AGAIN));
+    assert!(read(&mut login).contains("Le due frasi sono diverse"));
+    assert!(world.borrow().asked.is_empty());
+    write(&mut login, AGAIN, " al sole");
+    login.act(Action::Submit(AGAIN));
+    assert_eq!(
+        world.borrow().asked,
+        ["cambia otto gatti in nove cani al sole"]
+    );
+    // La frase attuale era sbagliata: quella nuova non va riscritta.
+    answer(&mut login, &world, Err(Refusal::Phrase));
+    assert_eq!(focus(&login), PASSWORD);
+    write(&mut login, PASSWORD, "sette gatti");
+    login.act(Action::Submit(PASSWORD));
+    let last = world.borrow().asked.last().cloned();
+    assert_eq!(
+        last.as_deref(),
+        Some("cambia sette gatti in nove cani al sole")
+    );
+    answer(&mut login, &world, Ok(()));
+    assert!(login.is_done());
+}
+
+#[test]
+fn who_changes_idea_opens_the_data_as_before() {
+    let (mut login, world) = start(Purpose::OpenData);
+    login.act(Action::Activate(CHANGE));
+    write(&mut login, PASSWORD, "una");
+    login.act(Action::Activate(BACK));
+    assert!(!read(&mut login).contains("Frase nuova"));
+    write(&mut login, PASSWORD, "otto gatti");
+    login.act(Action::Submit(PASSWORD));
+    assert_eq!(world.borrow().asked, ["apri otto gatti"]);
+    // Chi deve solo entrare non può cambiare nulla.
+    let (mut login, _) = start(Purpose::LogIn);
+    login.act(Action::Activate(CHANGE));
+    assert!(!read(&mut login).contains("Frase"));
 }

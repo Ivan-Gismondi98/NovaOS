@@ -10,6 +10,7 @@ use nova_ui::theme::ResolvedTheme;
 
 use crate::save::SAVE;
 use crate::setup::{Drive, Screen, Setup};
+use crate::unlock::UNLOCK;
 use crate::view::{BACK, CONTINUE, MAX_LINES, RESTART, RING_SIZE, body, button, buttons, centered};
 
 const CHECK: WidgetId = WidgetId::new("controlla-i-documenti");
@@ -27,8 +28,9 @@ pub struct Existing {
     /// Versione a cui si può tornare.
     pub previous: Option<Version>,
     pub has_documents: bool,
-    /// I documenti sono cifrati: da qui non si possono né copiare né controllare.
     pub is_encrypted: bool,
+    /// I documenti sono cifrati, e per copiarli o controllarli serve prima la frase.
+    pub is_locked: bool,
     /// Versione che si trova sul supporto.
     pub available: Version,
 }
@@ -107,6 +109,10 @@ pub enum Trouble {
     Losses,
     /// Il disco o il supporto non funziona: il lavoro può essersi fermato a metà.
     Disk,
+    /// La frase non apre i documenti.
+    Secret,
+    /// Provare la frase richiede più memoria di quella libera.
+    Memory,
     /// Non si riesce a scrivere sul disco USB. Il disco da riparare non è cambiato.
     Place,
 }
@@ -123,6 +129,8 @@ pub(crate) const fn explain(trouble: Trouble) -> &'static str {
         Trouble::Disk => {
             "Il disco o il supporto non funziona come dovrebbe, e il lavoro si è fermato. Puoi riprovare."
         }
+        Trouble::Secret => "Frase errata",
+        Trouble::Memory => "La memoria del computer non basta",
         Trouble::Place => {
             "La copia non è finita: il disco USB è stato tolto, è pieno o non accetta altri file. I documenti qui non sono cambiati."
         }
@@ -189,6 +197,14 @@ impl Setup {
         }
     }
 
+    /// Il disco scelto, com'è adesso.
+    pub(crate) fn replace_drive(&mut self, drive: Drive) {
+        let place = self.drives.as_mut().zip(self.chosen);
+        if let Some(old) = place.and_then(|(drives, index)| drives.get_mut(index)) {
+            *old = drive;
+        }
+    }
+
     pub(crate) fn end_fix(&mut self, result: Result<Fix, Trouble>, drive: Drive) {
         self.forget();
         self.message = Some(match result {
@@ -196,10 +212,7 @@ impl Setup {
             Err(trouble) => explain(trouble),
         });
         let is_known = drive.existing.is_some();
-        let place = self.drives.as_mut().zip(self.chosen);
-        if let Some(old) = place.and_then(|(drives, index)| drives.get_mut(index)) {
-            *old = drive;
-        }
+        self.replace_drive(drive);
         if is_known {
             // Ciò che di solito si fa dopo.
             let can_start = self
@@ -237,7 +250,7 @@ impl Setup {
                 }
             }
             (Screen::Health, BACK) => self.show(Screen::Broken, CONTINUE),
-            (Screen::Health, CHECK) if self.is_table_intact() => {
+            (Screen::Health, CHECK) if self.is_table_intact() && !self.is_locked() => {
                 let Some(number) = self.drive().map(|drive| drive.number) else {
                     return;
                 };
@@ -245,6 +258,8 @@ impl Setup {
                 self.computer.check_documents(number);
                 self.show(Screen::Checking, CONTINUE);
             }
+            (Screen::Health, UNLOCK) if self.is_locked() => self.begin_unlock(),
+            (Screen::Unlock, id) => self.activate_unlock(id),
             (Screen::Health | Screen::Checked, SAVE) => self.begin_save(),
             (Screen::Health, id) => {
                 let fixes = [Fix::Table, Fix::Previous, Fix::System];
@@ -266,6 +281,10 @@ impl Setup {
         };
         self.computer.fix(number, fix);
         self.show(Screen::Fixing(fix, 0.0), CONTINUE);
+    }
+
+    fn is_locked(&self) -> bool {
+        self.existing().is_some_and(|existing| existing.is_locked)
     }
 
     fn is_table_intact(&self) -> bool {
@@ -320,10 +339,12 @@ impl Setup {
             Some(version) => format!("Si avvia la versione {}.", number(version)),
             None => "Il disco non dice più quale versione avviare: serve reinstallare.".into(),
         };
-        let documents = if existing.is_encrypted {
-            "I documenti sono cifrati: da qui per ora non si aprono, e nessuna correzione li tocca."
+        let documents = if existing.is_locked {
+            "I documenti sono cifrati: per copiarli o controllarli serve la frase."
         } else if existing.has_documents {
             "I documenti si aprono."
+        } else if existing.is_encrypted {
+            "La frase è giusta, ma i documenti sono danneggiati: controllali."
         } else {
             "I documenti non si aprono: controllali."
         };
@@ -338,11 +359,21 @@ impl Setup {
             Node::list_item(id, icon, label, detail).disabled(!is_enabled)
         };
         // Si può fare con qualunque danno, e conviene farlo per primo.
-        let detail = "Su un disco USB, senza cambiare questo";
-        let mut items = vec![
+        let detail = if existing.is_encrypted {
+            "Su un disco USB, dove non saranno cifrati"
+        } else {
+            "Su un disco USB, senza cambiare questo"
+        };
+        let mut items = Vec::new();
+        if existing.is_locked {
+            let detail = "Con la frase, o con la chiave di recupero";
+            let label = "Apri i documenti cifrati";
+            items.push(Node::list_item(UNLOCK, "files", label, detail));
+        }
+        items.push(
             Node::list_item(SAVE, "files", "Copia i documenti", detail)
-                .disabled(existing.is_encrypted),
-        ];
+                .disabled(existing.is_locked),
+        );
         if is_damaged {
             items.push(item(
                 Fix::Table.id(),
@@ -358,7 +389,7 @@ impl Setup {
             "system-monitor",
             "Controlla i documenti",
             detail,
-            !is_damaged && !existing.is_encrypted,
+            !is_damaged && !existing.is_locked,
         ));
         if let Some(previous) = existing.previous {
             let label = format!("Torna alla versione {}", number(previous));

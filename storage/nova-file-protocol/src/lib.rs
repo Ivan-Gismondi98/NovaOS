@@ -63,6 +63,10 @@ pub mod owner {
     /// Come [`UNLOCK`], ma il servizio termina dopo aver risposto [`READY`] con la chiave dei dati. Provare una frase occupa
     /// molta memoria: così la occupa un processo che dura pochi istanti, e non quello che poi serve i dati.
     pub const DERIVE: u32 = 10;
+    /// Come [`DERIVE`], dopo aver cambiato la frase del volume. Dati: i KiB, i byte della frase o della chiave di recupero
+    /// attuale, su uno, e poi quella e la frase nuova, insieme al massimo [`MAX_SECRET`] byte. La chiave di recupero resta
+    /// valida, la frase di prima no. Se il computer si spegne a metà, vale ancora la frase di prima o già quella nuova.
+    pub const CHANGE: u32 = 11;
     pub const MAX_SECRET: usize = 512;
 
     /// Perché un volume cifrato non si apre.

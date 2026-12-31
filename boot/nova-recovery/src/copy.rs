@@ -82,7 +82,9 @@ pub fn save_documents<S: Disk, T: Disk>(
     now: Now,
     show: &mut dyn FnMut(u64),
 ) -> Result<Saved, Error> {
-    report.data()?;
+    if report.is_locked() {
+        return Err(Error::Encrypted);
+    }
     let mut area = Area::new(target, destination.partition);
     let is_ext4 = nova_filesystem::is_present(&mut &mut area).map_err(refused)?;
     if is_ext4 {
@@ -121,9 +123,10 @@ fn copy<S: Disk>(
     let folder = files.create(root, partial_name, Kind::Directory);
     let folder = folder.map_err(refused)?.node;
 
-    let mut area = Area::read_only(source, report.data()?);
+    let mut area = Area::read_only(source, report.parts.data);
+    let mut data = report.open_data(&mut area)?;
     let rescued = nova_ext4_check::rescue_folder(
-        &mut &mut area,
+        &mut data,
         HOMES.as_bytes(),
         (&mut *files, folder),
         now,
@@ -131,7 +134,7 @@ fn copy<S: Disk>(
     )?;
     // La copia prosegue anche dove non riesce a leggere: se il disco non c'è più va detto, invece di elencare tutti i file
     // come danneggiati.
-    (&mut area).read(0, &mut [0; 4096])?;
+    data.read(0, &mut [0; 4096])?;
 
     let renamed = files.rename((root, partial_name), (root, final_name));
     renamed.and_then(|_| files.sync()).map_err(refused)?;

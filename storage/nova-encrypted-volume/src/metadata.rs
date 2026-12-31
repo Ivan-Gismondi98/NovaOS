@@ -9,6 +9,7 @@ use nova_vfs::SECTOR;
 use serde_json::{Value, json};
 
 use crate::Error;
+use crate::header::{BINARY, LENGTH, SMALLEST};
 use crate::keys::{Cost, Derivation, HASH, KEY, SPLIT, STRIPES};
 
 const ENCRYPTION: &str = "aes-xts-plain64";
@@ -90,8 +91,13 @@ impl Metadata {
         })
     }
 
+    /// Per i volumi creati qui.
+    pub(crate) fn text(&self) -> String {
+        self.write((SMALLEST - BINARY) as u64, LENGTH - 2 * SMALLEST as u64)
+    }
+
     /// `json` e `keys` sono i byte riservati a questo testo e alle chiavi.
-    pub(crate) fn write(&self, json: u64, keys: u64) -> String {
+    fn write(&self, json: u64, keys: u64) -> String {
         let mut slots = json!({});
         let mut numbers = Vec::new();
         for slot in &self.slots {

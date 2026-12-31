@@ -12,32 +12,33 @@ use crate::keys::{
     Cost, Derivation, HASH, KEY, SALT, SPLIT, VolumeKey, is_same, lock, split_area, stretch, unlock,
 };
 use crate::metadata::{Fingerprint, Metadata, Segment, Slot, identifier};
+use crate::recovery::read_recovery_key;
 
 const FIRST: [u8; 6] = *b"LUKS\xba\xbe";
 const SECOND: [u8; 6] = *b"SKUL\xba\xbe";
 const VERSION: u16 = 2;
 /// Parte binaria. Segue quella in JSON.
-const BINARY: usize = 4096;
+pub(crate) const BINARY: usize = 4096;
 /// Lunghezze ammesse di una copia: potenze di due tra queste.
-const SMALLEST: usize = 16 << 10;
+pub(crate) const SMALLEST: usize = 16 << 10;
 const LARGEST: usize = 4 << 20;
 /// Settore della seconda copia, se ha la lunghezza che usano questo programma e `cryptsetup`.
 const SECOND_AT: u64 = (SMALLEST / SECTOR) as u64;
 
 // Posti nella parte binaria.
 const LENGTH_AT: usize = 8;
-const EPOCH_AT: usize = 16;
+pub(crate) const EPOCH_AT: usize = 16;
 const ALGORITHM_AT: usize = 72;
 const SALT_AT: usize = 104;
 const IDENTIFIER_AT: usize = 168;
 const OFFSET_AT: usize = 256;
 const CHECKSUM_AT: usize = 448;
-const CHECKSUM: usize = 64;
+pub(crate) const CHECKSUM: usize = 64;
 
 /// Byte che precedono i dati in un volume creato qui. È lo spazio che riserva anche `cryptsetup`.
 pub const LENGTH: u64 = 16 << 20;
 /// Spazio di una chiave: la misura di [`SPLIT`], a blocchi interi.
-const AREA: u64 = (SPLIT as u64).next_multiple_of(4096);
+pub(crate) const AREA: u64 = (SPLIT as u64).next_multiple_of(4096);
 const MAX_SECRETS: usize = 32;
 /// La chiave dei dati è casuale: per riconoscerla basta il minimo di `cryptsetup`.
 const ITERATIONS: u32 = 1000;
@@ -46,7 +47,7 @@ const ITERATIONS: u32 = 1000;
 #[derive(Clone, Debug)]
 pub struct Header {
     /// La copia intera, con il testo.
-    data: Vec<u8>,
+    pub(crate) data: Vec<u8>,
     pub(crate) metadata: Metadata,
     /// Copie da riscrivere: la prima e la seconda.
     is_missing: [bool; 2],
@@ -163,6 +164,33 @@ impl Header {
         secret: &[u8],
         max_memory: u32,
     ) -> Result<VolumeKey, Error> {
+        self.open_slot(disk, secret, max_memory).map(|(_, key)| key)
+    }
+
+    /// Come [`Self::unlock`], con ciò che ha scritto una persona: una chiave di recupero può essere anche in minuscolo o
+    /// senza trattini.
+    pub fn unlock_typed<D: Disk>(
+        &self,
+        disk: &mut D,
+        secret: &[u8],
+        max_memory: u32,
+    ) -> Result<VolumeKey, Error> {
+        let recovery = str::from_utf8(secret).ok().and_then(read_recovery_key);
+        match (self.unlock(disk, secret, max_memory), recovery) {
+            (Err(Error::WrongSecret), Some(recovery)) if recovery.as_bytes() != secret => {
+                self.unlock(disk, recovery.as_bytes(), max_memory)
+            }
+            (result, _) => result,
+        }
+    }
+
+    /// Come [`Self::unlock`], con il numero della chiave che si apre.
+    pub(crate) fn open_slot<D: Disk>(
+        &self,
+        disk: &mut D,
+        secret: &[u8],
+        max_memory: u32,
+    ) -> Result<(u32, VolumeKey), Error> {
         let mut result = Error::WrongSecret;
         for slot in &self.metadata.slots {
             let with = match slot.derivation.derive(secret, max_memory) {
@@ -177,7 +205,7 @@ impl Header {
             disk.read(slot.offset / SECTOR as u64, &mut split)?;
             let key = VolumeKey(unlock(&mut split, &with));
             if self.accepts(&key)? {
-                return Ok(key);
+                return Ok((slot.number, key));
             }
         }
         Err(result)
@@ -258,7 +286,7 @@ pub fn format<D: Disk>(
             block: SECTOR as u32,
         },
     };
-    let text = metadata.write((SMALLEST - BINARY) as u64, LENGTH - 2 * SMALLEST as u64);
+    let text = metadata.text();
     let mut data = vec![0; SMALLEST];
     let place = data[BINARY..].get_mut(..text.len());
     place
@@ -311,7 +339,7 @@ fn read_copy<D: Disk>(disk: &mut D, offset: usize) -> Result<Option<Vec<u8>>, Er
     Ok((data[CHECKSUM_AT..][..HASH] == expected).then_some(data))
 }
 
-fn write_copy<D: Disk>(
+pub(crate) fn write_copy<D: Disk>(
     disk: &mut D,
     data: &mut [u8],
     is_second: bool,
@@ -340,7 +368,7 @@ fn checksum(data: &[u8]) -> [u8; HASH] {
 }
 
 /// Cresce a ogni modifica.
-fn epoch(data: &[u8]) -> u64 {
+pub(crate) fn epoch(data: &[u8]) -> u64 {
     number(data, EPOCH_AT)
 }
 

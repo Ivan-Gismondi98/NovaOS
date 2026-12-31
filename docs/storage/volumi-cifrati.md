@@ -33,6 +33,14 @@ Una frase non cifra i dati: apre la chiave che li cifra. Si può quindi avere pi
 
 Dettagli nella [decisione 0357](../decisions/0357-installazione-cifrata.md).
 
+## Cambiare la frase
+
+Nella schermata dell'accensione, **Cambia la frase** chiede quella attuale e due volte quella nuova, poi apre i dati. Chi l'ha dimenticata scrive al suo posto la chiave di recupero, che resta valida. I dati non si riscrivono, e se il computer si spegne a metà vale la frase di prima o già quella nuova. **Chi ha una copia del disco fatta prima del cambio la apre ancora con la frase vecchia.** Dettagli nella [decisione 0400](../decisions/0400-cambio-della-frase-e-riparazione.md).
+
+Se il computer non si avvia, il [supporto](../boot/supporto.md) apre i documenti con la frase o con la chiave di recupero, li copia e li corregge.
+
+RustySecurity, in **Protezioni**, dice se il disco è cifrato.
+
 ## Uso della libreria
 
 ```rust
@@ -41,7 +49,7 @@ let key = header.unlock(&mut disk, phrase, max_memory)?;
 let volume = EncryptedDisk::new(disk, &header, &key)?;
 ```
 
-`EncryptedDisk` è un `Disk` come gli altri: filesystem e servizi non sanno che sotto i dati sono cifrati. `Header::repair` riscrive l'intestazione rovinata, se l'altra è intera.
+`EncryptedDisk` è un `Disk` come gli altri: filesystem e servizi non sanno che sotto i dati sono cifrati. `Header::repair` riscrive l'intestazione rovinata, se l'altra è intera. `Header::replace` cambia una frase.
 
 ## Provarlo con Linux
 
@@ -63,8 +71,7 @@ QEMU simula anche le istruzioni AES, quindi i primi due valori dicono solo che l
 ## Che cosa manca
 
 - I dischi esterni cifrati.
-- Riparare o copiare documenti cifrati dal supporto di installazione.
 - Cifrare un sistema già installato: va reinstallato.
 - Le istruzioni AES dei processori ARM64.
-- Aggiungere, cambiare e togliere una frase.
+- Cambiare la chiave di recupero, e avere più di una frase.
 - La revisione di un esperto: fino ad allora è sperimentale.

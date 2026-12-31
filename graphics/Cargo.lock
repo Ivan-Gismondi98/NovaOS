@@ -1907,11 +1907,13 @@ version = "0.0.0"
 dependencies = [
  "nova-display-client",
  "nova-display-protocol",
+ "nova-encrypted-volume",
  "nova-file-protocol",
  "nova-identity-client",
  "nova-rt",
  "nova-supervision",
  "nova-ui",
+ "zeroize",
 ]
 
 [[package]]
