@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cargo, Cursor, EventKind, KeyboardLayout, Message, Modifiers, Phase, Pointing, Scale,
-    ScreenInfo, Size, TransparencyCost,
+    Button, Cargo, Cursor, EventKind, KeyboardLayout, Load, Message, Modifiers, Phase, Pointing,
+    Scale, ScreenInfo, Size, TransparencyCost,
 };
 use nova_icons::IconStore;
 use nova_preferences::appearance::resolve;
@@ -12,7 +12,7 @@ use nova_renderer::{Area, Background, Retained, VelloEngine};
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, TextStyle, Theme, ThemeError, themes};
 use nova_ui_core::{
     Action, Command, EditCommand, Frame, Interaction, Key, Layer, Motion, Narrator, Point, Rect,
-    SemanticNode, TextMeasurer, UiEvent, WidgetId,
+    SemanticNode, TextEdit, TextMeasurer, UiEvent, WidgetId,
 };
 
 use crate::input::{self, Transfer};
@@ -45,6 +45,10 @@ pub enum ClipboardRequest {
     CopyBriefly(String),
     /// Il testo va consegnato a [`View::paste`].
     Paste,
+    /// Ciò che l'utente ha trascinato su un altro programma.
+    Give(String),
+    /// Ciò che l'utente ha trascinato qui, da consegnare a [`View::paste`].
+    Receive,
 }
 
 /// Clic vicini nel tempo e nello spazio.
@@ -89,6 +93,16 @@ pub struct Pinch {
     pub to: Point,
     /// Posto del componente.
     pub bounds: Rect,
+}
+
+/// Testo scelto di un campo, premuto con il mouse: se si sposta lo trascina.
+struct Lifted {
+    field: WidgetId,
+    start: Point,
+    /// Dove va il cursore se era un clic.
+    position: usize,
+    has_moved: bool,
+    is_out: bool,
 }
 
 /// Componente premuto, che si può trascinare.
@@ -231,6 +245,12 @@ pub trait Application {
         None
     }
 
+    /// Ciò che l'utente ha lasciato sulla finestra di un altro programma, se [`Self::cargo`] lo permette: per
+    /// [`Cargo::files`] un percorso per riga, a partire dalla cartella dei documenti.
+    fn cargo_content(&mut self) -> Option<String> {
+        None
+    }
+
     /// Ciò che è stato lasciato fuori dalla finestra è finito nel Cestino della scrivania: spetta all'applicazione
     /// eliminarlo.
     fn discarded(&mut self) {}
@@ -354,6 +374,11 @@ pub struct View {
     touch: Option<Touch>,
     fingers: Option<Fingers>,
     dragging: Option<Dragging>,
+    lifted: Option<Lifted>,
+    /// Dove passa un testo di un altro programma, se qui si può lasciare.
+    landing: Option<Point>,
+    /// Risposta, ancora da inviare, a ciò che passa sopra alla finestra.
+    answer: Option<bool>,
     size: Option<(Size, Scale)>,
     /// Immagine della finestra. Assente quando è tutta da ridisegnare.
     picture: Option<Retained>,
@@ -396,6 +421,9 @@ impl View {
             touch: None,
             fingers: None,
             dragging: None,
+            lifted: None,
+            landing: None,
+            answer: None,
             size: None,
             picture: None,
             frame: None,
@@ -658,6 +686,7 @@ impl View {
                 if self.touch.is_none() {
                     self.send(app, UiEvent::PointerMoved(self.pointer));
                     self.extend_selection(app);
+                    self.move_lifted(app);
                     self.move_drag(app, self.pointer, DRAG_SLOP);
                 }
             }
@@ -675,11 +704,16 @@ impl View {
                     // Il rilascio precedente può essere andato perso.
                     self.cancel_drag(app);
                     let clicks = self.count_clicks(time);
+                    if clicks == 1 && self.lift(app) {
+                        self.send(app, UiEvent::PointerPressed(self.pointer));
+                        return;
+                    }
                     self.press(app, self.pointer, clicks);
                     self.start_drag(app, self.pointer, |_| true);
                 } else {
                     self.drop_dragged(app, self.pointer);
                     self.send(app, UiEvent::PointerReleased(self.pointer));
+                    self.drop_lifted(app);
                 }
             }
             EventKind::Scrolled { amount, .. } => {
@@ -697,6 +731,25 @@ impl View {
                 position,
             } => self.touch(app, finger, phase, point(position)),
             EventKind::CargoOut(load) => self.set_out(app, load.is_some()),
+            EventKind::CargoWanted => {
+                let content = self.lifted_text(app).or_else(|| app.cargo_content());
+                self.clipboard = content.map(ClipboardRequest::Give);
+            }
+            EventKind::CargoOver { load, position } => {
+                let at = point(position);
+                let can_land = load == Load::Text && self.can_write_at(app, at);
+                self.land_at(can_land.then_some(at));
+            }
+            EventKind::CargoLeft => {
+                self.landing = None;
+                self.answer = None;
+            }
+            EventKind::CargoLanded => {
+                if let Some(at) = self.landing.take() {
+                    self.write_at(app, at);
+                    self.clipboard = Some(ClipboardRequest::Receive);
+                }
+            }
             EventKind::CargoDiscarded => {
                 app.discarded();
                 self.frame = None;
@@ -867,7 +920,7 @@ impl View {
     /// Il mouse premuto in un campo si è spostato.
     fn extend_selection(&mut self, app: &mut dyn Application) {
         let at = self.pointer;
-        let Some(id) = self.interaction.pressed() else {
+        let Some(id) = self.interaction.pressed().filter(|_| self.lifted.is_none()) else {
             return;
         };
         // Finché non si allontana, il clic scelto con due o tre pressioni vale ancora.
@@ -967,15 +1020,146 @@ impl View {
         }
     }
 
+    /// Il mouse è premuto sul testo scelto di un campo: spostandosi lo trascina, invece di sceglierne un altro.
+    fn lift(&mut self, app: &dyn Application) -> bool {
+        let at = self.pointer;
+        let focus = self.interaction.focus();
+        self.frame(app);
+        let Some(frame) = &self.frame else {
+            return false;
+        };
+        let place = frame.text_at(at, &self.engine);
+        self.lifted = place.and_then(|(field, position)| {
+            let edit = frame.edit(field).filter(|edit| !edit.is_secret())?;
+            let selection = edit.selection();
+            // Al bordo del testo scelto l'utente può volerne scegliere altro.
+            let is_inside = selection.start < position && position < selection.end;
+            (focus == Some(field) && is_inside).then_some(Lifted {
+                field,
+                start: at,
+                position,
+                has_moved: false,
+                is_out: false,
+            })
+        });
+        self.lifted.is_some()
+    }
+
+    fn move_lifted(&mut self, app: &mut dyn Application) {
+        let at = self.pointer;
+        let slop = self.pointing.allowed(DRAG_SLOP);
+        let Some(lifted) = &mut self.lifted else {
+            return;
+        };
+        let distance = (at.x - lifted.start.x).hypot(at.y - lifted.start.y);
+        if !lifted.has_moved && distance > slop {
+            lifted.has_moved = true;
+            self.clicks = None;
+            self.send(app, UiEvent::PointerLeft);
+            self.send(app, UiEvent::PointerMoved(at));
+        }
+    }
+
+    /// Il testo che l'utente sta trascinando.
+    fn lifted_text(&mut self, app: &dyn Application) -> Option<String> {
+        let field = self
+            .lifted
+            .as_ref()
+            .filter(|lifted| lifted.has_moved)?
+            .field;
+        let text = self.frame(app)?.edit(field)?.selected();
+        (!text.is_empty()).then(|| text.into())
+    }
+
+    /// Dentro alla finestra il testo si sposta nello stesso campo, e si copia negli altri.
+    fn drop_lifted(&mut self, app: &mut dyn Application) {
+        let text = self.lifted_text(app);
+        let Some(lifted) = self.lifted.take() else {
+            return;
+        };
+        let field = lifted.field;
+        if !lifted.has_moved {
+            let command = EditCommand::Move(Motion::To(lifted.position));
+            self.act(app, Action::Edit(field, command));
+            return;
+        }
+        let Some(text) = text.filter(|_| !lifted.is_out) else {
+            return;
+        };
+        let at = self.pointer;
+        self.frame(app);
+        let Some(frame) = &self.frame else {
+            return;
+        };
+        let place = frame.text_at(at, &self.engine);
+        let selection = frame.edit(field).map(TextEdit::selection);
+        if let (Some((target, position)), Some(selection)) = (place, selection)
+            && target == field
+        {
+            if (selection.start..=selection.end).contains(&position) {
+                return;
+            }
+            let removed = if position > selection.end {
+                selection.len()
+            } else {
+                0
+            };
+            self.act(app, Action::Edit(field, EditCommand::Delete));
+            let place = Motion::To(position - removed);
+            self.act(app, Action::Edit(field, EditCommand::Move(place)));
+            self.pasting = Some(field);
+        } else if self.can_write_at(app, at) {
+            self.write_at(app, at);
+        }
+        self.paste(app, &text);
+    }
+
+    /// In questo punto c'è un campo, o una griglia, che riceve un testo.
+    fn can_write_at(&mut self, app: &dyn Application, at: Point) -> bool {
+        if let Some(id) = self.under(app, at)
+            && self.grid_cell(app, id, at).is_some()
+        {
+            return true;
+        }
+        self.frame
+            .as_ref()
+            .is_some_and(|frame| frame.text_at(at, &self.engine).is_some())
+    }
+
+    /// Porta qui il cursore, come un clic, per il testo che sta per arrivare.
+    fn write_at(&mut self, app: &mut dyn Application, at: Point) {
+        self.press(app, at, 1);
+        self.send(app, UiEvent::PointerReleased(at));
+        self.pasting = self.interaction.focus();
+    }
+
+    fn land_at(&mut self, landing: Option<Point>) {
+        if landing.is_some() != self.landing.is_some() {
+            self.answer = Some(landing.is_some());
+        }
+        self.landing = landing;
+    }
+
+    /// Risposta da dare al servizio, se è cambiata, su ciò che passa sopra alla finestra.
+    pub fn take_answer(&mut self) -> Option<bool> {
+        self.answer.take()
+    }
+
     /// Ciò che può uscire dalla finestra in questo momento.
     #[must_use]
     pub fn cargo(&self, app: &dyn Application) -> Option<Cargo> {
+        if self.lifted.as_ref().is_some_and(|lifted| lifted.has_moved) {
+            return Some(Cargo::text());
+        }
         let dragging = self.dragging.as_ref()?;
         dragging.has_moved.then(|| app.cargo(dragging.source))?
     }
 
     /// Il servizio grafico dice se è uscito.
     fn set_out(&mut self, app: &mut dyn Application, is_out: bool) {
+        if let Some(lifted) = &mut self.lifted {
+            lifted.is_out = is_out;
+        }
         if let Some(dragging) = &mut self.dragging
             && dragging.has_moved
         {
@@ -987,12 +1171,13 @@ impl View {
 
     /// Vero se c'era un trascinamento.
     fn cancel_drag(&mut self, app: &mut dyn Application) -> bool {
+        let was_lifted = self.lifted.take().is_some_and(|lifted| lifted.has_moved);
         let was_moving = self.dragging.take().is_some_and(|drag| drag.has_moved);
         if was_moving {
             app.drag(Drag::Cancelled);
             self.frame = None;
         }
-        was_moving
+        was_moving || was_lifted
     }
 
     fn under(&mut self, app: &dyn Application, at: Point) -> Option<WidgetId> {
@@ -1339,6 +1524,13 @@ impl View {
             return cursor;
         }
         let at = self.pointer;
+        if self.lifted.as_ref().is_some_and(|lifted| lifted.has_moved) {
+            return if self.can_write_at(app, at) {
+                Cursor::Arrow
+            } else {
+                Cursor::Forbidden
+            };
+        }
         let hit = self.frame(app).and_then(|frame| frame.hit_test(at));
         if hit.is_some_and(|hit| hit.edits) {
             Cursor::Text

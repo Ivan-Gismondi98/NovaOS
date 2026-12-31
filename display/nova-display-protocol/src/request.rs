@@ -170,6 +170,15 @@ pub enum Request {
     /// Rimette negli appunti uno di quei testi e lo incolla nell'ultima finestra usata, che riprende la tastiera, come se
     /// l'utente premesse Ctrl+V. Spetta alla scrivania. Un testo che non c'è più non si incolla.
     PasteCopy(u32),
+    /// Questa finestra riceverebbe, o no, ciò che l'utente le sta trascinando sopra. Risponde a
+    /// [`crate::EventKind::CargoOver`], e vale finché non cambia. Senza, non riceve nulla.
+    AcceptCargo(WindowId, bool),
+    /// Consegna ciò che l'utente ha trascinato via: un testo UTF-8 lungo questi byte. Handle: la memoria condivisa che lo
+    /// contiene, leggibile. Risponde a [`crate::EventKind::CargoWanted`]: altrimenti non ha effetto.
+    GiveCargo(u32),
+    /// Legge ciò che l'utente ha lasciato su una finestra del programma, una volta sola. Handle: la memoria condivisa in
+    /// cui scriverlo. Effetto: [`crate::EventKind::Pasted`], con zero se non c'è nulla.
+    ReadCargo,
 }
 
 impl Request {
@@ -183,6 +192,8 @@ impl Request {
                 | Self::CopyBriefly(_)
                 | Self::Paste
                 | Self::Capture(_)
+                | Self::GiveCargo(_)
+                | Self::ReadCargo
         ))
     }
 
@@ -283,6 +294,16 @@ impl Request {
                 put(&number.to_le_bytes());
                 31
             }
+            Self::AcceptCargo(window, is_accepted) => {
+                put(&window.0.to_le_bytes());
+                put(&[u8::from(*is_accepted)]);
+                32
+            }
+            Self::GiveCargo(length) => {
+                put(&length.to_le_bytes());
+                33
+            }
+            Self::ReadCargo => 34,
             Self::Describe(window, text) => {
                 put(&window.0.to_le_bytes());
                 put(text.as_bytes());
@@ -352,6 +373,10 @@ impl Request {
             (31, &[a, b, c, d]) => {
                 return Some(Self::PasteCopy(u32::from_le_bytes([a, b, c, d])));
             }
+            (33, &[a, b, c, d]) => {
+                return Some(Self::GiveCargo(u32::from_le_bytes([a, b, c, d])));
+            }
+            (34, []) => return Some(Self::ReadCargo),
             (18, []) => return Some(Self::DescribeScreens),
             (29, [0]) => return Some(Self::TakeCargo(Destination::Dock)),
             (29, [1]) => return Some(Self::TakeCargo(Destination::Trash)),
@@ -401,6 +426,7 @@ impl Request {
             }
             (15, []) => Some(Self::TakeKeyboard(window)),
             (22, _) => Some(Self::ShowPreviews(window, Previews::decode(rest)?)),
+            (32, &[is_accepted @ 0..=1]) => Some(Self::AcceptCargo(window, is_accepted == 1)),
             (28, []) => Some(Self::Carry(window, None)),
             (28, _) => Some(Self::Carry(window, Some(Cargo::decode(rest)?))),
             (24, _) => Some(Self::Describe(window, Speech::decode(rest)?)),
@@ -475,6 +501,11 @@ mod tests {
             Request::SwitchKeyboard,
             Request::ListCopies,
             Request::PasteCopy(u32::MAX - 6),
+            Request::AcceptCargo(WINDOW, true),
+            Request::AcceptCargo(WINDOW, false),
+            Request::GiveCargo(u32::MAX),
+            Request::ReadCargo,
+            Request::Carry(WINDOW, Some(Cargo::text())),
             Request::Copy(u32::MAX),
             Request::CopyBriefly(7),
             Request::Paste,

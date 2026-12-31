@@ -7,6 +7,7 @@
 //! Gli eventi si elaborano quando il programma legge o attende: finché calcola senza farlo, la sua finestra non risponde.
 
 use alloc::collections::VecDeque;
+use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec;
@@ -18,10 +19,11 @@ use nova_display_client::{
     Area, Clipboard, Display, Door, EVENTS_LENGTH, Error, EventKind, MAX_CLIPBOARD, Operation,
     Size, Window, WindowId,
 };
-use nova_display_protocol::Request;
+use nova_display_protocol::{Load, Request};
 use nova_linux_abi::Errno;
 use nova_linux_wayland::{Action, Rect, Server};
 
+use crate::dialogs::DOCUMENTS;
 use crate::files::{ENDED, HUNG_UP, INPUT, OUTPUT, Open};
 use crate::shared::MemoryFile;
 use crate::sockets::Waited;
@@ -72,12 +74,24 @@ struct State {
     windows: Vec<Shown>,
     /// Eventi arrivati mentre si attendevano gli appunti.
     postponed: VecDeque<(WindowId, EventKind)>,
-    /// Testi che il programma sta copiando, da quale sorgente e se sono password.
-    copied: Vec<(Rc<Open>, u32, bool)>,
+    /// Testi che il programma sta copiando, o ha trascinato via, e da quale sorgente.
+    copied: Vec<(Rc<Open>, u32, Purpose)>,
     /// Testi che il programma sta incollando, e quanti byte ha già ricevuto.
-    pasted: Vec<(Rc<Open>, Vec<u8>, usize)>,
+    pasted: Vec<(Rc<Open>, Rc<[u8]>, usize)>,
+    /// Ciò che l'utente ha lasciato per ultimo su una finestra: il programma può chiederlo più volte.
+    dropped: Rc<[u8]>,
     /// Il servizio grafico non c'è più.
     is_over: bool,
+}
+
+/// A che cosa serve un testo del programma.
+#[derive(Clone, Copy)]
+enum Purpose {
+    Copy,
+    /// Una password: gli appunti la dimenticano presto.
+    CopyBriefly,
+    /// L'utente lo ha lasciato su un'altra applicazione.
+    Give,
 }
 
 struct Shown {
@@ -91,16 +105,26 @@ struct Shown {
 }
 
 impl Screen {
-    pub(crate) fn open(door: &Door, windowed: &Windowed) -> Result<Self, Errno> {
+    /// Con `sees_documents` l'utente può trascinare i propri documenti sulle finestre del programma.
+    pub(crate) fn open(
+        door: &Door,
+        windowed: &Windowed,
+        sees_documents: bool,
+    ) -> Result<Self, Errno> {
         let channel = door.open().map_err(|_| Errno::Refused)?;
+        let mut server = Server::default();
+        if sees_documents {
+            server.take_files();
+        }
         Ok(Self(Rc::new(RefCell::new(State {
             windowed: windowed.clone(),
             display: Rc::new(Display(channel)),
-            server: Server::default(),
+            server,
             windows: Vec::new(),
             postponed: VecDeque::new(),
             copied: Vec::new(),
             pasted: Vec::new(),
+            dropped: Rc::default(),
             is_over: false,
         }))))
     }
@@ -247,9 +271,12 @@ impl State {
                 None => self.clipboard(),
             };
             match text {
-                Ok(text) => self.pasted.push((file, text, 0)),
+                Ok(text) => self.pasted.push((file, text.into(), 0)),
                 Err(_) => self.is_over = true,
             }
+        }
+        while let Some(file) = self.server.take_drop() {
+            self.pasted.push((file, Rc::clone(&self.dropped), 0));
         }
         self.move_texts();
         for shown in &mut self.windows {
@@ -271,6 +298,11 @@ impl State {
     /// solo il proprio flusso, e non farebbe arrivare gli eventi.
     fn clipboard(&mut self) -> Result<Vec<u8>, Error> {
         let clipboard = Clipboard::request(&self.display)?;
+        self.answer(&clipboard)
+    }
+
+    /// Attende la risposta del servizio a una di queste richieste.
+    fn answer(&mut self, clipboard: &Clipboard) -> Result<Vec<u8>, Error> {
         let end = nova_rt::now() + PATIENCE;
         let mut buffer = [0; EVENTS_LENGTH];
         loop {
@@ -300,7 +332,7 @@ impl State {
             |main| Rc::clone(&main.borrow().display),
         );
         // Quando il programma chiude il file, il testo è completo.
-        for (file, source, is_secret) in self
+        for (file, source, purpose) in self
             .copied
             .extract_if(.., |(file, ..)| Rc::strong_count(file) == 1)
         {
@@ -310,14 +342,17 @@ impl State {
                 self.is_over |= file.read(0, &mut text).is_err();
             }
             let text = String::from_utf8_lossy(&text);
-            let copy = if is_secret {
-                Clipboard::copy_briefly
-            } else {
-                Clipboard::copy
+            let send = match purpose {
+                Purpose::Copy => Clipboard::copy,
+                Purpose::CopyBriefly => Clipboard::copy_briefly,
+                Purpose::Give => Clipboard::give,
             };
             // Un testo troppo lungo non si copia.
-            self.is_over |= !text.is_empty() && copy(&display, &text).is_err();
-            self.server.finish_copy(source);
+            self.is_over |= !text.is_empty() && send(&display, &text).is_err();
+            match purpose {
+                Purpose::Give => self.server.finish_give(source),
+                _ => self.server.finish_copy(source),
+            }
         }
         self.pasted.retain_mut(|(file, text, sent)| {
             while *sent < text.len() {
@@ -333,6 +368,16 @@ impl State {
             false
         });
         is_new
+    }
+
+    /// Chiede al programma il testo di una sorgente.
+    fn collect(&mut self, source: u32, purpose: Purpose) {
+        let Ok(file) = MemoryFile::new().map(Open::in_memory) else {
+            self.is_over = true;
+            return;
+        };
+        self.server.collect(source, Rc::clone(&file));
+        self.copied.push((file, source, purpose));
     }
 
     fn execute(&mut self, action: Action) -> Result<(), Error> {
@@ -372,12 +417,25 @@ impl State {
                 }
             }
             Action::Copy { source, is_secret } => {
-                let Ok(file) = MemoryFile::new().map(Open::in_memory) else {
-                    self.is_over = true;
-                    return Ok(());
+                let purpose = if is_secret {
+                    Purpose::CopyBriefly
+                } else {
+                    Purpose::Copy
                 };
-                self.server.collect(source, Rc::clone(&file));
-                self.copied.push((file, source, is_secret));
+                self.collect(source, purpose);
+            }
+            Action::Give(source) => self.collect(source, Purpose::Give),
+            Action::Carry(id, cargo) => display.send(&Request::Carry(id, cargo), None)?,
+            Action::Accept(id, is_accepted) => {
+                display.send(&Request::AcceptCargo(id, is_accepted), None)?;
+            }
+            Action::Receive(load) => {
+                let request = Clipboard::receive(display)?;
+                let content = self.answer(&request)?;
+                self.dropped = match load {
+                    Load::Files => addresses(&content).into(),
+                    _ => content.into(),
+                };
             }
             Action::SetCursor(id, cursor) => {
                 display.send(&Request::SetCursor(id, cursor), None)?;
@@ -394,6 +452,26 @@ impl State {
         }
         Ok(())
     }
+}
+
+/// Indirizzi dei documenti, come li vede il programma, da percorsi scritti uno per riga.
+fn addresses(paths: &[u8]) -> Vec<u8> {
+    let mut addresses = Vec::new();
+    for path in paths.split(|byte| *byte == b'\n') {
+        if path.is_empty() {
+            continue;
+        }
+        addresses.extend(b"file://");
+        for byte in [DOCUMENTS, b"/", path].concat() {
+            if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+                addresses.push(byte);
+            } else {
+                addresses.extend(format!("%{byte:02X}").bytes());
+            }
+        }
+        addresses.extend(b"\r\n");
+    }
+    addresses
 }
 
 impl Shown {

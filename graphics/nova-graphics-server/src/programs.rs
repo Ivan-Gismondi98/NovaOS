@@ -321,6 +321,32 @@ impl Program {
                     }
                 }
             }
+            (Request::GiveCargo(length), Some(memory)) => {
+                let length = length as usize;
+                let memory = SharedMemory(memory).map(false).map_err(|_| Reason::Wrong)?;
+                if length > MAX_CLIPBOARD || length > memory.length() {
+                    return Err(Reason::Wrong);
+                }
+                let read = || {
+                    let mut text = vec![0; length];
+                    memory.read(0, &mut text);
+                    text
+                };
+                windows
+                    .give_cargo(self.client, read)
+                    .map_err(|_| Reason::Wrong)?;
+            }
+            (Request::ReadCargo, Some(memory)) => {
+                let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;
+                let write = |text: &[u8]| {
+                    if text.len() <= memory.length() {
+                        memory.write(0, text);
+                    }
+                };
+                windows
+                    .read_cargo(self.client, write)
+                    .map_err(|_| Reason::Wrong)?;
+            }
             (Request::Capture(screen), Some(memory)) => {
                 let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;
                 let is_accepted = windows

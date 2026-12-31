@@ -777,7 +777,9 @@ fn a_program_that_does_not_read_loses_only_its_input() {
         [
             EventKind::PointerLeft,
             EventKind::Focused(false),
-            EventKind::Focused(true)
+            EventKind::Focused(true),
+            // E che non gli passa più nulla sopra.
+            EventKind::CargoLeft,
         ]
     );
     manager.text('è');
@@ -3149,6 +3151,129 @@ fn the_lock_and_other_programs_stop_what_is_carried() {
         cargo_events(&mut manager, &mut desktop, &mut program),
         (both.clone(), both)
     );
+}
+
+/// Eventi di una finestra su ciò che un altro programma le trascina sopra, o che le si chiede.
+fn passing(manager: &mut WindowManager, program: &mut Program) -> Vec<EventKind> {
+    let is_passing = |kind: &EventKind| {
+        matches!(
+            kind,
+            EventKind::CargoOver { .. }
+                | EventKind::CargoLeft
+                | EventKind::CargoLanded
+                | EventKind::CargoWanted
+        )
+    };
+    let events = program.take(manager, 1);
+    events.into_iter().filter(is_passing).collect()
+}
+
+#[test]
+fn another_window_receives_only_what_the_user_drops_on_it() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut source = Program::new(&mut manager);
+    let from = source.show(&mut manager, 1);
+    let mut target = Program::new(&mut manager);
+    let to = target.show(&mut manager, 1);
+    // Il bordo in alto a sinistra della prima resta scoperto.
+    let start = at(from.x + 2, from.y + 2);
+    let end = at(to.right() - 5, to.bottom() - 5);
+    let over = |load| {
+        let position = at(to.width - 5, to.height - 5);
+        EventKind::CargoOver { load, position }
+    };
+    let carry = |cargo| Request::Carry(WindowId(1), cargo);
+    let accept = |is_accepted| Request::AcceptCargo(WindowId(1), is_accepted);
+    let begin = |manager: &mut WindowManager, source: &mut Program, cargo| {
+        manager.pointer_moved(start, NOW);
+        manager.pointer_button(Button::Primary, true, NOW);
+        source.ask(manager, &carry(Some(cargo)));
+        manager.pointer_moved(end, NOW);
+    };
+    let release = |manager: &mut WindowManager| manager.pointer_button(Button::Primary, false, NOW);
+    let unread = || panic!("nessuno lo attende");
+
+    // Ciò che è solo per la scrivania, o per le finestre dello stesso programma, non si annuncia.
+    let folder = Cargo::named(Load::Folder, "Viaggi").unwrap();
+    for cargo in [folder, Cargo::items(), Cargo::private()] {
+        begin(&mut manager, &mut source, cargo);
+        target.ask(&mut manager, &accept(true));
+        release(&mut manager);
+        assert_eq!(passing(&mut manager, &mut target), []);
+        assert_eq!(passing(&mut manager, &mut source), []);
+    }
+
+    // Senza una risposta non passa nulla.
+    begin(&mut manager, &mut source, Cargo::text());
+    assert_eq!(manager.cursor(), Cursor::Forbidden);
+    release(&mut manager);
+    let expected = [over(Load::Text), EventKind::CargoLeft];
+    assert_eq!(passing(&mut manager, &mut target), expected);
+    assert_eq!(passing(&mut manager, &mut source), []);
+    assert_eq!(manager.give_cargo(source.client, unread), Ok(()));
+
+    // Accettato: chi parte lo consegna dopo il rilascio, e una sola finestra lo legge una volta.
+    begin(&mut manager, &mut source, Cargo::text());
+    target.ask(&mut manager, &accept(true));
+    assert_eq!(manager.cursor(), Cursor::Arrow);
+    assert_eq!(manager.give_cargo(source.client, unread), Ok(()));
+    release(&mut manager);
+    assert_eq!(passing(&mut manager, &mut target), [over(Load::Text)]);
+    let wanted = [EventKind::CargoWanted];
+    assert_eq!(passing(&mut manager, &mut source), wanted);
+    assert_eq!(manager.give_cargo(target.client, unread), Ok(()));
+    let read = |manager: &mut WindowManager, client| {
+        let mut text = Vec::new();
+        let write = |content: &[u8]| text.extend(content);
+        assert_eq!(manager.read_cargo(client, write), Ok(()));
+        String::from_utf8(text).unwrap()
+    };
+    assert_eq!(read(&mut manager, target.client), "");
+    let sender = source.client;
+    let give = |manager: &mut WindowManager| manager.give_cargo(sender, || b"testo".into());
+    assert_eq!(give(&mut manager), Ok(()));
+    assert_eq!(manager.give_cargo(source.client, unread), Ok(()));
+    assert_eq!(passing(&mut manager, &mut target), [EventKind::CargoLanded]);
+    assert_eq!(read(&mut manager, source.client), "");
+    assert_eq!(read(&mut manager, desktop.client), "");
+    assert_eq!(read(&mut manager, target.client), "testo");
+    assert_eq!(read(&mut manager, target.client), "");
+
+    // Annullato, poi interrotto dal blocco dello schermo prima della consegna e prima della lettura.
+    source.ask(&mut manager, &carry(None));
+    begin(&mut manager, &mut source, Cargo::files());
+    target.ask(&mut manager, &accept(true));
+    source.ask(&mut manager, &carry(None));
+    release(&mut manager);
+    let expected = [over(Load::Files), EventKind::CargoLeft];
+    assert_eq!(passing(&mut manager, &mut target), expected);
+    for is_given in [false, true] {
+        begin(&mut manager, &mut source, Cargo::text());
+        target.ask(&mut manager, &accept(true));
+        release(&mut manager);
+        if is_given {
+            assert_eq!(give(&mut manager), Ok(()));
+        }
+        manager.lock();
+        assert_eq!(give(&mut manager), Ok(()));
+        assert_eq!(read(&mut manager, target.client), "");
+        manager.unlock();
+    }
+
+    // Un testo errato, o la finestra che si chiude.
+    begin(&mut manager, &mut source, Cargo::text());
+    target.ask(&mut manager, &accept(true));
+    release(&mut manager);
+    let wrong = manager.give_cargo(source.client, || vec![0xff]);
+    assert_eq!(wrong, Err(Violation));
+    begin(&mut manager, &mut source, Cargo::text());
+    target.ask(&mut manager, &accept(true));
+    target.ask(&mut manager, &Request::Close(WindowId(1)));
+    passing(&mut manager, &mut source);
+    release(&mut manager);
+    assert_eq!(passing(&mut manager, &mut source), []);
 }
 
 /// Barra, dock e finestra 1, che è a schermo intero.

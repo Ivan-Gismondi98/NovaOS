@@ -536,7 +536,8 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         installed(second, None),
     ];
     for name in [TOOLS, WINDOWS] {
-        if state.applications().favorites() == [name] {
+        let mut favorites = state.applications().favorites().iter();
+        if favorites.any(|favorite| favorite == name) {
             all.push(Installed {
                 permissions: services.declared(name),
                 ..installed(name, None)
@@ -650,6 +651,15 @@ fn exchange(
         Some(ClipboardRequest::Paste) => {
             let write = |text: &[u8]| found = Some(String::from_utf8_lossy(text).into_owned());
             desk.windows.paste(client, write).map_err(failed)?;
+        }
+        Some(ClipboardRequest::Give(text)) => {
+            desk.windows
+                .give_cargo(client, || text.into_bytes())
+                .map_err(failed)?;
+        }
+        Some(ClipboardRequest::Receive) => {
+            let write = |text: &[u8]| found = Some(String::from_utf8_lossy(text).into_owned());
+            desk.windows.read_cargo(client, write).map_err(failed)?;
         }
         None => {}
     }
@@ -1085,9 +1095,20 @@ impl Session {
                 }
                 if let Some(foreign) = &mut running.picture.foreign {
                     foreign.handle(event);
+                    let (requests, request) = foreign.take_requests();
+                    for request in requests {
+                        self.desk.request(running.client, &request)?;
+                    }
+                    if let Some(text) = exchange(&mut self.desk, running.client, request)? {
+                        foreign.receive(&text);
+                    }
                     continue;
                 }
                 running.picture.view.handle(&mut *running.app, event);
+                if let Some(is_accepted) = running.picture.view.take_answer() {
+                    let request = Request::AcceptCargo(running.picture.window, is_accepted);
+                    self.desk.request(running.client, &request)?;
+                }
                 let request = running.picture.view.take_clipboard_request();
                 if let Some(text) = exchange(&mut self.desk, running.client, request)? {
                     running.picture.view.paste(&mut *running.app, &text);
@@ -2016,6 +2037,30 @@ impl Session {
         let from = self.inside(from)?;
         let (x, y) = self.inside(to)?;
         self.lift_from(from, Target::Place(x, y), name)
+    }
+
+    /// Punto dello schermo di un componente dell'applicazione in uso, a sinistra dove comincia il testo di un campo.
+    pub(crate) fn place_in(&mut self, role: Role, label: &str) -> Outcome<(i32, i32)> {
+        let bounds = self.bounds_in(role, label)?;
+        /// Dopo l'icona, dentro la prima parola.
+        const TEXT: f32 = 50.0;
+        let x = bounds.x + TEXT.min(bounds.width / 2.0);
+        Ok((x as i32, bounds.center().y as i32))
+    }
+
+    /// Trascina tra due punti dello schermo, e guarda prima di rilasciare.
+    pub(crate) fn drag_across(
+        &mut self,
+        from: (i32, i32),
+        (x, y): (i32, i32),
+        name: &str,
+    ) -> Outcome {
+        self.lift_from(from, Target::Place(x, y), name)
+    }
+
+    /// Punto dello schermo, dato quello dentro la finestra in uso.
+    pub(crate) fn place_inside(&mut self, place: (i32, i32)) -> Outcome<(i32, i32)> {
+        self.inside(place)
     }
 
     /// Lo stesso con un dito, che poi si alza.

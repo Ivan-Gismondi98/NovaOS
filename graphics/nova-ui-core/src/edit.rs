@@ -159,7 +159,8 @@ impl TextEdit {
         !self.is_secret && is_rtl(&self.text)
     }
 
-    fn selection(&self) -> Range<usize> {
+    /// Parte del testo selezionata, vuota dove si trova il cursore se non ce n'è.
+    pub fn selection(&self) -> Range<usize> {
         self.caret.min(self.anchor)..self.caret.max(self.anchor)
     }
 

@@ -501,6 +501,20 @@ impl Files {
         self.selected().map(|item| item.path.clone()).collect()
     }
 
+    /// Questi elementi, uno per riga, a partire dalla cartella dei documenti. `None` se uno sta altrove.
+    fn document_paths(&self, paths: &[PathBuf]) -> Option<String> {
+        let mut lines = String::new();
+        for path in paths {
+            let path = path.strip_prefix(&self.root).ok()?.to_str()?;
+            if path.is_empty() || path.contains('\n') {
+                return None;
+            }
+            lines.push_str(path);
+            lines.push('\n');
+        }
+        (!lines.is_empty()).then_some(lines)
+    }
+
     fn say(&mut self, message: impl Into<String>) {
         self.message = Some(message.into());
         self.has_failed = false;
@@ -1541,7 +1555,8 @@ impl Application for Files {
         self.can_drag(id)
     }
 
-    /// Una cartella dei documenti può entrare nel dock. Il resto può solo finire nel Cestino.
+    /// Una cartella dei documenti può entrare nel dock. Gli altri documenti può riceverli un programma che li vede. Ciò
+    /// che sta su un disco esterno può solo finire nel Cestino.
     fn cargo(&self, _source: WidgetId) -> Option<Cargo> {
         self.dragged.as_ref()?;
         let mut selected = self.selected();
@@ -1551,7 +1566,17 @@ impl Application for Files {
         };
         let folder = folder.and_then(Path::to_str);
         let folder = folder.and_then(|path| Cargo::named(Load::Folder, path));
-        Some(folder.unwrap_or_else(Cargo::items))
+        Some(
+            folder.unwrap_or_else(|| match self.document_paths(&self.paths()) {
+                Some(_) => Cargo::files(),
+                None => Cargo::items(),
+            }),
+        )
+    }
+
+    fn cargo_content(&mut self) -> Option<String> {
+        self.dragged.as_ref()?;
+        self.document_paths(&self.paths())
     }
 
     fn discarded(&mut self) {
