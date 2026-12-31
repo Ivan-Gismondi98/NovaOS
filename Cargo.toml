@@ -84,6 +84,7 @@ members = [
     "drivers/nova-usb-storage",
     "drivers/nova-virtio",
     "drivers/nova-xhci",
+    "intelligence/nova-advisor",
     "intelligence/nova-intelligence",
     "intelligence/nova-intelligence-protocol",
     "kernel/nova-abi",

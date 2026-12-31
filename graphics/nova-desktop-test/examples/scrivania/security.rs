@@ -1,7 +1,7 @@
 //! Protezioni e registro di RustySecurity. Le operazioni passate sono quelle che `tools/nova-dev` scrive sul disco, le
 //! ultime quelle che il sistema registra durante la prova.
 
-use nova_audit_log::Record;
+use nova_audit_log::{MAX_LINES, Record};
 use nova_update_protocol::Versions;
 use rusty_security::{Computer, Entry, Facts, Firewall, Refusal, Viewer};
 
@@ -17,8 +17,6 @@ const STARTED: [(&str, &str, &str); 6] = [
     ("identita", "account-creato", "anna"),
     ("identita", "account-creato", "luca"),
 ];
-/// Operazioni di ogni lettura.
-const LINES: usize = 12;
 
 pub(crate) struct Protections {
     viewer: Viewer,
@@ -102,7 +100,14 @@ impl Computer for Protections {
         if is_restart {
             self.left = self.lines.len();
         }
-        let first = self.left.saturating_sub(LINES);
+        // Come il servizio: quante righe intere stanno in un messaggio.
+        let mut room = MAX_LINES;
+        let first = self.lines[..self.left].iter().rposition(|line| {
+            let rest = room.checked_sub(line.len() + 1);
+            room = rest.unwrap_or_default();
+            rest.is_none()
+        });
+        let first = first.map_or(0, |last| last + 1);
         let lines = self.lines[first..self.left].iter().rev();
         self.left = first;
         let records = lines.map(|line| Record::parse(line.as_bytes()));

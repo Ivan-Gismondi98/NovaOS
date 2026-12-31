@@ -2,7 +2,7 @@
 
 use core::ops::RangeInclusive;
 
-use nova_abi::{Call, CallError, START_VERSION, StartHeader};
+use nova_abi::{Call, CallError, START_VERSION, StartHeader, WITH_DESCENDANTS};
 
 pub use nova_abi::{Limits, MANY_THREADS, Outcome, Priority, Profile, Usage};
 
@@ -154,6 +154,11 @@ impl Process {
     /// Chiede di fermarlo, senza attendere.
     pub fn stop(&self) -> Result<(), CallError> {
         simple(Call::Stop, self.0.raw(), 0).map(drop)
+    }
+
+    /// Come [`Self::stop`], anche per i programmi avviati da lui, e da quelli a loro volta. Vale anche se lui è già finito.
+    pub fn stop_all(&self) -> Result<(), CallError> {
+        simple(Call::Stop, self.0.raw(), WITH_DESCENDANTS).map(drop)
     }
 
     /// Esito, o `None` se è ancora attivo.

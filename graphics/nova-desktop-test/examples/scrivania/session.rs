@@ -2929,6 +2929,17 @@ impl Session {
         self.settle()
     }
 
+    /// Un'applicazione lavora senza sosta per tutti questi secondi.
+    pub(crate) fn stay_busy(&mut self, name: &'static str, seconds: u32) -> Outcome {
+        self.measures.set_busy(name);
+        self.line(&format!("riposa {seconds}"));
+        // Ogni volta passano almeno otto secondi finti.
+        for _ in 0..seconds.div_ceil(8) {
+            self.settle()?;
+        }
+        Ok(())
+    }
+
     /// La rete è già protetta come nella sessione precedente.
     pub(crate) fn protect(&self) -> Outcome {
         let result = self.services.protect();

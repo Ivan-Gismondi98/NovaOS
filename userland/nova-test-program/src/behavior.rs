@@ -177,6 +177,8 @@ behaviors! {
     SpinThreads,
     /// Avvia i programmi indicati, che lavorano sempre come un suo thread, finché riceve un messaggio.
     SpinWithPrograms,
+    /// Avvia sé stesso con un argomento minore di uno. Con zero avvia di continuo programmi, altrimenti finisce subito.
+    Descend,
     /// Avvia thread e programmi finché il kernel lo consente: l'argomento è il limite atteso.
     Multiply,
     /// Chiama il kernel con numeri e argomenti scelti a caso. L'argomento comprende il seme.

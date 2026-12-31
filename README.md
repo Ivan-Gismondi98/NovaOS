@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
+**Totale: `███░░░░░░░` 39% fatto, 61% da fare.**
 
-Su 364 voci, 8 sono complete, 290 funzionano solo in QEMU e 66 sono da fare.
+Su 364 voci, 8 sono complete, 291 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -54,7 +54,7 @@ Su 364 voci, 8 sono complete, 290 funzionano solo in QEMU e 66 sono da fare.
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
-| 17 | AI facoltativa | `█░░░░░░░░░` 16% | 0 | 3 | 6 | 6 | non iniziata |
+| 17 | AI facoltativa | `██░░░░░░░░` 22% | 0 | 4 | 5 | 6 | non iniziata |
 | 18 | ARM64 | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
@@ -840,7 +840,13 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 
 **Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,3 a 2,5 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Di un documento legge solo l'inizio, e solo se è testo semplice. Serve un processore con AVX2.
 
-**Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md)
+**Consigli, anche con l'AI spenta:** RustyMonitor e RustySecurity dicono che cosa conviene fare quando la memoria manca, un'applicazione lavora senza sosta o qualcuno sbaglia molte password. Sono regole fisse, mostrano i numeri da cui vengono e non cambiano nulla da sole.
+
+![RustyMonitor in NOVA OS: il consiglio su un'applicazione che lavora senza sosta](docs/design/prototipo/nova-os-consigli.jpg)
+
+*Schermata reale in QEMU.*
+
+**Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md), [regole dei consigli](docs/decisions/0358-consigli-con-regole-fisse.md)
 <!-- fine area: intelligenza -->
 
 ## Direzione visiva

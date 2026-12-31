@@ -1294,6 +1294,10 @@ name = "nova-abi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-advisor"
+version = "0.0.0"
+
+[[package]]
 name = "nova-app"
 version = "0.4.0"
 dependencies = [
@@ -2973,6 +2977,7 @@ name = "rusty-monitor"
 version = "0.0.0"
 dependencies = [
  "nova-abi",
+ "nova-advisor",
  "nova-app-client",
  "nova-app-manifest",
  "nova-app-protocol",
@@ -3000,6 +3005,7 @@ dependencies = [
 name = "rusty-security"
 version = "0.0.0"
 dependencies = [
+ "nova-advisor",
  "nova-app-client",
  "nova-audit-log",
  "nova-display-client",

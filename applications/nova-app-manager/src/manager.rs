@@ -326,6 +326,15 @@ fn open_entrance(
     display.and_then(|_| Entrance::new(program)).unzip()
 }
 
+/// Ferma un'applicazione e i programmi che ha avviato, come i comandi di un terminale: senza di lei nessuno li vedrebbe più.
+fn stop(child: &Child) -> io::Result<()> {
+    let process = process::Process(ManuallyDrop::into_inner(handle(child)?));
+    let result = process.stop_all();
+    // Appartiene ancora a `child`.
+    mem::forget(process);
+    result.map_err(|error| io::Error::other(format!("{error:?}")))
+}
+
 /// Su NOVA OS l'identificativo di un processo è il numero del suo handle, che resta del processo.
 fn handle(child: &Child) -> io::Result<ManuallyDrop<Handle>> {
     let handle = Handle::from_raw(child.id().into());
@@ -654,12 +663,12 @@ impl Manager {
     fn stop_all(&mut self) {
         if let Some(mut chooser) = self.chooser.take() {
             // Può essere già finita.
-            let _ = chooser.child.kill();
+            let _ = stop(&chooser.child);
             let _ = chooser.child.wait();
         }
         for running in &mut self.running {
             // Può essere già finita.
-            let _ = running.child.kill();
+            let _ = stop(&running.child);
             let _ = running.child.wait();
         }
         // I canali verso i servizi si sono chiusi con le finestre. Ciò che scrivono sul disco deve arrivare in fondo.
@@ -791,7 +800,7 @@ impl Manager {
                 let mut running = self.running.iter_mut();
                 let running = running.find(|running| running.id == id);
                 let running = running.ok_or(Refusal::NotFound)?;
-                running.child.kill().map_err(|_| Refusal::Unavailable)?;
+                stop(&running.child).map_err(|_| Refusal::Unavailable)?;
                 running.is_stopped = true;
                 Ok(Reply::Done)
             }

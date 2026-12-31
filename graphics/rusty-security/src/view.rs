@@ -1,5 +1,6 @@
 //! Aspetto della finestra.
 
+use nova_advisor::{About, Advice, Weight};
 use nova_ui::core::{Align, ButtonStyle, Layer, Length, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
@@ -13,6 +14,8 @@ pub(crate) const SECTION: WidgetId = WidgetId::new("sezione");
 pub(crate) const CONTENT: WidgetId = WidgetId::new("contenuto");
 pub(crate) const PASSWORD: WidgetId = WidgetId::new("password");
 pub(crate) const UNLOCK: WidgetId = WidgetId::new("apri");
+/// Mostra nel registro ciò di cui parla un consiglio.
+pub(crate) const SHOW: WidgetId = WidgetId::new("mostra");
 pub(crate) const FILTER: WidgetId = WidgetId::new("filtro");
 pub(crate) const SEARCH: WidgetId = WidgetId::new("cerca");
 pub(crate) const REFRESH: WidgetId = WidgetId::new("aggiorna");
@@ -33,6 +36,7 @@ impl Security {
             .width(Length::Fill);
         let (name, content) = match (self.section, &self.log) {
             (Section::Protections, _) => ("Protezioni", self.show_protections()),
+            (Section::Advice, _) => ("Consigli", self.show_advice()),
             (Section::Log, Some(log)) => ("Registro", self.show_log(log)),
             (Section::Log, None) => ("Registro", self.show_unlock(theme)),
         };
@@ -51,6 +55,64 @@ impl Security {
     fn show_protections(&self) -> Vec<Node> {
         let list = protections::list(&self.facts);
         list.into_iter().map(show_protection).collect()
+    }
+
+    fn show_advice(&self) -> Vec<Node> {
+        let advice = (0..).zip(&self.advice);
+        let mut nodes: Vec<_> = advice.map(|advice| self.show_one(advice)).collect();
+        if nodes.is_empty() {
+            nodes.push(Node::paragraph("Niente da segnalare.", TextRole::Body));
+        }
+        let source = match (&self.log, self.viewer) {
+            (Some(_), _) => {
+                "Vengono dalle protezioni e dagli ultimi sette giorni del registro. Sono regole fisse, senza intelligenza artificiale, e non cambiano nulla da sole."
+            }
+            (None, Some(Viewer::Other)) => {
+                "Vengono dalle protezioni. Accessi e servizi interrotti li può controllare solo un amministratore, con il registro."
+            }
+            (None, _) => {
+                "Vengono dalle protezioni. Apri il registro per controllare anche accessi e servizi interrotti."
+            }
+        };
+        nodes.push(Node::paragraph(source, TextRole::Caption));
+        nodes
+    }
+
+    fn show_one(&self, (index, advice): (u32, &Advice)) -> Node {
+        let reason = match advice.date {
+            Some(_) => {
+                let date = text::date(advice.date, self.utc_quarters);
+                format!("{} L'ultima volta: {date}.", advice.reason)
+            }
+            None => advice.reason.clone(),
+        };
+        let mut nodes = vec![
+            Node::paragraph(advice.title.as_str(), TextRole::Heading),
+            Node::paragraph(advice.text.as_str(), TextRole::Body),
+            Node::paragraph(reason, TextRole::Caption),
+        ];
+        if advice.about == About::Log {
+            nodes.push(Node::row([
+                Node::button(
+                    SHOW.item(index),
+                    "Mostra nel registro",
+                    ButtonStyle::Secondary,
+                ),
+                Node::spacer().height(Length::Content),
+            ]));
+        }
+        let icon = match advice.weight {
+            Weight::Now => "shield",
+            Weight::Useful | Weight::Known => "info",
+        };
+        Node::row([
+            Node::icon(icon, 24.0),
+            Node::column(nodes).gap(base::SPACE_2).width(Length::Fill),
+        ])
+        .gap(base::SPACE_3)
+        .padding(base::SPACE_3)
+        .width(Length::Fill)
+        .surface(Surface::Card)
     }
 
     fn show_unlock(&self, theme: &ResolvedTheme) -> Vec<Node> {

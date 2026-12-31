@@ -14,6 +14,7 @@ Mostra quanto lavorano il computer e ogni applicazione aperta, e permette di fer
 | Memoria | Quanta è in uso, negli ultimi due minuti e rispetto a quella disponibile per i programmi |
 | Memoria per le applicazioni | Normale, scarsa o quasi piena: quanto resta alla sessione, non a tutto il computer |
 | Elenco | Ogni applicazione aperta, poi «Scrivania» e «Sistema», in ordine di nome, processore o memoria |
+| Consigli | Che cosa conviene fare, se qualcosa non va |
 | Ferma… | Chiude subito l'applicazione scelta, dopo una conferma |
 
 - I numeri si aggiornano ogni due secondi. Finché manca la seconda misura compare «…».
@@ -26,7 +27,14 @@ Mostra quanto lavorano il computer e ogni applicazione aperta, e permette di fer
 - Prima conviene chiuderla dalla sua finestra: così può chiedere se salvare. RustyMonitor lo ricorda.
 - La domanda dice che ciò che non è salvato va perso. Invio da solo sceglie di non fermare nulla.
 - La scrivania, il sistema e RustyMonitor stesso non si possono fermare da qui.
+- Si fermano anche i programmi che l'applicazione ha avviato, come i comandi di RustyTerminal.
 - Chi ha fermato un'applicazione non riceve l'avviso che si è interrotta.
+
+## Consigli
+
+![RustyMonitor in NOVA OS: un'applicazione lavora senza sosta, e il consiglio dice che cosa si può fare](../design/prototipo/nova-os-consigli.jpg)
+
+Compaiono quando la memoria manca, quando un'applicazione o tutto il computer lavorano senza sosta per un minuto, o quando la memoria di un'applicazione cresce senza pause per due. Ognuno dice da quali numeri viene e **non cambia nulla da solo**: «Mostra l'applicazione» la sceglie nell'elenco. Sono regole fisse, senza intelligenza artificiale: i motivi e le soglie sono nella [decisione 0358](../decisions/0358-consigli-con-regole-fisse.md).
 
 ## Memoria quasi piena
 
@@ -44,6 +52,7 @@ Per mostrare i nomi legge le cartelle dei programmi, senza poterle modificare: s
 
 - **Su Linux:** somme e percentuali, ordine, applicazioni che finiscono durante la domanda, testo al 200%.
 - **In QEMU, scenario `monitor`:** due utenti aprono RustyMonitor, uno con il mouse e uno con il tocco. Il primo ferma un'applicazione e la vede sparire. I numeri non si confrontano, perché cambiano a ogni avvio.
+- **In QEMU, scenario `consigli`:** un comando senza fine nel terminale occupa un processore. Dopo un minuto arriva il consiglio, che porta all'applicazione, e l'utente la ferma.
 - **In QEMU, scenario `memoria-piena`:** finestre aperte finché arriva la notifica.
 - **In QEMU, scenario `servizi`:** il kernel comunica tempo e memoria di un programma solo a chi possiede il suo handle. Il tempo cresce mentre lavora, e la memoria cresce e torna indietro con quella che chiede.
 

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nova-abi = { path = "../../kernel/nova-abi" }
+nova-advisor = { path = "../../intelligence/nova-advisor" }
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-ui = { path = "../nova-ui" }
 
