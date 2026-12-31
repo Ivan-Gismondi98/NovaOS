@@ -27,6 +27,7 @@ pub(crate) fn check() -> io::Result<()> {
     exchange()?;
     use_calls_together()?;
     use_files_together()?;
+    use_one_position()?;
     go_on_while_writing()?;
     wake_and_change()?;
 
@@ -242,6 +243,56 @@ fn use_files_together() -> io::Result<()> {
         .collect();
     assert_eq!(lines, expected);
     fs::remove_file("in-comune")
+}
+
+/// La posizione di un file avanza una volta sola per ogni chiamata, anche quando richiede molte attese del disco.
+fn use_one_position() -> io::Result<()> {
+    /// Per il servizio dei file sono molte richieste, e non un numero intero.
+    const PIECE: usize = 500_000;
+    let is_over = Arc::new(AtomicUsize::new(0));
+    let other = Arc::clone(&is_over);
+    // Con un thread solo le chiamate attendono in un altro modo.
+    let other = builder().spawn(move || {
+        while other.load(Ordering::Acquire) == 0 {
+            thread::sleep(Duration::from_millis(1));
+        }
+    })?;
+    let content: Vec<u8> = (0..4 * PIECE).map(|index| (index / 7) as u8 | 1).collect();
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open("a-pezzi")?;
+    // La copia ha la stessa posizione.
+    let mut copy = file.try_clone()?;
+    for (index, piece) in content.chunks(PIECE).enumerate() {
+        let file = if index % 2 == 0 { &mut file } else { &mut copy };
+        assert_eq!(file.write(piece)?, PIECE);
+        assert_eq!(file.stream_position()?, ((index + 1) * PIECE) as u64);
+    }
+    assert!(fs::read("a-pezzi")? == content);
+    // Letture a pezzi, con una che finisce prima.
+    file.rewind()?;
+    let mut part = vec![0; PIECE + 10_000];
+    for index in 0..4 {
+        let start = index * part.len();
+        let end = content.len().min(start + part.len());
+        assert_eq!(copy.read(&mut part)?, end - start);
+        assert!(part[..end - start] == content[start..end]);
+        assert_eq!(file.stream_position()?, end as u64);
+    }
+    // In fondo, a pezzi, dopo un'altra scrittura con una posizione propria.
+    file.write_all_at(&content[..PIECE], 0)?;
+    let mut end = File::options().append(true).open("a-pezzi")?;
+    for piece in content.chunks(PIECE) {
+        assert_eq!(end.write(piece)?, PIECE);
+    }
+    assert_eq!(end.stream_position()?, 2 * content.len() as u64);
+    assert!(fs::read("a-pezzi")? == [&content[..], &content[..]].concat());
+    is_over.store(1, Ordering::Release);
+    other.join().unwrap();
+    println!("Posizione dei file provata");
+    fs::remove_file("a-pezzi")
 }
 
 /// Mentre un thread attende il disco gli altri proseguono.
