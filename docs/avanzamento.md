@@ -454,7 +454,7 @@ Peso 6, non iniziata.
 - QEMU, `intelligenza`: permessi e riservatezza dell'AI
 - QEMU, `riordino`: automazioni
 - da fare: AI nel cloud, facoltativa
-- da fare: strumenti per sviluppatori
+- QEMU, `kit`: strumenti per sviluppatori
 - da fare: edizione AI Integrated
 
 ## Fase 18: ARM64

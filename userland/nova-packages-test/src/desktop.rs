@@ -23,6 +23,7 @@ use crate::session::{TIMEOUT, administer, install, service};
 const COUNTER: &str = "contatore";
 const RECORDER: &str = "registratore";
 const COLORS: &str = "colori";
+const QUESTIONS: &str = "domande";
 /// Applicazione che usa la rete.
 const CONNECTED: &str = "collegata";
 /// Codice con cui finisce l'applicazione `breve`.
@@ -207,7 +208,7 @@ fn run_kit() {
     let packages = Packages(service(nova_package_client::SERVICE));
     let administrator = administer(&identity, &packages);
     let installer = administrator.installer(TIMEOUT).unwrap();
-    for name in [COUNTER, RECORDER, COLORS] {
+    for name in [COUNTER, RECORDER, COLORS, QUESTIONS] {
         install(&administrator, &installer, name).unwrap();
     }
     println!("Pacchetti del kit installati");
@@ -220,6 +221,8 @@ fn run_kit() {
         (RECORDER, Some(Resource::Microphone)),
         (COLORS, None),
         (COLORS, Some(Resource::Screen)),
+        (QUESTIONS, None),
+        (QUESTIONS, Some(Resource::Intelligence)),
     ] {
         if let Some(permission) = permission {
             allow(&mut applications, name, permission);

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 40% fatto, 60% da fare.**
 
-Su 364 voci, 8 sono complete, 293 funzionano solo in QEMU e 63 sono da fare.
+Su 364 voci, 8 sono complete, 294 funzionano solo in QEMU e 62 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -54,7 +54,7 @@ Su 364 voci, 8 sono complete, 293 funzionano solo in QEMU e 63 sono da fare.
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
-| 17 | AI facoltativa | `███░░░░░░░` 33% | 0 | 6 | 3 | 6 | non iniziata |
+| 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `██░░░░░░░░` 27% | 0 | 6 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
@@ -829,6 +829,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - Il programma che esegue il modello rinuncia a file, rete e avvio di altri programmi prima della prima risposta. Poi controlla che ogni tentativo fallisca, altrimenti non risponde.
 - **NOVA Assistant** esegue comandi scritti in italiano: apre applicazioni e impostazioni e cerca tra i documenti, anche ad AI spenta. Le domande le passa al modello. Dalle risposte del modello non parte mai nulla: al massimo compare un pulsante.
 - «Riordina la cartella Viaggi» mostra **l'elenco esatto** degli spostamenti, per tipo o per mese. I file si spostano solo dopo la conferma, nulla si elimina, e «Annulla» li riporta dov'erano.
+- Un'applicazione creata con il [kit](docs/development/kit-applicazioni.md) può fare domande al modello, se l'utente lo permette. Non riceve i dati dell'utente, e le sue domande non si ricordano.
 - Quando si spegne, la memoria torna libera. Lo fa anche da solo, dopo due minuti senza domande.
 
 ![Impostazioni di NOVA OS: l'intelligenza artificiale accesa risponde a una domanda](docs/design/prototipo/nova-os-intelligenza.jpg)
@@ -842,6 +843,10 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 ![RustyFiles in NOVA OS: l'elenco di un riordino da confermare](docs/design/prototipo/nova-os-riordino.jpg)
 
 *Schermata reale in QEMU.*
+
+![Finestra «Domande» su NOVA OS, prima senza il permesso e poi con la risposta del modello](docs/development/kit-domande.jpg)
+
+*Schermata reale in QEMU: il modello `domanda` del kit, con il modello linguistico minuscolo delle prove.*
 
 **Consigli, anche con l'AI spenta:** RustyMonitor e RustySecurity dicono che cosa conviene fare quando la memoria manca, un'applicazione lavora senza sosta o qualcuno sbaglia molte password. Sono regole fisse, mostrano i numeri da cui vengono e non cambiano nulla da sole.
 
