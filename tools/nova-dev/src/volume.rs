@@ -373,7 +373,7 @@ fn install_browser(
     } else {
         copy_fake_engine(&target)?;
     }
-    if script != Script::Real {
+    if !matches!(script, Script::Real | Script::BrowserReal) {
         // Mai nel sistema da usare: con questa autorità chiunque potrebbe mettersi al posto di un sito.
         fs::write(
             folder.join("autorita-di-prova.der"),
@@ -1618,6 +1618,7 @@ pub(crate) fn create_desktop(
         Script::Browser
         | Script::BrowserSites
         | Script::BrowserPasswords
+        | Script::BrowserReal
         | Script::BrowserVideo => ENGINE,
         Script::Craft(index) => crafts::space(index),
         Script::ClaudeCode => claude_code::SPACE,
@@ -1849,6 +1850,7 @@ fn prepare_desktop<'a>(
         Script::Browser
         | Script::BrowserSites
         | Script::BrowserPasswords
+        | Script::BrowserReal
         | Script::BrowserVideo
         | Script::BrowserFaults
         | Script::BrowserHistory

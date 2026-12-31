@@ -252,6 +252,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "browser"
         | "browser-siti"
         | "browser-password"
+        | "browser-veri"
         | "browser-video"
         | "browser-guasti"
         | "browser-cronologia"
