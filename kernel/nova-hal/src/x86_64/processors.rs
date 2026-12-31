@@ -77,7 +77,7 @@ pub(crate) fn is_controller(id: u32) -> bool {
     id < 0xff
 }
 
-fn others() -> impl Iterator<Item = usize> {
+fn others() -> impl Iterator<Item = usize> + Clone {
     let online = ONLINE.load(Ordering::SeqCst) & !(1 << processor_index());
     (0..MAX_PROCESSORS).filter(move |index| online & (1 << index) != 0)
 }
@@ -94,22 +94,27 @@ pub fn wake_processor(index: usize) {
 /// abbiano fatto. Serve dopo aver tolto una mappa o un permesso, prima di riusare la memoria.
 ///
 /// Gli altri rispondono a un interrupt oppure mentre attendono un blocco. Perciò un processore non
-/// deve mai attendere a lungo con gli interrupt disabilitati, se non dentro [`crate::Lock`].
+/// deve mai attendere a lungo con gli interrupt disabilitati, se non dentro [`crate::Lock`]. Chi la chiama
+/// con gli interrupt abilitati li riceve anche durante l'attesa, e nel frattempo può cambiare processore.
 pub fn flush_all_processors() {
     let enabled = disable_interrupts();
     flush_local();
     let request = REQUESTED.fetch_add(1, Ordering::SeqCst) + 1;
-    for index in others() {
+    let others = others();
+    for index in others.clone() {
         interrupts::send(controller_of(index), u32::from(interrupts::FLUSH));
     }
-    for index in others() {
-        while COMPLETED[index].load(Ordering::Acquire) < request {
-            // Un altro processore può attendere questo nello stesso momento.
-            serve_requests();
+    restore_interrupts(enabled);
+    for index in others {
+        // Un processore che si ferma non risponde, e scarta tutto quando torna attivo.
+        while COMPLETED[index].load(Ordering::Acquire) < request && is_online(index) {
+            if !enabled {
+                // Un altro processore può attendere questo nello stesso momento.
+                serve_requests();
+            }
             hint::spin_loop();
         }
     }
-    restore_interrupts(enabled);
 }
 
 /// Esegue le richieste degli altri processori. Va chiamata con gli interrupt disabilitati.

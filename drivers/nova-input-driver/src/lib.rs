@@ -35,7 +35,8 @@ pub const MANIFEST: Manifest<'_> = Manifest {
         },
     ]),
     memory_access: true,
-    is_realtime: false,
+    // Un tasto letto tardi si nota, e troppi in attesa si perdono.
+    is_realtime: true,
     pages: 200,
     // Un touchpad può impiegare due secondi a prepararsi.
     response_limit: 5000,

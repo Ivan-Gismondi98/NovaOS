@@ -47,7 +47,7 @@ I dati letti possono essere sbagliati, soprattutto in una macchina virtuale: gui
 
 - `nova_hal::Lock` protegge i dati condivisi. Mentre attende, risponde alle richieste degli altri processori.
 - Fuori da `Lock` non si attende un altro processore con gli interrupt disabilitati.
-- Una pagina torna all'allocatore solo dopo che tutti hanno scartato le traduzioni.
+- Una pagina torna all'allocatore solo dopo che tutti hanno scartato le traduzioni. Chi attende le risposte senza tenere un blocco continua a ricevere gli interrupt.
 - I messaggi sulla seriale non si mescolano; un panic scrive senza attendere gli altri.
 
 ## Prove

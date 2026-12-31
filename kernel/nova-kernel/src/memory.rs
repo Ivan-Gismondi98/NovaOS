@@ -22,13 +22,14 @@ use core::{mem, ptr, slice};
 use nova_abi::{DEFAULT_STACK_PAGES, MAX_SHARED_PAGES, PLACED_END, PLACED_START, PlacedAccess};
 use nova_acpi::Nodes;
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
-use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
+use nova_hal::{Access, AddressSpace, Cache, Guard, Lock, MapError, PAGE_SIZE};
 use nova_iommu::Tables;
 use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_words};
 use nova_speculation::{barrier, confine};
 
 use crate::device::Control;
 use crate::object::{ContentWriter, SharedMemory, SharedPages};
+use crate::sync::Mutex;
 use crate::{boot_screen, entry, heap, processors};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
@@ -465,6 +466,52 @@ pub(crate) struct UserSpace {
     pages_shared: BTreeMap<u64, PlacedPages>,
 }
 
+/// Memoria di un processo in esecuzione, i cui thread la possono usare e cambiare insieme.
+///
+/// Aggiungere, togliere o cambiare una zona grande richiede tempo, e con [`Lock`] intanto gli interrupt attendono:
+/// tastiera, suono e ogni altro thread si fermerebbero. Perciò si lavora su [`PART`] pagine alla volta e tra una parte e
+/// l'altra il blocco si libera. Chi cambia le zone tiene però il turno dall'inizio alla fine, così nessun altro può
+/// riusare, togliere o copiare una zona a metà. Senza turno si può solo leggere, scrivere e occupare pagine prenotate.
+pub(crate) struct ProcessMemory {
+    turn: Mutex<()>,
+    space: Lock<UserSpace>,
+}
+
+/// Pagine cambiate senza lasciare il blocco.
+const PART: u64 = 64;
+
+/// Divide un intervallo in parti di [`PART`] pagine, l'ultima anche più corta.
+fn parts(range: &Range<u64>) -> impl Iterator<Item = Range<u64>> + use<> {
+    const LENGTH: u64 = PART * PAGE_SIZE;
+    let Range { start, end } = *range;
+    (start..end)
+        .step_by(LENGTH as usize)
+        .map(move |start| start..end.min(start.saturating_add(LENGTH)))
+}
+
+/// Pagine tolte a un programma, che un processore può ancora ricordare.
+struct Removed {
+    frames: [u64; PART as usize],
+    count: usize,
+    /// Quante contano nel limite del programma.
+    pages: usize,
+}
+
+impl Default for Removed {
+    fn default() -> Self {
+        Self {
+            frames: [0; PART as usize],
+            count: 0,
+            pages: 0,
+        }
+    }
+}
+
+/// Rende disponibili pagine che nessun processore può più usare.
+fn release_all(frames: &[u64]) {
+    with(|memory| frames.iter().for_each(|frame| memory.release(*frame)));
+}
+
 /// Memoria condivisa che un processo non usa più.
 pub(crate) type Released = Vec<Arc<SharedPages>>;
 
@@ -559,11 +606,12 @@ impl ContiguousPages {
 
 impl Drop for ContiguousPages {
     fn drop(&mut self) {
-        with(|memory| {
-            for page in 0..self.pages as u64 {
-                memory.release(self.start + page * PAGE_SIZE);
-            }
-        });
+        for part in parts(&self.range()) {
+            with(|memory| {
+                part.step_by(PAGE_SIZE as usize)
+                    .for_each(|page| memory.release(page));
+            });
+        }
         self.budget.give_back(self.pages);
     }
 }
@@ -639,7 +687,8 @@ impl SparsePages {
 
 impl Drop for SparsePages {
     fn drop(&mut self) {
-        let mut table = self.0.lock();
+        // Nessuno la usa più: con un blocco gli interrupt attenderebbero che ogni pagina sia tornata libera.
+        let table = self.0.get_mut();
         if let Some(root) = table.root.take() {
             table.release(root, SPARSE_LEVELS);
         }
@@ -744,6 +793,11 @@ const MAX_PLACED_PAGES: usize = 4096;
 
 const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 
+const STACK_ACCESS: Access = Access {
+    user: true,
+    ..Access::READ_WRITE
+};
+
 /// Parte alta di uno stack occupata subito: quasi tutti i thread non vanno oltre.
 const READY_STACK: u64 = DEFAULT_STACK_PAGES as u64 * PAGE_SIZE;
 
@@ -763,6 +817,328 @@ fn placed_access(access: PlacedAccess) -> Access {
         execute: access.execute,
         user: access != PlacedAccess::default(),
         ..Access::READ
+    }
+}
+
+impl ProcessMemory {
+    pub(crate) fn new(space: UserSpace) -> Self {
+        Self {
+            turn: Mutex::new(()),
+            space: Lock::new(space),
+        }
+    }
+
+    /// Per operazioni brevi, che non cambiano le zone.
+    pub(crate) fn lock(&self) -> Guard<'_, UserSpace> {
+        self.space.lock()
+    }
+
+    /// Aggiunge memoria leggibile e scrivibile, a un indirizzo scelto dal kernel.
+    pub(crate) fn add(&self, length: u64) -> Result<u64, MemoryError> {
+        let _turn = self.turn.lock();
+        let start = self.space.lock().ranges.allocate(length)?;
+        let range = start..start + length;
+        if let Err(error) = self.map(&range) {
+            self.space.lock().ranges.free(start, length)?;
+            return Err(error);
+        }
+        Ok(start)
+    }
+
+    /// Restituisce memoria ottenuta con [`Self::add`], anche solo in parte. Il risultato è memoria di altri, da eliminare
+    /// senza tenere blocchi.
+    pub(crate) fn remove(&self, start: u64, length: u64) -> Result<Released, MemoryError> {
+        let _turn = self.turn.lock();
+        let invalid = MemoryError::Range(RangeError::Invalid);
+        let end = start.checked_add(length).ok_or(invalid)?;
+        let range = start..end;
+        if end <= PLACED_END {
+            self.check_placed(&range)?;
+            if self.space.lock().pages_shared.len() >= MAX_PLACED_PAGES {
+                // Toglierne solo il centro ne crea una in più.
+                return Err(MemoryError::OutOfFrames);
+            }
+            self.unmap(&range);
+            return Ok(self.space.lock().forget_pages(range));
+        }
+        {
+            let mut space = self.space.lock();
+            let shared = space.mappings.iter().position(|mapping| {
+                mapping.range == range && matches!(mapping.owner, Owner::Memory { .. })
+            });
+            if let Some(index) = shared {
+                space.ranges.free(start, length)?;
+                // La memoria si elimina solo dopo aver tolto le pagine.
+                let mapping = space.mappings.swap_remove(index);
+                space.unmap_shared_pages(&mapping.range);
+                drop(space);
+                drop(mapping);
+                return Ok(Vec::new());
+            }
+            if length == 0
+                || !(start | length).is_multiple_of(PAGE_SIZE)
+                || start < space.area.start
+                || end > space.area.end
+                || space
+                    .mappings
+                    .iter()
+                    .any(|mapping| mapping.range.start < end && start < mapping.range.end)
+            {
+                return Err(invalid);
+            }
+        }
+        // Prima di cambiare qualcosa: dopo, le due operazioni devono riuscire entrambe.
+        for part in parts(&range) {
+            let space = self.space.lock();
+            let mut pages = part.step_by(PAGE_SIZE as usize);
+            if !pages.all(|page| space.translate(page).is_some()) {
+                return Err(MemoryError::Map(MapError::NotMapped));
+            }
+        }
+        // Gli indirizzi si possono riusare solo quando finisce il turno.
+        self.space.lock().ranges.free(start, length)?;
+        self.unmap(&range);
+        Ok(Vec::new())
+    }
+
+    /// Aggiunge memoria azzerata a un indirizzo scelto dal programma. Le pagine si occupano al primo uso, che
+    /// termina il programma se sono finite: qui si rifiuta solo ciò che non potrebbe mai avere.
+    pub(crate) fn place(
+        &self,
+        start: u64,
+        length: u64,
+        access: PlacedAccess,
+    ) -> Result<(), MemoryError> {
+        let _turn = self.turn.lock();
+        {
+            let space = self.space.lock();
+            space.check_place(start, length)?;
+            let limit = space.budget.as_ref().map_or(0, |budget| budget.limit());
+            if length / PAGE_SIZE > limit as u64 {
+                return Err(MemoryError::OutOfFrames);
+            }
+        }
+        self.reserve(&(start..start + length), placed_access(access))
+    }
+
+    /// Aggiunge una parte di memoria condivisa a indirizzi scelti dal programma, dalla pagina `first` in poi.
+    pub(crate) fn place_pages(
+        &self,
+        pages: &Arc<SharedPages>,
+        first: u64,
+        range: Range<u64>,
+        access: PlacedAccess,
+        can_write: bool,
+    ) -> Result<(), MemoryError> {
+        let _turn = self.turn.lock();
+        let length = range.end.saturating_sub(range.start);
+        self.space.lock().check_place(range.start, length)?;
+        let writer = can_write.then(|| pages.writer()).flatten();
+        let last = first.checked_add(length / PAGE_SIZE);
+        if last.is_none_or(|last| last > MAX_SHARED_PAGES)
+            || access.write && writer.is_none()
+            // Ciò che si esegue non deve più cambiare, nemmeno per mano di un altro processo.
+            || access.execute && pages.writer().is_some()
+        {
+            return Err(MemoryError::Map(MapError::Permissions));
+        }
+        for part in parts(&range) {
+            let space = self.space.lock();
+            let found = space.space.as_ref().ok_or(MemoryError::OutOfFrames)?;
+            if found.next_page(part.start, part.end).is_some() {
+                return Err(MemoryError::Map(MapError::AlreadyMapped));
+            }
+        }
+        let part = PlacedPages {
+            end: range.end,
+            pages: Arc::clone(pages),
+            first,
+            writer,
+        };
+        {
+            let mut space = self.space.lock();
+            if space.pages_shared.len() >= MAX_PLACED_PAGES {
+                return Err(MemoryError::OutOfFrames);
+            }
+            // Prima delle pagine: un altro thread che ne usa una appena prenotata deve trovare questo contenuto, non
+            // una pagina azzerata.
+            space.pages_shared.insert(range.start, part);
+        }
+        let result = self.reserve(&range, placed_access(access));
+        if result.is_err() {
+            let part = self.space.lock().pages_shared.remove(&range.start);
+            drop(part);
+        }
+        result
+    }
+
+    /// Cambia i permessi di memoria ottenuta con [`Self::place`].
+    pub(crate) fn protect(
+        &self,
+        start: u64,
+        length: u64,
+        access: PlacedAccess,
+    ) -> Result<(), MemoryError> {
+        let _turn = self.turn.lock();
+        let range = start..start.saturating_add(length);
+        self.check_placed(&range)?;
+        // Quella condivisa non diventa scrivibile senza il diritto, né eseguibile finché qualcuno la può cambiare.
+        if access.execute || access.write {
+            let space = self.space.lock();
+            let mut parts = space.pages_shared.range(..range.end).rev();
+            let mut parts = parts.by_ref().take_while(|(_, part)| part.end > start);
+            if parts.any(|(_, part)| {
+                access.write && part.writer.is_none()
+                    || access.execute && part.pages.writer().is_some()
+            }) {
+                return Err(MemoryError::Map(MapError::Permissions));
+            }
+        }
+        let access = placed_access(access);
+        let result = parts(&range).try_for_each(|part| self.space.lock().protect(part, access));
+        // Prima della fine del turno: poi un altro processo può ricevere una copia di queste pagine.
+        self.forget_translations();
+        result
+    }
+
+    /// Aggiunge lo stack di un nuovo thread e ne restituisce la fine. Sotto resta una pagina assente:
+    /// esaurirlo provoca un errore.
+    pub(crate) fn add_stack(&self, length: u64) -> Result<u64, MemoryError> {
+        let _turn = self.turn.lock();
+        let start = {
+            let mut space = self.space.lock();
+            if space.mappings.len() == MAX_MAPPINGS {
+                return Err(MemoryError::OutOfFrames);
+            }
+            space.threaded = true;
+            space.ranges.allocate(PAGE_SIZE + length)?
+        };
+        let end = start + PAGE_SIZE + length;
+        let ready = end - length.min(READY_STACK)..end;
+        let rest = start + PAGE_SIZE..ready.start;
+        let result = self.map(&ready).and_then(|()| {
+            self.reserve(&rest, STACK_ACCESS)
+                .inspect_err(|_| self.unmap(&ready))
+        });
+        let mut space = self.space.lock();
+        if let Err(error) = result {
+            space.ranges.free(start, PAGE_SIZE + length)?;
+            return Err(error);
+        }
+        space.mappings.push(Mapping {
+            range: start..end,
+            owner: Owner::Stack,
+        });
+        Ok(end)
+    }
+
+    /// Toglie lo stack che termina a `end`, ottenuto con [`Self::add_stack`].
+    pub(crate) fn remove_stack(&self, end: u64) -> Result<(), MemoryError> {
+        let _turn = self.turn.lock();
+        let Range { start, end } = {
+            let mut space = self.space.lock();
+            let index = space.mappings.iter().position(|mapping| {
+                mapping.range.end == end && matches!(mapping.owner, Owner::Stack)
+            });
+            let index = index.ok_or(MemoryError::Range(RangeError::Invalid))?;
+            space.mappings.swap_remove(index).range
+        };
+        self.unmap(&(start + PAGE_SIZE..end));
+        self.space.lock().ranges.free(start, end - start)?;
+        Ok(())
+    }
+
+    /// Vedere [`UserSpace::add_registers`].
+    pub(crate) fn add_registers(
+        &self,
+        control: &Arc<Control>,
+        physical: Range<u64>,
+        reserved: Range<u64>,
+        cache: Cache,
+    ) -> Result<u64, MemoryError> {
+        let _turn = self.turn.lock();
+        self.space
+            .lock()
+            .add_registers(control, physical, reserved, cache)
+    }
+
+    /// Vedere [`UserSpace::add_device_memory`].
+    pub(crate) fn add_device_memory(
+        &self,
+        control: &Arc<Control>,
+        physical: Range<u64>,
+    ) -> Result<u64, MemoryError> {
+        let _turn = self.turn.lock();
+        self.space.lock().add_device_memory(control, physical)
+    }
+
+    /// Vedere [`UserSpace::add_shared_memory`].
+    pub(crate) fn add_shared_memory(
+        &self,
+        memory: &Arc<SharedMemory>,
+        write: bool,
+    ) -> Result<u64, MemoryError> {
+        let _turn = self.turn.lock();
+        self.space.lock().add_shared_memory(memory, write)
+    }
+
+    /// Mappa pagine azzerate, leggibili e scrivibili. In caso di errore non ne resta nessuna.
+    fn map(&self, range: &Range<u64>) -> Result<(), MemoryError> {
+        self.fill(range, |space, part| {
+            space.map(part.start, part.end - part.start, Access::READ_WRITE)
+        })
+    }
+
+    /// Prenota pagine. In caso di errore non ne resta nessuna.
+    fn reserve(&self, range: &Range<u64>, access: Access) -> Result<(), MemoryError> {
+        self.fill(range, |space, part| space.reserve_pages(part, access))
+    }
+
+    /// Esegue `add`, che riesce per intero o non lascia nulla, su ogni parte.
+    fn fill(
+        &self,
+        range: &Range<u64>,
+        add: impl Fn(&mut UserSpace, Range<u64>) -> Result<(), MemoryError>,
+    ) -> Result<(), MemoryError> {
+        for part in parts(range) {
+            let start = part.start;
+            let result = add(&mut self.space.lock(), part);
+            if result.is_err() {
+                self.unmap(&(range.start..start));
+                return result;
+            }
+        }
+        Ok(())
+    }
+
+    /// Toglie pagine presenti o prenotate. Tornano libere solo quando nessun processore le ricorda più.
+    fn unmap(&self, range: &Range<u64>) {
+        for mut part in parts(range) {
+            let mut removed = Removed::default();
+            self.space.lock().take_pages(&mut part, &mut removed);
+            // Senza blocco: gli altri processori possono impiegare tempo a rispondere, e qui gli interrupt arrivano.
+            // Le pagine non sono ancora libere, e il turno impedisce di riusarne gli indirizzi.
+            if removed.count > 0 {
+                self.forget_translations();
+            }
+            release_all(&removed.frames[..removed.count]);
+            self.space.lock().give_back(removed.pages);
+        }
+    }
+
+    /// Fa dimenticare a ogni processore le pagine tolte e i permessi precedenti.
+    fn forget_translations(&self) {
+        if self.space.lock().threaded {
+            nova_hal::flush_all_processors();
+        }
+    }
+
+    /// Controlla che la zona sia tra gli indirizzi scelti dal programma, e tutta presente.
+    fn check_placed(&self, range: &Range<u64>) -> Result<(), MemoryError> {
+        self.space
+            .lock()
+            .check_place(range.start, range.end - range.start)?;
+        parts(range).try_for_each(|part| self.space.lock().check_present(part))
     }
 }
 
@@ -881,118 +1257,72 @@ impl UserSpace {
 
     /// Rimuove pagine sicuramente mappate con [`Self::map`] o prenotate con [`Self::reserve_page`].
     fn unmap(&mut self, start: u64, length: u64) {
-        const BATCH: usize = 64;
-        let Some(space) = &mut self.space else {
-            return;
-        };
-        let mut frames = [0; BATCH];
-        let mut address = start;
-        let mut pages = 0;
-        while address < start + length {
-            let mut count = 0;
-            while count < BATCH && address < start + length {
-                if !space.cancel(address) {
-                    // SAFETY: le pagine tornano libere solo dopo che nessun processore può più usarle. Un
-                    // altro thread del programma che vi accede riceve un errore.
-                    frames[count] = match unsafe { space.unmap(address) } {
-                        Ok(frame) => frame,
-                        Err(error) => panic!("pagina utente {address:#x} non rimossa: {error:?}"),
-                    };
-                    count += 1;
-                    // Quelle condivise contano a chi le ha create.
-                    pages += usize::from(!is_shared(&self.pages_shared, address));
-                }
-                address += PAGE_SIZE;
-            }
-            if self.threaded && count > 0 {
+        let mut range = start..start + length;
+        while !range.is_empty() {
+            let mut removed = Removed::default();
+            self.take_pages(&mut range, &mut removed);
+            if self.threaded && removed.count > 0 {
                 nova_hal::flush_all_processors();
             }
-            with(|memory| {
-                frames[..count]
-                    .iter()
-                    .for_each(|frame| memory.release(*frame))
-            });
+            release_all(&removed.frames[..removed.count]);
+            self.give_back(removed.pages);
         }
+    }
+
+    /// Toglie dalle tabelle le prime pagine di `range`, che poi inizia dalla prima rimasta. Tornano libere solo dopo che
+    /// nessun processore può più usarle: un altro thread del programma che vi accede riceve un errore.
+    fn take_pages(&mut self, range: &mut Range<u64>, removed: &mut Removed) {
+        let Some(space) = &mut self.space else {
+            range.start = range.end;
+            return;
+        };
+        while removed.count < removed.frames.len() && !range.is_empty() {
+            let address = range.start;
+            range.start += PAGE_SIZE;
+            if space.cancel(address) {
+                continue;
+            }
+            // SAFETY: vedere sopra, vale per chi chiama questa funzione.
+            removed.frames[removed.count] = match unsafe { space.unmap(address) } {
+                Ok(frame) => frame,
+                Err(error) => panic!("pagina utente {address:#x} non rimossa: {error:?}"),
+            };
+            removed.count += 1;
+            // Quelle condivise contano a chi le ha create.
+            removed.pages += usize::from(!is_shared(&self.pages_shared, address));
+        }
+    }
+
+    /// Il programma può usare di nuovo altrettante pagine.
+    fn give_back(&mut self, pages: usize) {
         self.pages -= pages;
         if let Some(budget) = &self.budget {
             budget.give_back(pages);
         }
     }
 
-    /// Aggiunge memoria leggibile e scrivibile, a un indirizzo scelto dal kernel.
-    pub(crate) fn add(&mut self, length: u64) -> Result<u64, MemoryError> {
-        let start = self.ranges.allocate(length)?;
-        if let Err(error) = self.map(start, length, Access::READ_WRITE) {
-            self.ranges.free(start, length)?;
-            return Err(error);
-        }
-        Ok(start)
-    }
-
-    /// Restituisce memoria ottenuta con [`Self::add`], anche solo in parte. Il risultato è memoria di altri, da eliminare
-    /// senza tenere blocchi.
-    pub(crate) fn remove(&mut self, start: u64, length: u64) -> Result<Released, MemoryError> {
-        let invalid = MemoryError::Range(RangeError::Invalid);
-        let end = start.checked_add(length).ok_or(invalid)?;
-        if end <= PLACED_END {
-            self.check_placed(start, length)?;
-            if self.pages_shared.len() >= MAX_PLACED_PAGES {
-                // Toglierne solo il centro ne crea una in più.
-                return Err(MemoryError::OutOfFrames);
-            }
-            self.unmap(start, length);
-            return Ok(self.forget_pages(start..end));
-        }
-        let shared = self.mappings.iter().position(|mapping| {
-            mapping.range == (start..end) && matches!(mapping.owner, Owner::Memory { .. })
-        });
-        if let Some(index) = shared {
-            self.ranges.free(start, length)?;
-            // La memoria si elimina solo dopo aver tolto le pagine.
-            let mapping = self.mappings.swap_remove(index);
-            self.unmap_shared_pages(&mapping.range);
-            return Ok(Vec::new());
-        }
-        if length == 0
-            || !(start | length).is_multiple_of(PAGE_SIZE)
-            || start < self.area.start
-            || end > self.area.end
-            || self
-                .mappings
-                .iter()
-                .any(|mapping| mapping.range.start < end && start < mapping.range.end)
-        {
-            return Err(invalid);
-        }
-        // Prima di cambiare qualcosa: dopo, le due operazioni devono riuscire entrambe.
-        let mut pages = (start..end).step_by(PAGE_SIZE as usize);
-        if !pages.all(|page| self.translate(page).is_some()) {
-            return Err(MemoryError::Map(MapError::NotMapped));
-        }
-        self.ranges.free(start, length)?;
-        self.unmap(start, length);
-        Ok(Vec::new())
-    }
-
-    /// Aggiunge memoria azzerata a un indirizzo scelto dal programma. Le pagine si occupano al primo uso, che
-    /// termina il programma se sono finite: qui si rifiuta solo ciò che non potrebbe mai avere.
-    pub(crate) fn place(
-        &mut self,
-        start: u64,
-        length: u64,
-        access: PlacedAccess,
-    ) -> Result<(), MemoryError> {
-        self.check_place(start, length)?;
-        let limit = self.budget.as_ref().map_or(0, |budget| budget.limit());
-        if length / PAGE_SIZE > limit as u64 {
-            return Err(MemoryError::OutOfFrames);
-        }
-        let access = placed_access(access);
-        for offset in (0..length).step_by(PAGE_SIZE as usize) {
-            if let Err(error) = self.reserve_page(start + offset, access) {
-                self.unmap(start, offset);
+    /// Prenota pagine, che si occupano al primo uso. In caso di errore non ne resta nessuna.
+    fn reserve_pages(&mut self, range: Range<u64>, access: Access) -> Result<(), MemoryError> {
+        for page in range.clone().step_by(PAGE_SIZE as usize) {
+            if let Err(error) = self.reserve_page(page, access) {
+                self.unmap(range.start, page - range.start);
                 return Err(error);
             }
+        }
+        Ok(())
+    }
+
+    /// Cambia i permessi di pagine del programma, tutte presenti o prenotate. Gli altri processori possono ricordare
+    /// quelli precedenti.
+    fn protect(&mut self, range: Range<u64>, access: Access) -> Result<(), MemoryError> {
+        if access.execute {
+            self.publish(range.start, range.end - range.start);
+        }
+        let space = self.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
+        for page in range.step_by(PAGE_SIZE as usize) {
+            // SAFETY: la pagina appartiene al programma. Se la usa un altro suo thread, vale uno dei due
+            // permessi.
+            unsafe { space.protect(page, access) }?;
         }
         Ok(())
     }
@@ -1010,15 +1340,15 @@ impl UserSpace {
         Ok(())
     }
 
-    /// Aggiunge una copia di ciò che un altro processo ha ottenuto con [`Self::place`], agli stessi indirizzi. Se
-    /// nel frattempo quello cambia la propria memoria la copia può contenerne solo una parte. In caso di errore
-    /// resta ciò che è già stato copiato.
+    /// Aggiunge una copia di ciò che un altro processo ha ottenuto con [`ProcessMemory::place`], agli stessi indirizzi.
+    /// Intanto quello non può aggiungere, togliere o cambiare zone. In caso di errore resta ciò che è già stato copiato.
     ///
     /// Le pagine restano in comune finché uno dei due non le modifica.
-    pub(crate) fn copy_placed(&mut self, source: &Lock<Self>) -> Result<(), MemoryError> {
+    pub(crate) fn copy_placed(&mut self, source: &ProcessMemory) -> Result<(), MemoryError> {
+        let _turn = source.turn.lock();
         let mut address = PLACED_START;
         while address < PLACED_END {
-            let mut source = source.lock();
+            let mut source = source.space.lock();
             let result = self.copy_part(&mut source, address);
             // Prima di lasciare il blocco, e anche dopo un errore: poi un thread della sorgente può ricevere
             // una propria copia di queste pagine, e gli altri non devono più modificare quelle in comune.
@@ -1179,46 +1509,6 @@ impl UserSpace {
             .inspect_err(|_| with(|memory| memory.release(frame)))
     }
 
-    /// Aggiunge una parte di memoria condivisa a indirizzi scelti dal programma, dalla pagina `first` in poi.
-    pub(crate) fn place_pages(
-        &mut self,
-        pages: &Arc<SharedPages>,
-        first: u64,
-        range: Range<u64>,
-        access: PlacedAccess,
-        can_write: bool,
-    ) -> Result<(), MemoryError> {
-        let length = range.end.saturating_sub(range.start);
-        self.check_place(range.start, length)?;
-        let writer = can_write.then(|| pages.writer()).flatten();
-        let last = first.checked_add(length / PAGE_SIZE);
-        if last.is_none_or(|last| last > MAX_SHARED_PAGES)
-            || access.write && writer.is_none()
-            // Ciò che si esegue non deve più cambiare, nemmeno per mano di un altro processo.
-            || access.execute && pages.writer().is_some()
-        {
-            return Err(MemoryError::Map(MapError::Permissions));
-        }
-        if self.pages_shared.len() >= MAX_PLACED_PAGES {
-            return Err(MemoryError::OutOfFrames);
-        }
-        let access = placed_access(access);
-        for page in range.clone().step_by(PAGE_SIZE as usize) {
-            if let Err(error) = self.reserve_page(page, access) {
-                self.unmap(range.start, page - range.start);
-                return Err(error);
-            }
-        }
-        let part = PlacedPages {
-            end: range.end,
-            pages: Arc::clone(pages),
-            first,
-            writer,
-        };
-        self.pages_shared.insert(range.start, part);
-        Ok(())
-    }
-
     /// Aggiunge la pagina di una parte condivisa, che nel processo di origine inizia a `start`. Va usata in ordine di
     /// indirizzo: l'altro può togliere una parte durante la copia, e qui non ne deve restare più di ciò che si è copiato.
     fn add_copied(&mut self, start: u64, part: &PlacedPages, page: u64) {
@@ -1295,41 +1585,6 @@ impl UserSpace {
             && (!self.is_common(address) || self.separate(address).is_ok())
     }
 
-    /// Cambia i permessi di memoria ottenuta con [`Self::place`].
-    pub(crate) fn protect(
-        &mut self,
-        start: u64,
-        length: u64,
-        access: PlacedAccess,
-    ) -> Result<(), MemoryError> {
-        self.check_placed(start, length)?;
-        // Quella condivisa non diventa scrivibile senza il diritto, né eseguibile finché qualcuno la può cambiare.
-        if access.execute || access.write {
-            let mut parts = self.pages_shared.range(..start + length).rev();
-            let mut parts = parts.by_ref().take_while(|(_, part)| part.end > start);
-            if parts.any(|(_, part)| {
-                access.write && part.writer.is_none()
-                    || access.execute && part.pages.writer().is_some()
-            }) {
-                return Err(MemoryError::Map(MapError::Permissions));
-            }
-        }
-        let access = placed_access(access);
-        if access.execute {
-            self.publish(start, length);
-        }
-        let space = self.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
-        for page in (start..start + length).step_by(PAGE_SIZE as usize) {
-            // SAFETY: la pagina appartiene al programma. Se la usa un altro suo thread, vale uno dei due
-            // permessi.
-            unsafe { space.protect(page, access) }?;
-        }
-        if self.threaded {
-            nova_hal::flush_all_processors();
-        }
-        Ok(())
-    }
-
     /// Controlla che il programma possa mettere memoria in questi indirizzi.
     fn check_place(&self, start: u64, length: u64) -> Result<(), MemoryError> {
         let is_valid = self.can_place
@@ -1344,37 +1599,16 @@ impl UserSpace {
             .ok_or(MemoryError::Map(MapError::Address))
     }
 
-    /// Come [`Self::check_place`], per memoria già presente.
-    fn check_placed(&self, start: u64, length: u64) -> Result<(), MemoryError> {
-        self.check_place(start, length)?;
+    /// Controlla che ogni pagina sia presente o prenotata.
+    fn check_present(&self, range: Range<u64>) -> Result<(), MemoryError> {
         let space = self.space.as_ref().ok_or(MemoryError::OutOfFrames)?;
         // Indirizzi scelti da un programma: nemmeno in anticipo la ricerca deve uscirne.
         barrier();
-        let mut pages = (start..start + length).step_by(PAGE_SIZE as usize);
-        pages
+        range
+            .step_by(PAGE_SIZE as usize)
             .all(|page| space.reserved(page).is_some() || space.translate(page).is_some())
             .then_some(())
             .ok_or(MemoryError::Map(MapError::NotMapped))
-    }
-
-    /// Aggiunge lo stack di un nuovo thread e ne restituisce la fine. Sotto resta una pagina assente:
-    /// esaurirlo provoca un errore.
-    pub(crate) fn add_stack(&mut self, length: u64) -> Result<u64, MemoryError> {
-        if self.mappings.len() == MAX_MAPPINGS {
-            return Err(MemoryError::OutOfFrames);
-        }
-        self.threaded = true;
-        let start = self.ranges.allocate(PAGE_SIZE + length)?;
-        let end = start + PAGE_SIZE + length;
-        if let Err(error) = self.map_stack(start + PAGE_SIZE, length) {
-            self.ranges.free(start, PAGE_SIZE + length)?;
-            return Err(error);
-        }
-        self.mappings.push(Mapping {
-            range: start..end,
-            owner: Owner::Stack,
-        });
-        Ok(end)
     }
 
     /// Mappa uno stack all'indirizzo indicato. Le pagine più lontane dalla fine si occupano al primo uso, che
@@ -1383,31 +1617,8 @@ impl UserSpace {
         let ready = length.min(READY_STACK);
         let rest = length - ready;
         self.map(start + rest, ready, Access::READ_WRITE)?;
-        let access = Access {
-            user: true,
-            ..Access::READ_WRITE
-        };
-        for offset in (0..rest).step_by(PAGE_SIZE as usize) {
-            if let Err(error) = self.reserve_page(start + offset, access) {
-                self.unmap(start, offset);
-                self.unmap(start + rest, ready);
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-
-    /// Toglie lo stack che termina a `end`, ottenuto con [`Self::add_stack`].
-    pub(crate) fn remove_stack(&mut self, end: u64) -> Result<(), MemoryError> {
-        let index = self
-            .mappings
-            .iter()
-            .position(|mapping| mapping.range.end == end && matches!(mapping.owner, Owner::Stack));
-        let index = index.ok_or(MemoryError::Range(RangeError::Invalid))?;
-        let Range { start, end } = self.mappings.swap_remove(index).range;
-        self.unmap(start + PAGE_SIZE, end - start - PAGE_SIZE);
-        self.ranges.free(start, end - start)?;
-        Ok(())
+        self.reserve_pages(start..start + rest, STACK_ACCESS)
+            .inspect_err(|_| self.unmap(start + rest, ready))
     }
 
     /// Pagine che il kernel usa per conto del processo.
@@ -1420,7 +1631,7 @@ impl UserSpace {
     }
 
     /// Mappa registri o memoria di un dispositivo, tranne le pagine in `reserved`.
-    pub(crate) fn add_registers(
+    fn add_registers(
         &mut self,
         control: &Arc<Control>,
         physical: Range<u64>,
@@ -1443,7 +1654,7 @@ impl UserSpace {
     }
 
     /// Rende accessibile al programma memoria che resta di `control`.
-    pub(crate) fn add_device_memory(
+    fn add_device_memory(
         &mut self,
         control: &Arc<Control>,
         physical: Range<u64>,
@@ -1463,7 +1674,7 @@ impl UserSpace {
     }
 
     /// Rende accessibile memoria condivisa.
-    pub(crate) fn add_shared_memory(
+    fn add_shared_memory(
         &mut self,
         memory: &Arc<SharedMemory>,
         write: bool,
@@ -1686,11 +1897,10 @@ impl UserSpace {
 }
 
 impl UserSpace {
-    /// Restituisce subito tutta la memoria. Il programma deve essere terminato.
+    /// Toglie tutta la memoria. Il programma deve essere terminato.
     ///
-    /// Il risultato riunisce dispositivi e memoria di altri: va eliminato senza tenere blocchi.
-    #[must_use]
-    pub(crate) fn clear(&mut self) -> Vec<Owner> {
+    /// Le pagine tornano libere quando si elimina il risultato, che va fatto senza tenere blocchi.
+    pub(crate) fn clear(&mut self) -> Remains {
         let mappings = mem::take(&mut self.mappings);
         for mapping in &mappings {
             // Le pagine degli stack tornano libere con le altre del processo.
@@ -1698,20 +1908,52 @@ impl UserSpace {
                 self.unmap_shared_pages(&mapping.range);
             }
         }
-        if let Some(space) = self.space.take() {
-            // SAFETY: il programma è terminato o mai partito, e i suoi thread sono tornati allo spazio
-            // del kernel, come ogni processore che li aveva eseguiti. Le pagine appartengono solo a questo
-            // spazio.
-            with(|memory| unsafe { space.destroy(&mut |frame| memory.release(frame)) });
-            if let Some(budget) = self.budget.take() {
-                budget.give_back(mem::take(&mut self.pages));
-                budget.close();
-            }
-        }
         let shared = mem::take(&mut self.pages_shared).into_values();
         let shared = shared.map(|part| Owner::Pages { _pages: part.pages });
         let mappings = mappings.into_iter().map(|mapping| mapping.owner);
-        mappings.chain(shared).collect()
+        Remains {
+            space: self.space.take(),
+            budget: self.budget.take(),
+            pages: mem::take(&mut self.pages),
+            _owners: mappings.chain(shared).collect(),
+        }
+    }
+}
+
+/// Ciò che resta della memoria di un processo terminato. Eliminarlo la restituisce, poche pagine alla volta.
+#[must_use]
+pub(crate) struct Remains {
+    space: Option<AddressSpace>,
+    budget: Option<Arc<Budget>>,
+    pages: usize,
+    /// Dispositivi e memoria di altri, da restituire dopo le tabelle che li indicano.
+    _owners: Vec<Owner>,
+}
+
+impl Drop for Remains {
+    fn drop(&mut self) {
+        let Some(space) = self.space.take() else {
+            return;
+        };
+        let mut frames = [0; PART as usize];
+        let mut count = 0;
+        // SAFETY: il programma è terminato o mai partito, e i suoi thread sono tornati allo spazio del kernel, come
+        // ogni processore che li aveva eseguiti. Le pagine appartengono solo a questo spazio.
+        unsafe {
+            space.destroy(&mut |frame| {
+                if count == frames.len() {
+                    release_all(&frames);
+                    count = 0;
+                }
+                frames[count] = frame;
+                count += 1;
+            });
+        }
+        release_all(&frames[..count]);
+        if let Some(budget) = self.budget.take() {
+            budget.give_back(self.pages);
+            budget.close();
+        }
     }
 }
 

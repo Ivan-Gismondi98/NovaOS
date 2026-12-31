@@ -47,6 +47,11 @@ impl<T> Lock<T> {
 }
 
 impl<T> Lock<T> {
+    /// Il dato, quando nessun altro può raggiungerlo: non serve bloccare nulla.
+    pub fn get_mut(&mut self) -> &mut T {
+        self.value.get_mut()
+    }
+
     /// Libera il blocco al posto di un [`Guard`] eliminato con `mem::forget`, senza cambiare lo
     /// stato degli interrupt. Serve quando chi prende il blocco e chi lo libera sono thread
     /// diversi, durante un cambio di contesto.
