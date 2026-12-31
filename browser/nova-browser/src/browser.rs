@@ -1466,7 +1466,6 @@ impl Browser {
                 self.tab.is_stopped &= self.tab.visit.is_some();
                 self.tab.opened = None;
                 self.remember();
-                self.prepare_engine();
             }
             Event::Loaded => {}
             Event::Cursor(cursor) => self.tab.cursor = cursor,
@@ -2452,6 +2451,7 @@ impl Application for Browser {
         let mut has_changed = self.downloads.work();
         self.with_each_engine(|browser| has_changed |= browser.work_engine());
         self.board_own();
+        self.prepare_engine();
         has_changed
     }
 }

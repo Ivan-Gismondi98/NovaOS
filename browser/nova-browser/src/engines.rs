@@ -422,25 +422,32 @@ impl Browser {
         }
         let visible = self.tabs().find(|tab| tab.number == self.visible);
         let visible = visible.and_then(|tab| tab.engine);
-        let downloading = self.downloads.engine();
-        let has_view = |number: u32| self.tabs().any(|tab| tab.engine == Some(number));
         let key = |one: &Running| {
             let number = Some(one.number);
             (
                 number == visible,
-                number == downloading,
+                self.is_busy(one.number),
                 number == left,
-                has_view(one.number),
                 one.used,
             )
         };
         let oldest = self.all_engines().min_by_key(|one| key(one));
         let number = oldest.map_or(self.engine.number, |one| one.number);
+        self.close_engine(number);
+        number
+    }
+
+    /// Una scheda mostra una sua pagina, o sta scaricando un file.
+    fn is_busy(&self, number: u32) -> bool {
+        let number = Some(number);
+        self.downloads.engine() == number || self.tabs().any(|tab| tab.engine == number)
+    }
+
+    fn close_engine(&mut self, number: u32) {
         let current = self.engine.number;
         self.board(number);
         self.put_to_sleep();
         self.board(current);
-        number
     }
 
     fn add_engine(&mut self) -> u32 {
@@ -449,32 +456,42 @@ impl Browser {
         number
     }
 
-    /// Ne prepara uno per il prossimo sito, se c'è posto senza chiudere gli altri.
+    /// Ne prepara uno per il prossimo sito, che altrimenti lo attenderebbe. Se i posti sono finiti chiude quello che nessuna
+    /// scheda usa da più tempo. Con due motori no: tornando indietro la pagina non ci sarebbe mai più.
     pub(crate) fn prepare_engine(&mut self) {
-        if self.is_isolated()
-            && self.engines.len() + 1 < self.most_engines
-            && self.all_engines().all(|one| one.duty != Duty::Free)
+        if !self.is_isolated()
+            || !self.has_engine()
+            || self.tab.is_loading
+            || self.all_engines().any(|one| one.duty == Duty::Free)
         {
+            return;
+        }
+        if self.engines.len() + 1 < self.most_engines {
             self.add_engine();
+            return;
+        }
+        let idle = |one: &&Running| !self.is_busy(one.number);
+        let oldest = self.all_engines().filter(idle).min_by_key(|one| one.used);
+        if let Some(number) = oldest
+            .map(|one| one.number)
+            .filter(|_| self.most_engines > 2)
+        {
+            self.close_engine(number);
+            if let Some(closed) = self.engines.iter_mut().find(|one| one.number == number) {
+                closed.failure = None;
+            }
         }
     }
 
     /// La memoria del computer sta finendo: si chiudono i motori che nessuna scheda sta usando.
     pub(crate) fn close_idle_engines(&mut self) {
-        let downloading = self.downloads.engine();
-        let idle: Vec<_> = self
-            .all_engines()
-            .filter(|one| one.motor.is_some() && one.duty != Duty::Everything)
-            .map(|one| one.number)
-            .filter(|number| Some(*number) != downloading)
-            .filter(|number| self.tabs().all(|tab| tab.engine != Some(*number)))
-            .collect();
-        let current = self.engine.number;
-        for number in idle {
-            self.board(number);
-            self.put_to_sleep();
+        let is_idle = |one: &&Running| {
+            one.motor.is_some() && one.duty != Duty::Everything && !self.is_busy(one.number)
+        };
+        let idle = self.all_engines().filter(is_idle).map(|one| one.number);
+        for number in idle.collect::<Vec<_>>() {
+            self.close_engine(number);
         }
-        self.board(current);
     }
 
     /// Chiude il motore corrente. Le schede che mostrava si ricaricano quando l'utente le sceglie.

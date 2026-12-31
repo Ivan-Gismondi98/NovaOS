@@ -472,3 +472,23 @@ fn a_full_computer_closes_only_the_engines_nobody_uses() {
     test.arrive(count, SHOP, false);
     assert_eq!(test.window.address(), SHOP);
 }
+
+#[test]
+fn an_engine_is_always_ready_for_the_next_site() {
+    let mut test = Test::new(3);
+    test.window.visit(SHOP);
+    test.arrive(0, SHOP, false);
+    assert_eq!(test.count(), 2);
+    test.window.visit(BANK);
+    test.arrive(1, BANK, false);
+    assert_eq!(test.count(), 3);
+    // I posti sono finiti: si chiude quello che nessuna scheda sta usando, e se ne avvia un altro.
+    let third = "https://terzo.it/";
+    test.window.visit(third);
+    assert_eq!(test.count(), 3);
+    test.arrive(2, third, false);
+    test.window.settle();
+    assert_eq!(test.count(), 4);
+    assert!(test.commands(0).contains(&Command::Finish));
+    assert!(!test.commands(1).contains(&Command::Finish));
+}
