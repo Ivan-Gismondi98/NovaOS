@@ -60,7 +60,7 @@ impl Disk for Device {
 }
 
 /// Immagine firmata: intestazione, contenuto e chiave.
-struct System(Vec<u8>, Vec<u8>, PublicKey);
+struct System(Vec<u8>, Vec<u8>, PublicKey, Option<&'static [u8]>);
 
 impl System {
     fn new(version: Version, byte: u8) -> Self {
@@ -69,7 +69,7 @@ impl System {
         let mut head = nova_system_image::build(version, [&parts[0], &parts[1]], &secret).unwrap();
         let length = nova_system_image::head_length(head.first_chunk().unwrap()).unwrap();
         let content = head.split_off(length);
-        Self(head, content, secret.public())
+        Self(head, content, secret.public(), None)
     }
 
     fn image(&self) -> Image {
@@ -81,6 +81,7 @@ impl System {
             efi: &[3; 3000],
             head: &self.0,
             key: &self.2,
+            old_start: self.3,
         }
     }
 
@@ -312,6 +313,49 @@ fn an_interrupted_reinstallation_can_be_repeated() {
         left += 1;
     }
     assert!(left > 8, "{left}");
+}
+
+/// Senza firmware UEFI si reinstalla sempre nel primo posto, e il disco parte solo quando il lavoro è finito.
+#[test]
+fn old_computers_start_from_the_first_slot() {
+    const PROGRAM: &[u8] = &[7; 1200];
+    let start = updated();
+    let report = inspect(&mut start.clone()).unwrap();
+    let mut system = System::new(FIRST, 1);
+    system.3 = Some(PROGRAM);
+    let data = content(&mut start.clone(), report.parts.data);
+    for left in 0.. {
+        let mut device = start.clone();
+        device.1 = left;
+        let is_done = system.reinstall(&mut device, &report).is_ok();
+        device.1 = usize::MAX;
+        let after = inspect(&mut device).unwrap();
+        assert!(after.has_data);
+        let starts = !old_start::is_absent(&mut device).unwrap();
+        if starts {
+            assert_eq!(active(&after), Some((Slot::A, FIRST)));
+            assert_eq!(after.previous(), None);
+            let image = system.image();
+            assert_eq!(verify(&mut device, &after, Slot::A, &image), Ok(true));
+            assert!(content(&mut device, after.parts.data) == data);
+        }
+        if is_done {
+            assert!(starts && left > 8, "{left}");
+            // Un'altra volta, con il programma già presente.
+            assert_eq!(system.reinstall(&mut device, &after), Ok(FIRST));
+            break;
+        }
+    }
+}
+
+#[test]
+fn the_old_start_of_others_stays() {
+    let mut device = installed();
+    restore_old_start(&mut device, &[7; 1200]).unwrap();
+    assert!(!old_start::is_absent(&mut device).unwrap());
+    let before = device.0.clone();
+    restore_old_start(&mut device, &[8; 1200]).unwrap();
+    assert!(device.0 == before);
 }
 
 #[test]

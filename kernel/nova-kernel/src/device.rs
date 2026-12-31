@@ -13,7 +13,7 @@ mod suspend;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use core::{mem, slice};
 
@@ -714,6 +714,14 @@ pub(crate) struct Control {
     _charge: Charge,
 }
 
+/// Memorie condivise sottratte per sempre, perché un dispositivo che non si ripristina potrebbe ancora scriverci.
+static LOST_OBJECTS: AtomicUsize = AtomicUsize::new(0);
+
+/// Serve alle prove, che contano gli oggetti rimasti.
+pub(crate) fn lost_objects() -> usize {
+    LOST_OBJECTS.load(Ordering::Relaxed)
+}
+
 /// Memoria che il dispositivo può raggiungere.
 enum Buffer {
     /// Solo del suo driver.
@@ -1114,6 +1122,10 @@ impl Drop for Control {
                     device.function.address,
                     buffers.len()
                 );
+                let shared = buffers
+                    .iter()
+                    .filter(|buffer| matches!(buffer, Buffer::Shared(_)));
+                LOST_OBJECTS.fetch_add(shared.count(), Ordering::Relaxed);
                 mem::forget(buffers);
                 return;
             }

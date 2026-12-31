@@ -156,6 +156,10 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
         log!("Supporto trovato su un disco USB");
         assistant.send(rescue::MEDIUM, &[], Some(medium.0))?;
     }
+    if !resources.has_uefi {
+        log!("Computer senza firmware UEFI");
+        assistant.send(rescue::WITHOUT_UEFI, &[], None)?;
+    }
     assistant.send(rescue::START, &[], None)?;
     attend(&mut usb, &assistant, graphics)
 }

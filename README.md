@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 364 voci, 8 sono complete, 298 funzionano solo in QEMU e 58 sono da fare.
+Su 365 voci, 8 sono complete, 299 funzionano solo in QEMU e 58 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 364 voci, 8 sono complete, 298 funzionano solo in QEMU e 58 sono da fare.
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
@@ -718,6 +718,12 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 ![Frase cambiata all'accensione e documenti cifrati aperti dal supporto di riparazione](docs/design/prototipo/nova-os-cifratura-cambio.jpg)
 
 *Cambio della frase e riparazione di un disco danneggiato, in QEMU.*
+
+- Si installa anche nei computer non recenti, senza firmware UEFI. Lì occupa tutto il disco, e una versione nuova si installa solo dal supporto. Provato in QEMU, in un computer simulato del 2008.
+
+![Scelta del disco in un computer senza firmware UEFI: resta solo «Su tutto il disco», e la finestra spiega perché](docs/design/prototipo/nova-os-senza-uefi.jpg)
+
+*Schermata reale in QEMU, in un computer senza UEFI.*
 
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.

@@ -4,14 +4,10 @@
 //! docs/decisions/0003-limine.md, che spiega come controllare la firma del rilascio.
 
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use nova_partition::{ALIGNMENT, SECTOR};
-
-use crate::{Error, image};
+use crate::{Error, image, installation};
 
 const VERSION: &str = "12.11.3";
 const ARCHIVE: &str = "limine-binary.tar.gz";
@@ -112,40 +108,17 @@ pub(crate) fn enroller(output_dir: &Path) -> Result<PathBuf, Error> {
     Ok(tool)
 }
 
-/// Fa partire un disco anche dai computer senza firmware UEFI, che ne eseguono il primo settore. Il resto occupa lo
-/// spazio tra la tabella delle partizioni e la prima di esse.
-pub(crate) fn add_old_start(output_dir: &Path, disk: &Path) -> Result<(), Error> {
+/// Programma per il primo settore dei dischi, che fa partire anche i computer senza firmware UEFI.
+pub(crate) fn old_start(output_dir: &Path) -> Result<Vec<u8>, Error> {
     let text = fs::read_to_string(file(output_dir, OLD_START)?)?;
-    let code = bytes(&text).ok_or("programma di avvio di Limine non riconosciuto")?;
-    let mut disk = fs::File::options().read(true).write(true).open(disk)?;
-    let mut sector = [0; SECTOR];
-    disk.read_exact(&mut sector)?;
-    let (sector, rest) = old_start(&sector, &code).ok_or("programma di avvio troppo grande")?;
-    disk.seek(SeekFrom::Start(OLD_START_POSITION))?;
-    disk.write_all(rest)?;
-    disk.rewind()?;
-    Ok(disk.write_all(&sector)?)
+    Ok(bytes(&text).ok_or("programma di avvio di Limine non riconosciuto")?)
 }
 
-/// Dopo la tabella delle partizioni, che occupa 34 settori.
-const OLD_START_POSITION: u64 = 34 * SECTOR as u64;
-
-/// Nuovo primo settore, con le stesse partizioni, e ciò che segue la tabella.
-fn old_start<'a>(sector: &[u8; SECTOR], code: &'a [u8]) -> Option<([u8; SECTOR], &'a [u8])> {
-    /// Dove il primo settore indica la posizione del resto.
-    const POSITION: usize = 0x1a4;
-    /// Data scritta da alcuni sistemi, identificatore del disco e partizioni.
-    const KEPT: [Range<usize>; 2] = [218..224, 440..510];
-    let (first, rest) = code.split_first_chunk()?;
-    if OLD_START_POSITION + rest.len() as u64 > ALIGNMENT * SECTOR as u64 {
-        return None;
-    }
-    let mut new: [u8; SECTOR] = *first;
-    new[POSITION..][..8].copy_from_slice(&OLD_START_POSITION.to_le_bytes());
-    for part in KEPT {
-        new[part.clone()].copy_from_slice(&sector[part]);
-    }
-    Some((new, rest))
+/// Aggiunge a un disco il programma di [`old_start`].
+pub(crate) fn add_old_start(output_dir: &Path, disk: &Path) -> Result<(), Error> {
+    let mut disk = installation::open_to_change(disk)?;
+    nova_installer::old_start::write(&mut disk, &old_start(output_dir)?)
+        .map_err(|error| format!("programma di avvio non scritto: {error:?}").into())
 }
 
 /// Byte di una tabella scritta in linguaggio C, come `{ 0x01, 0x02 }`.
@@ -273,22 +246,6 @@ mod tests {
         assert_eq!(text.matches("cmdline: messaggi=schermo\n").count(), 1);
         assert!(text.contains("cmdline: prova=a messaggi=schermo\n"));
         assert_eq!(text.matches("module_string: altro\n").count(), 1);
-    }
-
-    #[test]
-    fn the_old_start_keeps_the_partitions() {
-        let mut sector = [7; SECTOR];
-        sector[510..].copy_from_slice(&[0x55, 0xaa]);
-        let mut code = vec![1; SECTOR + 100];
-        code[510..512].copy_from_slice(&[0x55, 0xaa]);
-        let (new, rest) = old_start(&sector, &code).unwrap();
-        assert_eq!(new[..218], code[..218]);
-        assert_eq!(new[440..], sector[440..]);
-        assert_eq!(new[0x1a4..0x1ac], (34 * 512_u64).to_le_bytes());
-        assert_eq!(rest, &code[SECTOR..]);
-        // La prima partizione comincia dopo un MiB.
-        assert!(old_start(&sector, &vec![1; 1 << 20]).is_none());
-        assert!(old_start(&sector, &[1; 100]).is_none());
     }
 
     #[test]

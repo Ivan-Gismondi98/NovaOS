@@ -55,11 +55,14 @@ pub fn number(is_active: Option<bool>) -> u32 {
     }
 }
 
+/// Come [`number`], per un computer senza firmware UEFI: Secure Boot non può esserci.
+pub const WITHOUT_UEFI: u32 = 3;
+
 /// Il contrario di [`number`]. Un valore sconosciuto non dice nulla.
 #[must_use]
 pub(crate) fn from_number(number: u32) -> Option<bool> {
     match number {
-        OFF => Some(false),
+        OFF | WITHOUT_UEFI => Some(false),
         ON => Some(true),
         _ => None,
     }

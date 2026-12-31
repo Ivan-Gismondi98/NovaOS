@@ -11,7 +11,7 @@ use nova_memory::Budget;
 use nova_scheduler::Class;
 use nova_supervision::system::{
     BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, SECURE_BOOT,
-    START,
+    START, WITHOUT_UEFI,
 };
 
 use crate::channel::{Endpoint, Message, SendError};
@@ -69,6 +69,9 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         }
         if let Some(is_active) = info.secure_boot() {
             send(&near, SECURE_BOOT, &[is_active.into()], None)?;
+        }
+        if !info.has_uefi() {
+            send(&near, WITHOUT_UEFI, &[], None)?;
         }
         let modules = info.modules().into_iter().flatten();
         for module in modules.filter(|module| module.name != MODULE) {

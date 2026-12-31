@@ -303,6 +303,9 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "sospensione-nvme"
         | "sospensione-sata"
         | "portatile"
+        | "supporto-bios"
+        | "recupero-bios"
+        | "installazione-bios"
         | "portatile-bios" => {
             check_sessions(info);
             power::off()
@@ -1557,7 +1560,7 @@ fn expect_no_objects() {
     // L'evento degli alloggiamenti serve finché il computer è acceso.
     let own = usize::from(device::has_slots());
     for _ in 0..200 {
-        if object::live_objects() == own && channel::queued_bytes() == 0 {
+        if object::live_objects() == own + device::lost_objects() && channel::queued_bytes() == 0 {
             return;
         }
         sleep(5);

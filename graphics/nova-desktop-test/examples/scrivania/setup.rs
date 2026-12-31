@@ -12,7 +12,7 @@ use std::time::Duration;
 use nova_desktop::Part;
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{Button, EventKind, Modifiers, Panel, Place, Request, Size};
-use nova_install_plan::{Mode, Plan, Sizes, inspect};
+use nova_install_plan::{Mode, Plan, Refusal, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_preferences::{Applications, Preferences};
 use nova_setup::{
@@ -395,6 +395,34 @@ pub(crate) fn install(output: &Path) -> Outcome<String> {
     room.click("Cancella e installa")?;
     room.line("con-calma");
     room.tell(News::Installed([1, 0, 0]), "NOVA OS installato: 1.0.0")?;
+    room.look("installato")?;
+    room.click("Riavvia")?;
+    if room.world.borrow().end != Some(End::Restart) {
+        return Err("il computer non si riavvia".into());
+    }
+    Ok(room.actions)
+}
+
+/// In un computer senza firmware UEFI: accanto a ciò che c'è non si può.
+pub(crate) fn install_without_uefi(output: &Path) -> Outcome<String> {
+    let mut room = Room::new(output)?;
+    let large = Drive {
+        beside: Err(Refusal::Firmware),
+        ..drive(1, LARGE, &[OTHER])?
+    };
+    let drives = vec![drive(0, SMALL, &[])?, large];
+    room.tell(News::Drives(drives), "Dischi esaminati: 2")?;
+    room.look("benvenuto")?;
+    room.key(0x28, "ret")?;
+    room.look("tutto-il-disco")?;
+    room.click("Continua")?;
+    room.look("si-cancella")?;
+    room.click("Ho capito: ciò che è elencato andrà perso")?;
+    room.look("conferma")?;
+    room.click("Cancella e installa")?;
+    // Una chiavetta USB 2.0 si legge lentamente.
+    room.line("attendi-con-calma NOVA OS installato: 1.0.0");
+    room.world.borrow_mut().news.push_back(News::Installed([1, 0, 0]));
     room.look("installato")?;
     room.click("Riavvia")?;
     if room.world.borrow().end != Some(End::Restart) {

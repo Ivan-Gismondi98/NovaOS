@@ -132,6 +132,8 @@ struct System {
     key: PublicKey,
     parts: [Vec<u8>; 2],
     efi: Vec<u8>,
+    /// Presente senza firmware UEFI.
+    old_start: Option<Vec<u8>>,
 }
 
 impl System {
@@ -149,6 +151,7 @@ impl System {
             key: secret.public(),
             parts,
             efi: vec![3; BLOCK + 700],
+            old_start: None,
         }
     }
 
@@ -166,6 +169,7 @@ impl System {
             efi: &self.efi,
             head: &self.head,
             key: &self.key,
+            old_start: self.old_start.as_deref(),
         };
         let mut rest = self.content.as_slice();
         let content = |target: &mut [u8]| match rest.split_at_checked(target.len()) {
@@ -454,4 +458,80 @@ fn an_interrupted_encryption_does_not_start() {
         }
     }
     assert!(count > 10, "{count}");
+}
+
+fn without_uefi() -> System {
+    System {
+        old_start: Some((0..1500).map(|index| (index % 251) as u8 + 1).collect()),
+        ..System::new()
+    }
+}
+
+/// Il disco si avvia solo quando l'installazione è completa, e l'identificatore e le partizioni restano nel primo settore.
+#[test]
+fn old_computers_start_only_from_a_complete_installation() {
+    let system = without_uefi();
+    let program = system.old_start.clone().unwrap();
+    let mut start = Device::blank();
+    let plan = start.plan(Mode::WholeDisk);
+    // Anche quando ne sostituisce un'altra.
+    system.install(&mut start, &plan).unwrap();
+    let plan = start.plan(Mode::WholeDisk);
+    let before = start.sectors[&0];
+    interrupt(&system, &start, &plan, |device| {
+        let mut first = [0; SECTOR];
+        device.read(0, &mut first).unwrap();
+        let state = device.state(&plan);
+        let boot = find(&plan, Role::Boot(Slot::A)).id;
+        let is_new = state.is_some_and(|state| state.system(Slot::A).boot == boot);
+        // Finché il disco non cambia, parte il sistema di prima.
+        assert!(first[..218] == [0; 218] || is_new || first == before);
+    });
+
+    let mut device = start.clone();
+    system.install(&mut device, &plan).unwrap();
+    let mut first = [0; SECTOR];
+    device.read(0, &mut first).unwrap();
+    assert_eq!(first[..218], program[..218]);
+    assert_eq!(first[0x1a4..][..8], (34 * SECTOR as u64).to_le_bytes());
+    assert_eq!((first[450], &first[510..]), (0xee, &program[510..512]));
+    let mut rest = [0; 2 * SECTOR];
+    device.read(old_start::POSITION, &mut rest).unwrap();
+    assert_eq!(rest[..988], program[512..]);
+    system.check(&mut device, &plan);
+}
+
+/// Il programma di avvio è uno solo per disco: non si prende il posto di quello di un altro sistema.
+#[test]
+fn old_computers_need_the_whole_disk() {
+    let mut system = without_uefi();
+    let mut device = Device::shared();
+    let plan = device.plan(Mode::FreeSpace);
+    device.left = 0;
+    let result = system.install(&mut device, &plan);
+    assert_eq!(result, Err(Error::Shared));
+
+    let mut device = Device::blank();
+    let plan = device.plan(Mode::WholeDisk);
+    device.left = 0;
+    for length in [100, MIB as usize] {
+        system.old_start = Some(vec![1; length]);
+        assert_eq!(system.install(&mut device, &plan), Err(Error::Size));
+    }
+}
+
+#[test]
+fn the_old_start_keeps_the_partitions() {
+    let mut sector = [7; SECTOR];
+    sector[510..].copy_from_slice(&[0x55, 0xaa]);
+    let mut program = vec![1; SECTOR + 100];
+    program[510..512].copy_from_slice(&[0x55, 0xaa]);
+    let (new, rest) = old_start::merge(&sector, &program).unwrap();
+    assert_eq!(new[..218], program[..218]);
+    assert_eq!(new[440..], sector[440..]);
+    assert_eq!(new[0x1a4..0x1ac], (34 * 512_u64).to_le_bytes());
+    assert_eq!(rest, &program[SECTOR..]);
+    // La prima partizione comincia dopo un MiB.
+    assert!(old_start::merge(&sector, &vec![1; 1 << 20]).is_none());
+    assert!(old_start::merge(&sector, &[1; 100]).is_none());
 }

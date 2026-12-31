@@ -411,7 +411,8 @@ Peso 3, in corso.
 - QEMU, `sistema-usb`: sistema avviato da una chiavetta USB, che riprende se viene tolta e ricollegata
 - QEMU, `portatile`: file per una chiavetta con il sistema completo, che conserva utenti e file
 - QEMU, `portatile-bios`: la stessa chiavetta nei computer senza firmware UEFI, con processori senza numeri casuali
-- da fare: installazione sul disco dei computer senza firmware UEFI
+- QEMU, `supporto-bios`: installazione e riparazione sul disco dei computer senza firmware UEFI, che occupa tutto il disco
+- da fare: aggiornamenti nei computer senza firmware UEFI, dove parte sempre la prima versione
 - QEMU, `copie`: copie di sicurezza automatiche su un disco esterno ext4
 - QEMU, `impostazioni-copie`: scelta del disco delle copie e ripristino dei documenti dalle Impostazioni
 - QEMU, `impostazioni-copie`: ripristino di un singolo file dalle copie di sicurezza

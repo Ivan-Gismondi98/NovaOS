@@ -200,6 +200,8 @@ struct Release {
     medium: Remote,
     description: Medium,
     selector: Vec<u8>,
+    /// Presente se il computer non ha il firmware UEFI.
+    old_start: Option<Vec<u8>>,
     head: Vec<u8>,
     sizes: Sizes,
     version: Version,
@@ -217,11 +219,13 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
             exit(1);
         }
     };
-    let Some((medium, disks)) = receive(owner) else {
+    let Some((medium, disks, has_uefi)) = receive(owner) else {
         log!("Dischi non ricevuti");
         return tell(News::Failed(Failure::Medium));
     };
-    let release = medium.ok_or("assente".into()).and_then(open);
+    let release = medium
+        .ok_or("assente".into())
+        .and_then(|medium| open(medium, has_uefi));
     let mut release = match release {
         Ok(release) => release,
         Err(error) => {
@@ -288,8 +292,10 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
     }
 }
 
-fn receive(owner: &Channel) -> Option<(Option<Remote>, Vec<Remote>)> {
+/// Supporto, dischi e se il computer ha il firmware UEFI.
+fn receive(owner: &Channel) -> Option<(Option<Remote>, Vec<Remote>, bool)> {
     let mut medium = None;
+    let mut has_uefi = true;
     let mut disks = Vec::new();
     loop {
         let received = owner.receive(&mut [], TIMEOUT).ok()?;
@@ -299,7 +305,8 @@ fn receive(owner: &Channel) -> Option<(Option<Remote>, Vec<Remote>)> {
             (rescue::PROTOCOL, rescue::MEDIUM, Some(disk)) => medium = disk.ok(),
             // Un disco che non risponde non si può scegliere.
             (rescue::PROTOCOL, rescue::DISK, Some(disk)) => disks.extend(disk),
-            (rescue::PROTOCOL, rescue::START, None) => return Some((medium, disks)),
+            (rescue::PROTOCOL, rescue::WITHOUT_UEFI, None) => has_uefi = false,
+            (rescue::PROTOCOL, rescue::START, None) => return Some((medium, disks, has_uefi)),
             _ => return None,
         }
     }
@@ -395,10 +402,15 @@ fn save(examined: &mut Examined, place: &External, tell: &dyn Fn(News)) -> Resul
     })
 }
 
-fn open(mut medium: Remote) -> Result<Release, String> {
+fn open(mut medium: Remote, has_uefi: bool) -> Result<Release, String> {
     let failed = |error| format!("{error:?}");
     let description = Medium::read(&mut medium).map_err(failed)?;
     let selector = description.read_selector(&mut medium).map_err(failed)?;
+    let old_start = if has_uefi {
+        None
+    } else {
+        Some(description.read_old_start(&mut medium).map_err(failed)?)
+    };
     let mut content = description.open_system(&mut medium);
     let mut head = vec![0; nova_system_image::PREFIX];
     if !content.fill(&mut head) {
@@ -422,6 +434,7 @@ fn open(mut medium: Remote) -> Result<Release, String> {
         version,
         medium,
         selector,
+        old_start,
         head,
         description,
     })
@@ -442,6 +455,7 @@ impl Release {
             efi: &self.selector,
             head: &self.head,
             key: &self.description.key,
+            old_start: self.old_start.as_deref(),
         };
         let mut content = self.description.open_system(&mut self.medium);
         // L'intestazione è già in memoria.
@@ -529,7 +543,8 @@ fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Opt
         Existing {
             is_table_damaged: report.is_table_damaged(),
             active: state.map(|state| state.system(state.active()).version),
-            previous: report.previous(),
+            // Senza firmware UEFI non c'è chi sceglie la versione: si avvia sempre la prima.
+            previous: report.previous().filter(|_| release.old_start.is_none()),
             has_documents: report.has_data,
             is_encrypted: report.is_encrypted,
             is_locked: report.is_locked(),
@@ -537,13 +552,17 @@ fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Opt
         }
     });
     let plan = |mode| Plan::new(found.clone(), mode, &release.sizes, identifier);
+    let mut beside = plan(Mode::FreeSpace);
+    if release.old_start.is_some() && beside != Err(Refusal::Table) {
+        beside = Err(Refusal::Firmware);
+    }
     Some(Drive {
         number,
         bytes: sectors.saturating_mul(SECTOR as u64),
         has_nova,
         existing,
         whole: plan(Mode::WholeDisk),
-        beside: plan(Mode::FreeSpace),
+        beside,
     })
 }
 
@@ -559,7 +578,11 @@ fn trouble(error: nova_recovery::Error) -> Trouble {
         Error::Missing | Error::NotAllowed | Error::Encrypted | Error::Data(_) => {
             Trouble::NotAllowed
         }
-        Error::Install(nova_installer::Error::Size | nova_installer::Error::Table) => {
+        Error::Install(
+            nova_installer::Error::Size
+            | nova_installer::Error::Table
+            | nova_installer::Error::Shared,
+        ) => {
             Trouble::NotAllowed
         }
         Error::Disk | Error::Install(_) => Trouble::Disk,
@@ -603,7 +626,13 @@ fn repair(
     let report = report.as_ref().ok_or(Trouble::NotAllowed)?;
     log!("Correzione confermata: {fix:?}");
     match fix {
-        Fix::Table => nova_recovery::restore_table(disk, report).map_err(trouble)?,
+        Fix::Table => {
+            nova_recovery::restore_table(disk, report).map_err(trouble)?;
+            // Insieme alla tabella si perde anche il programma che la precede.
+            if let Some(program) = &release.old_start {
+                nova_recovery::restore_old_start(disk, program).map_err(trouble)?;
+            }
+        }
         Fix::Documents => {
             let outcome = nova_recovery::repair_data(disk, report, now).map_err(trouble)?;
             if !outcome.left.is_clean() {
@@ -674,7 +703,7 @@ fn install(
             Err(match error {
                 Error::Changed => Failure::Changed,
                 Error::Image(_) => Failure::Medium,
-                Error::Size | Error::Table => Failure::Refused,
+                Error::Size | Error::Table | Error::Shared => Failure::Refused,
                 _ => Failure::Interrupted,
             })
         }

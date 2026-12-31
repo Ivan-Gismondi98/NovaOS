@@ -278,6 +278,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `riparazione-guidata` | [Riparazione guidata](../boot/supporto.md#riparazione-guidata) dal supporto, con mouse e tastiera, di un disco che non si avvia più, dopo aver copiato i documenti su una chiavetta |
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
+| `supporto-bios`, `installazione-bios`, `recupero-bios` | Installazione, anche guidata, e riparazione in un computer [senza UEFI](../boot/supporto.md#computer-senza-uefi), con disco SATA e porte USB 2.0 |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
 | `versione-nuova`, `versione-errata`, `versione-danneggiata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
 | `avvio-protetto` | [Avvio protetto](../boot/versioni-del-sistema.md#avvio-protetto): dieci dischi alterati rifiutati con Secure Boot, due per il volume del sistema, poi quello intatto che si avvia fino in fondo |
