@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 42% fatto, 58% da fare.**
 
-Su 369 voci, 8 sono complete, 311 funzionano solo in QEMU e 50 sono da fare.
+Su 367 voci, 8 sono complete, 309 funzionano solo in QEMU e 50 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,9 +51,9 @@ Su 369 voci, 8 sono complete, 311 funzionano solo in QEMU e 50 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 47% | 0 | 94 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 39% | 0 | 23 | 6 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 39% | 0 | 22 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 47% | 0 | 21 | 1 | 8 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 47% | 0 | 20 | 1 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `████░░░░░░` 40% | 0 | 9 | 2 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |

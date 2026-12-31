@@ -390,8 +390,7 @@ Peso 3, conclusa.
 - QEMU, `codium`: VSCodium ufficiale apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno, con la protezione di Chromium accesa
 - QEMU, `brave`: Brave ufficiale apre un sito con la protezione di Chromium accesa, scarica un file e riproduce un film con il suono
 - da fare: siti veri in Brave, su un computer vero
-- QEMU, `codium-git`: VSCodium in italiano, con Git ed estensioni installate da un file
-- da fare: debug in VSCodium; estensioni nuove, Git e debug in RSCode
+- da fare: estensioni nuove, Git e debug in RSCode e VSCodium. In VSCodium funzionano già Git e le estensioni installate da un file (QEMU, `codium-git`)
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file
 - QEMU, `trascinamento`: trascinamento tra i programmi con finestre e le altre applicazioni, testi nei due versi e documenti da RustyFiles
@@ -432,8 +431,7 @@ Peso 8, in corso.
 - QEMU, `browser-siti`: più schede nella stessa finestra, anche aperte da una pagina
 - QEMU, `browser-siti`: impostazioni del browser, con motore di ricerca a scelta ed eliminazione di cookie, dati e copie
 - QEMU, `browser-siti`: notifiche dei siti, con un permesso per ciascuno
-- QEMU, `browser-siti`: un motore isolato per ogni sito, con i soli cookie di quel sito
-- QEMU, `browser-siti`: permessi per sito, per suono, altre schede, file e accesso ricordato
+- QEMU, `browser-siti`: un motore isolato per ogni sito, con i soli cookie di quel sito, e gli altri permessi per sito: suono, altre schede, file e accesso ricordato
 - QEMU, `browser-siti`: preferiti, conservati dopo la chiusura
 - QEMU, `browser`: testo cercato in una pagina
 - QEMU, `browser`: pagine ingrandite e rimpicciolite
