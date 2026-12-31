@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md), [0141](../decisions/0141-suoni-della-scrivania.md) e [0142](../decisions/0142-volumi-dei-suoni.md).
 
-**Hanno un suono i 31 eventi che il sistema conosce già; gli altri 9 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
+**Hanno un suono i 33 eventi che il sistema conosce già; gli altri 7, della batteria, dell'alimentatore e del Bluetooth, aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
@@ -69,6 +69,7 @@ Li segnala il programma iniziale, `services/nova-system`. Quelli delle copie arr
 | `alimentazione.spegnimento` | Il sistema sta per chiudersi, dopo aver salvato il registro delle operazioni |
 | `sessione.accesso`, `sessione.uscita` | Un utente entra o esce |
 | `sessione.blocco`, `sessione.sblocco` | L'utente [blocca lo schermo](../decisions/0134-accesso-e-blocco.md), o lo sblocca con la password |
+| `sessione.sospensione`, `sessione.risveglio` | Il computer si sospende, o si risveglia. Il primo prende il posto di `sessione.blocco`. Nei 10 secondi dopo il risveglio i suoni del cavo di rete tacciono, perché la scheda riparte. Si sentono solo con il profilo Completo |
 | `rete.persa`, `rete.ripristinata` | Il cavo di rete viene scollegato o ricollegato |
 | `dispositivi.usb-collegato`, `dispositivi.usb-rimosso` | Un disco USB viene collegato o tolto. Quelli già presenti all'avvio non suonano |
 | `dispositivi.non-riconosciuto` | Un disco USB appena collegato non contiene partizioni che il sistema sa riconoscere |
@@ -76,7 +77,7 @@ Li segnala il programma iniziale, `services/nova-system`. Quelli delle copie arr
 | `file.backup-fallito` | Una copia automatica non è riuscita. I tentativi successivi tacciono finché una copia riesce |
 | `notifiche.errore` | Un servizio si interrompe e non riparte più, o viene escluso, oppure il sistema riparte dopo un errore |
 
-Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. L'unica eccezione è lo spegnimento, che attende la fine del saluto, al massimo 11 secondi; se il suono è spento, o il computer è in silenzio, non attende.
+Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. Fanno eccezione lo spegnimento, che attende la fine del saluto, al massimo 11 secondi, e la sospensione, che attende il proprio suono, al massimo 3; se il suono è spento, o il computer è in silenzio, non attendono.
 
 Tempi misurati in QEMU senza KVM, scenario `suoni-spenti`, una prova con i suoni e una senza:
 

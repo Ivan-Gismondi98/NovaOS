@@ -337,9 +337,29 @@ const DESKTOP_SOUNDS: [&str; 11] = [
 ];
 
 pub(crate) fn check_desktop(directory: &Path) -> Result<(), Error> {
+    check_order(directory, &DESKTOP_SOUNDS)
+}
+
+/// Il computer si sospende due volte: ogni suono esce per intero, e quelli del blocco e della rete non vi si sovrappongono.
+pub(crate) fn check_suspension(directory: &Path) -> Result<(), Error> {
+    let sounds = [
+        "system/session/NOVA_Sleep.wav",
+        "system/session/NOVA_Wake.wav",
+    ];
+    check_order(directory, &[sounds, sounds].concat())?;
+    // La scheda di rete riparte a ogni risveglio, ma il cavo è sempre collegato.
+    let lost = read_asset("system/network/NOVA_Network_Lost.wav")?;
+    if find(&read_played(directory)?, &lost).is_ok() {
+        return Err("dopo il risveglio si sente che la rete è stata persa".into());
+    }
+    Ok(())
+}
+
+/// I suoni escono per intero, uno dopo l'altro.
+fn check_order(directory: &Path, sounds: &[&str]) -> Result<(), Error> {
     let played = read_played(directory)?;
     let mut played = &played[..];
-    for sound in DESKTOP_SOUNDS {
+    for sound in sounds {
         let range = find(played, &read_asset(sound)?)
             .map_err(|found| format!("{sound} non riprodotto per intero: {found}"))?;
         played = &played[range.end..];
