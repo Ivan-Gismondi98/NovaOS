@@ -549,8 +549,14 @@ impl Tabs {
 /// Un'azione sulla pagina di una scheda.
 fn act(command: Command, view: &WebView, page: &Rc<Page>) {
     match command {
-        Command::Back if view.can_go_back() => drop(view.go_back(1)),
-        Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
+        Command::Back if view.can_go_back() => {
+            page.returning.set(true);
+            view.go_back(1);
+        }
+        Command::Forward if view.can_go_forward() => {
+            page.returning.set(true);
+            view.go_forward(1);
+        }
         Command::Back | Command::Forward => {}
         Command::Reload => view.reload(),
         Command::Rest => view.evaluate_javascript(QUIET, |_| {}),

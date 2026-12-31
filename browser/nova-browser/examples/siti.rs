@@ -830,6 +830,15 @@ fn check(test: &mut Test, seen: &Seen) {
     test.window.click(RETURN);
     test.rest(20);
 
+    // La pagina di prima è ancora in memoria, e Servo non dice che è già intera.
+    test.open("negozio.prova/qui", "Arrivato");
+    test.refused("inventato.prova", "non esiste");
+    test.rest(50);
+    test.window.click(RETURN);
+    test.wait("tornata intera", |window| {
+        window.browser.title() == Some("Arrivato - NOVA Browser") && window.has("Ricarica")
+    });
+
     // Un sito che annuncia quali fogli di stile sono suoi.
     test.open("negozio.prova/severo", "Severo");
     test.save("severo");

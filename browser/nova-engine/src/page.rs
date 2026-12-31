@@ -111,6 +111,8 @@ pub(crate) struct Page {
     wanted: RefCell<Option<Wanted>>,
     /// La pagina mostrata, mentre se ne attende un'altra.
     leaving: RefCell<Option<Url>>,
+    /// L'utente torna a un'altra pagina della cronologia, che forse è ancora in memoria.
+    pub(crate) returning: Cell<bool>,
     /// Server dell'ultima pagina intera chiesta: le sue parti possono partire prima che il suo indirizzo cambi.
     coming: RefCell<Option<String>>,
     /// Testo da incollare, finché la pagina non ha gestito l'azione. In altri momenti non lo può leggere.
@@ -169,6 +171,7 @@ impl Page {
             acted: Cell::new(None),
             wanted: RefCell::default(),
             leaving: RefCell::default(),
+            returning: Cell::new(false),
             coming: RefCell::default(),
             pasted: RefCell::default(),
             pressed: Cell::new(None),
@@ -411,6 +414,10 @@ impl WebViewDelegate for Page {
             // Il titolo può essere arrivato prima dell'indirizzo a cui appartiene, e se è uguale al precedente Servo non lo
             // annuncia.
             self.notify_page_title_changed(view.clone(), view.page_title());
+            // Una pagina rimasta in memoria è già intera, e Servo non lo dice.
+            if self.returning.take() {
+                self.send(&Event::Loaded);
+            }
         }
     }
 
@@ -422,6 +429,7 @@ impl WebViewDelegate for Page {
             LoadStatus::Started => {
                 // Le azioni sulla pagina di prima non valgono per questa.
                 self.acted.take();
+                self.returning.take();
                 self.send(&Event::Loading);
             }
             LoadStatus::HeadParsed => {}
