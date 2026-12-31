@@ -576,7 +576,7 @@ pub(crate) fn create_permissions(
                     permesso = microfono: Dettare un testo\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = notifiche: Avvisarti alla fine di una stampa\n";
-    write_manifest(&application, &manifest, architecture)?;
+    write_manifest(&application, manifest, architecture)?;
     fs::copy(
         find(programs, "prova-permessi")?,
         application.join("programma"),
@@ -783,7 +783,7 @@ pub(crate) fn create_fonts(
             .collect();
         fs::create_dir_all(folder)?;
         let text = manifest(name, version, "tipo = caratteri\n");
-        write_manifest(&folder, &text, architecture)?;
+        write_manifest(folder, &text, architecture)?;
         fs::write(folder.join(nova_package::FONT), font)?;
         fs::write(folder.join(nova_package::FONT_LICENSE), "Prova\n")?;
         Ok(())
@@ -1013,7 +1013,7 @@ pub(crate) fn create_sharing(
                     editore = Prova\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = appunti: Incollare ciò che copi altrove\n";
-    write_manifest(&folder, &manifest, architecture)?;
+    write_manifest(&folder, manifest, architecture)?;
     fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     create_with_desktop(directory, programs, "prova-condivisione", architecture)
@@ -1044,7 +1044,7 @@ pub(crate) fn create_repository(
         let manifest = format!(
             "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
         );
-        write_manifest(&folder, &manifest, architecture)?;
+        write_manifest(folder, &manifest, architecture)?;
         fs::write(folder.join(nova_app_manifest::PROGRAM), version)?;
         Ok(())
     };
@@ -1837,7 +1837,7 @@ fn prepare_desktop<'a>(
             linux::copy_window(&folder)?;
             let manifest = "identificativo = finestre\nnome = Finestre\nversione = 1.0.0\n\
                             editore = Prova\nambiente = linux\nfinestre = sì\n";
-            write_manifest(&folder, &manifest, architecture)?;
+            write_manifest(&folder, manifest, architecture)?;
             package::seal(&folder, &SecretKey::new(&[1; 32]))?;
             add_translator(directory, &linux::translator(architecture)?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
@@ -2339,7 +2339,7 @@ fn add_packages(
     ] {
         let folder = directory.join("pacchetti").join(file);
         fs::create_dir_all(&folder)?;
-        write_manifest(&folder, &manifest, architecture)?;
+        write_manifest(&folder, manifest, architecture)?;
         let target = folder.join(nova_app_manifest::PROGRAM);
         match program {
             Some(program) => drop(fs::copy(program, target)?),
@@ -2437,7 +2437,7 @@ fn publish_packages(
     for (name, manifest) in PUBLISHED {
         let folder = directory.join("pacchetti").join(name);
         fs::create_dir_all(&folder)?;
-        write_manifest(&folder, &manifest, architecture)?;
+        write_manifest(&folder, manifest, architecture)?;
         fs::copy(program, folder.join(nova_app_manifest::PROGRAM))?;
         let output = archive.join(format!("{name}.nova"));
         package::write(&folder, &SecretKey::new(&[1; 32]), &output)?;
