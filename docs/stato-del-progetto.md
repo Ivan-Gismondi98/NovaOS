@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 5:30**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 5:50**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **42,7% fatto.** Su 368 voci, 8 sono complete, 309 funzionano solo in QEMU e valgono metà, 51 sono da fare.
+- **43,0% fatto.** Su 368 voci, 8 sono complete, 310 funzionano solo in QEMU e valgono metà, 50 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
