@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installa in Ubuntu 24.04 gli strumenti mancanti della Fase 0.
+# Installa in Ubuntu 24.04 gli strumenti mancanti.
 # Mostra prima i comandi esatti e chiede conferma per ogni passaggio.
 #
 # Uso:    scripts/setup-ubuntu.sh [--dry-run]

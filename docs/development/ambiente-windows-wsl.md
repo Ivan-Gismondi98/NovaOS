@@ -1,8 +1,7 @@
 # Preparare l'ambiente su Windows con WSL2
 
 Questa guida porta un PC Windows a compilare e provare il progetto dentro
-Ubuntu 24.04 su WSL2. Per ora la macchina virtuale avvia un kernel
-minimo, che scrive un messaggio e si ferma: non esiste ancora un sistema operativo.
+Ubuntu 24.04 su WSL2, e a usare NOVA OS in una finestra.
 
 Non serve modificare partizioni, bootloader o Secure Boot. Se la
 virtualizzazione è disattivata nel firmware del PC, fermati e valuta il
@@ -19,7 +18,7 @@ passaggio a parte: la guida non lo comprende.
 ## Requisiti
 
 - Windows 11, oppure Windows 10 versione 2004 (build 19041) o successiva, a 64 bit su x86-64.
-- Circa 5 GB liberi: è una stima, da correggere con la prima installazione reale.
+- Spazio libero sul disco di Windows, secondo [ciò che si vuole fare](#spazio-su-disco): almeno 30 GB.
 - Connessione a Internet durante l'installazione.
 
 ## 1. WSL2 e Ubuntu 24.04
@@ -94,21 +93,23 @@ Da qui i comandi si eseguono nel terminale di Ubuntu (`wsl -d Ubuntu-24.04`).
 Tieni il repository nella home di Ubuntu, non sotto `/mnt/c`: le build sono più
 veloci e i permessi dei file restano corretti.
 
-Se il repository è privato, serve una chiave SSH collegata al tuo account GitHub:
+```bash
+cd ~
+git clone https://github.com/Ivan-Gismondi98/NovaOS.git
+cd NovaOS
+```
+
+Il repository è pubblico: per scaricarlo non serve un account. Per inviare modifiche serve invece una chiave
+SSH collegata al tuo account GitHub:
 
 ```bash
 ssh-keygen -t ed25519
 cat ~/.ssh/id_ed25519.pub
+git remote set-url origin git@github.com:Ivan-Gismondi98/NovaOS.git
 ```
 
 Aggiungi la chiave **pubblica** in [GitHub, SSH keys](https://github.com/settings/keys).
-La chiave privata resta sul tuo computer. Poi:
-
-```bash
-cd ~
-git clone git@github.com:Ivan-Gismondi98/NovaOS.git
-cd NovaOS
-```
+La chiave privata resta sul tuo computer.
 
 ## 4. Strumenti in Ubuntu
 
@@ -159,8 +160,15 @@ cargo nova check
 cargo nova run
 ```
 
-`run` riesce quando il kernel minimo parte dentro QEMU e conclude la prova. Gli altri comandi sono
-descritti in [build-e-test.md](build-e-test.md).
+Il primo controllo compila tutto: con quattro processori richiede circa sette minuti. `run` riesce quando il kernel
+parte dentro QEMU e conclude la prova. Poi NOVA OS si può usare in una finestra:
+
+```bash
+cargo nova desktop
+```
+
+Con l'[accelerazione KVM](#accelerazione-kvm-facoltativa) è molto più veloce: `cargo nova desktop --kvm`. Gli altri
+comandi sono descritti in [build-e-test.md](build-e-test.md).
 
 Riporta le versioni trovate in [strumenti.md](strumenti.md).
 
@@ -172,6 +180,7 @@ Riporta le versioni trovate in [strumenti.md](strumenti.md).
 | `cargo` o `rustup` non trovato | Apri un nuovo terminale, oppure esegui `. "$HOME/.cargo/env"`. |
 | `wsl` apre un ambiente senza `apt` o `git` | Stai usando un'altra distribuzione: apri `wsl -d Ubuntu-24.04`. |
 | `code` non trovato in Ubuntu | Riapri il terminale; verifica che VS Code sia installato con l'opzione che lo aggiunge al `PATH`. |
+| `cargo nova desktop` non apre la finestra | Riesegui `scripts/setup-ubuntu.sh`: fino al 31 dicembre 2026 non installava `qemu-system-gui`. |
 | Avviso "KVM non accessibile" | Non blocca nulla. Per attivarlo vedi "Accelerazione KVM". |
 | Un programma risulta mancante ma su Windows c'è | È corretto: serve la versione installata dentro Ubuntu. |
 
@@ -188,6 +197,22 @@ Chiudi Ubuntu con `wsl --terminate Ubuntu-24.04` da PowerShell e riaprilo. Per
 annullare: `sudo gpasswd -d "$USER" kvm`.
 
 Le prove usano KVM solo se lo chiedi: `cargo nova scenarios --kvm`.
+
+## Spazio su disco
+
+Misurato il 31 dicembre 2026 in un'Ubuntu 24.04 appena creata, oltre a quella di partenza:
+
+| Attività | Spazio occupato in tutto |
+|---|---|
+| Strumenti del passaggio 4 | 2,5 GB |
+| `cargo nova check` e `cargo nova run` | 14 GB |
+| Un centinaio di scenari su 217 | 25 GB |
+
+NOVA Browser, facoltativo, vuole [altri strumenti](../browser/motore.md#preparare-il-pacchetto) e circa 15 GB in più.
+
+`cargo clean`, nella cartella del progetto, elimina tutto ciò che si può ricompilare. Lo spazio torna a Ubuntu, non
+subito a Windows: il disco virtuale di WSL cresce da solo ma non si riduce da solo. Per vederlo o ridurlo:
+[spazio su disco in WSL](https://learn.microsoft.com/en-us/windows/wsl/disk-space).
 
 ## Rimozione
 
