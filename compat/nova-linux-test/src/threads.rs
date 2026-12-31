@@ -3,6 +3,7 @@
 use std::ffi::{c_int, c_long};
 use std::fs::{self, File};
 use std::io::{Read, Seek, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
@@ -28,6 +29,7 @@ pub(crate) fn check() -> io::Result<()> {
     use_calls_together()?;
     use_files_together()?;
     use_one_position()?;
+    use_one_file_together()?;
     go_on_while_writing()?;
     wake_and_change()?;
 
@@ -293,6 +295,81 @@ fn use_one_position() -> io::Result<()> {
     other.join().unwrap();
     println!("Posizione dei file provata");
     fs::remove_file("a-pezzi")
+}
+
+/// Più thread con lo stesso file, ognuno con chiamate che per il servizio dei file sono molte richieste.
+fn use_one_file_together() -> io::Result<()> {
+    const PIECE: usize = 400_000;
+    const ROUNDS: usize = 10;
+    unsafe extern "C" {
+        fn dup2(old: c_int, new: c_int) -> c_int;
+    }
+
+    // Il numero di un file passa a un altro mentre un thread vi scrive: i dati restano nel primo.
+    for round in 0..ROUNDS {
+        let (first, second) = (File::create("primo")?, File::create("secondo")?);
+        let number = first.as_raw_fd();
+        let writer = builder().spawn(move || {
+            let count = (&first).write(&vec![7; 2 * PIECE]);
+            (first, count)
+        })?;
+        thread::sleep(Duration::from_millis(1 + round as u64));
+        // SAFETY: i due numeri sono di file aperti.
+        assert_eq!(unsafe { dup2(second.as_raw_fd(), number) }, number);
+        let (first, count) = writer.join().unwrap();
+        drop((first, second));
+        let [first, second] = [fs::read("primo")?, fs::read("secondo")?];
+        // Se `dup2` è arrivato prima della scrittura, il file giusto è il secondo.
+        let (full, empty) = if first.is_empty() {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        assert_eq!(count?, full.len());
+        assert_eq!((full.len(), empty.len()), (2 * PIECE, 0));
+    }
+
+    // Due letture insieme con la stessa posizione: nessun byte perso, e la posizione è alla fine.
+    let source = Arc::new(File::options().read(true).write(true).open("primo")?);
+    source.set_len(0)?;
+    source.write_all_at(&[1; 1000], 0)?;
+    for _ in 0..ROUNDS {
+        (&*source).rewind()?;
+        let mut threads = Vec::new();
+        for _ in 0..2 {
+            let source = Arc::clone(&source);
+            threads.push(builder().spawn(move || (&*source).read(&mut vec![0; PIECE]))?);
+        }
+        let mut total = 0;
+        for thread in threads {
+            total += thread.join().unwrap()?;
+        }
+        assert_eq!((total, (&*source).stream_position()?), (1000, 1000));
+    }
+
+    // Due aggiunte insieme, ognuna con il proprio file aperto, non si mescolano.
+    for parts in [1, 4] {
+        source.set_len(0)?;
+        let mut threads = Vec::new();
+        for value in 1..=2 {
+            threads.push(builder().spawn(move || {
+                let part = vec![value; PIECE / parts];
+                let parts = vec![io::IoSlice::new(&part); parts];
+                let mut file = File::options().append(true).open("primo")?;
+                file.write_vectored(&parts)
+            })?);
+        }
+        for thread in threads {
+            assert_eq!(thread.join().unwrap()?, PIECE);
+        }
+        let content = fs::read("primo")?;
+        assert_eq!(content.len(), 2 * PIECE);
+        let changes = content.windows(2).filter(|pair| pair[0] != pair[1]);
+        assert_eq!(changes.count(), 1);
+    }
+    println!("File usato da più thread provato");
+    fs::remove_file("primo")?;
+    fs::remove_file("secondo")
 }
 
 /// Mentre un thread attende il disco gli altri proseguono.

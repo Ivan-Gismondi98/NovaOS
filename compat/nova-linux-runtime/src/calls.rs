@@ -27,6 +27,7 @@ use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
 use nova_rt::{log_format, placed, thread};
 
+use crate::disk;
 use crate::files::{self, ALL_BYTES, Files, INPUT, NEW_CONSOLE, OUTPUT, Saved, Source, flags};
 use crate::load::{self, Entry, Refusal};
 use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
@@ -227,6 +228,40 @@ fn duration([seconds, nanoseconds]: [u64; 2]) -> Result<Duration, Errno> {
     Ok(Duration::new(seconds, nanoseconds as u32))
 }
 
+/// Vero se il primo argomento di una chiamata che attende senza il blocco è un file, che deve restare lo stesso fino alla
+/// fine. `close` se ne occupa da sé.
+fn uses_file(call: u64) -> bool {
+    uses_position(call, [NO_POSITION; 6])
+        || matches!(
+            call,
+            number::PREAD64
+                | number::PWRITE64
+                | number::PREADV
+                | number::PWRITEV
+                | number::FSTAT
+                | number::FSYNC
+                | number::FDATASYNC
+                | number::FCNTL
+                | number::FLOCK
+        )
+}
+
+/// Vero se la chiamata usa la posizione del file. Come su Linux, altre con lo stesso file attendono la fine.
+fn uses_position(call: u64, arguments: [u64; 6]) -> bool {
+    match call {
+        number::READ
+        | number::WRITE
+        | number::READV
+        | number::WRITEV
+        | number::LSEEK
+        // Accorcia il file: non deve accadere a metà di una scrittura.
+        | number::FTRUNCATE
+        | number::GETDENTS64 => true,
+        number::PREADV2 | number::PWRITEV2 => arguments[3] == NO_POSITION,
+        _ => false,
+    }
+}
+
 /// Ora dell'orologio indicato.
 pub(crate) fn clock(id: u64) -> Result<Duration, Errno> {
     match id {
@@ -359,18 +394,30 @@ impl Linux {
             }
             number::SIGALTSTACK => registers.value = encode(self.set_stack(registers)),
             call => {
-                let waits_apart = self.waits_apart(call, registers.arguments);
+                let arguments = registers.arguments;
+                let waits_apart = self.waits_apart(call, arguments);
                 if waits_apart {
                     core::mem::swap(&mut *self.files.turn.borrow_mut(), &mut self.thread.turn);
                     self.files.turn.borrow_mut().begin();
                 }
-                let result = self.answer(call, registers.arguments);
+                let is_ready = !waits_apart
+                    || !uses_file(call)
+                    || self
+                        .files
+                        .hold(arguments[0], uses_position(call, arguments));
+                let result = if is_ready {
+                    self.answer(call, arguments)
+                } else {
+                    Ok(0)
+                };
                 if waits_apart {
                     core::mem::swap(&mut *self.files.turn.borrow_mut(), &mut self.thread.turn);
                     if let Some(expected) = self.thread.turn.end() {
+                        self.files.rewind(&self.thread.turn);
                         // I registri sono ancora quelli della chiamata, che va ripetuta.
                         return Next::Wait(Pause::new(Event::Disk(expected), None));
                     }
+                    self.files.let_go(&mut self.thread.turn);
                 }
                 registers.value = encode(result);
             }
@@ -462,6 +509,7 @@ impl Linux {
             | number::PREADV2
             | number::PWRITEV
             | number::PWRITEV2
+            | number::LSEEK
             | number::CLOSE
             | number::FSTAT
             | number::FSYNC
@@ -472,9 +520,17 @@ impl Linux {
             | number::FLOCK => {}
             _ => return false,
         }
-        self.files
-            .get(arguments[0])
-            .is_ok_and(|open| matches!(open.source, Source::File { .. } | Source::Directory { .. }))
+        let Ok(open) = self.files.get(arguments[0]) else {
+            return false;
+        };
+        // Un'aggiunta in più richieste tiene il blocco: tra l'una e l'altra non deve entrare quella di un altro thread.
+        let is_whole = !open.appends()
+            || match call {
+                number::WRITE => arguments[2] <= disk::SMALL as u64,
+                number::WRITEV | number::PWRITEV2 => false,
+                _ => true,
+            };
+        is_whole && matches!(open.source, Source::File { .. } | Source::Directory { .. })
     }
 
     /// Il processo è sospeso, o lo era: attende un segnale che lo riprenda.
