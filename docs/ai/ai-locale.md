@@ -1,6 +1,6 @@
 # Intelligenza artificiale locale
 
-Un modello linguistico che risponde sul computer, senza rete. È facoltativa: resta spenta finché l'utente non la accende, e NOVA OS funziona allo stesso modo anche senza. I motivi delle scelte sono nelle decisioni [0342](../decisions/0342-ai-locale.md) e [0380](../decisions/0380-permessi-e-contesto-dell-ai.md).
+Un modello linguistico che risponde sul computer, senza rete. È facoltativa: resta spenta finché l'utente non la accende, e NOVA OS funziona allo stesso modo anche senza. I motivi delle scelte sono nelle decisioni [0342](../decisions/0342-ai-locale.md), [0380](../decisions/0380-permessi-e-contesto-dell-ai.md) e [0383](../decisions/0383-ai-per-le-applicazioni.md).
 
 ![Impostazioni di NOVA OS, pagina Intelligenza artificiale: alla domanda sulla capitale della Francia il modello risponde Parigi](../design/prototipo/nova-os-intelligenza.jpg)
 
@@ -45,6 +45,10 @@ Con il permesso «Domande precedenti» il computer ne ricorda venti. Si vedono i
 ![Impostazioni di NOVA OS, pagina Intelligenza artificiale: i permessi per documenti e domande precedenti sono accesi, finché non si tolgono](../design/prototipo/nova-os-intelligenza-permessi.jpg)
 
 *Schermata reale in QEMU, con il modello minuscolo delle prove.*
+
+## Dalle applicazioni
+
+Un'applicazione può fare domande al modello, se l'utente le concede il permesso `intelligenza`. Il modello riceve solo il testo dell'applicazione: né documenti, né stato del computer, né domande precedenti, anche se sono permessi all'utente. La domanda non si ricorda. Per scriverne una: [kit per le applicazioni](../development/kit-applicazioni.md), modello `domanda`.
 
 ## Memoria
 

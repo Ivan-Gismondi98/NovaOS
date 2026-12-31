@@ -1,13 +1,14 @@
 [package]
 name = "nova-app"
-description = "Libreria per scrivere applicazioni di NOVA OS: finestra, file scelti dall'utente, suono, schermo e segreti"
-version = "0.3.0"
+description = "Libreria per scrivere applicazioni di NOVA OS: finestra, file scelti dall'utente, suono, schermo, modello linguistico e segreti"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-intelligence-protocol = { path = "../../intelligence/nova-intelligence-protocol" }
 nova-ui = { path = "../nova-ui" }
 
 # I servizi esistono solo su NOVA OS: altrove si prova il resto.
