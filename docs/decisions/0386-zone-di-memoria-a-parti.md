@@ -36,6 +36,7 @@ Le cause trovate sono due:
 
 - Due thread dello stesso programma non cambiano zone nello stesso momento, come prima. Possono però usare la memoria, anche per la prima volta.
 - Mentre un thread cambia i permessi di una zona, un altro può trovarne una parte con quelli nuovi e una con i vecchi. Valgono tutti quando la chiamata finisce.
+- Il gestore dei dispositivi deve poter concedere il tempo reale anche per far partire i driver di input. Nel sistema può già.
 - Le zone dei dispositivi e della [memoria condivisa per i dispositivi](../kernel/memoria-condivisa.md) si aggiungono e tolgono ancora in una volta sola.
 
 ## Verifica

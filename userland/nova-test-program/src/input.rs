@@ -11,7 +11,7 @@ use nova_input_driver::MANIFEST;
 use nova_rt::CallError;
 use nova_rt::device::{Device, DevicePort};
 use nova_rt::ipc::{self, wait};
-use nova_rt::process::Program;
+use nova_rt::process::{Priority, Program};
 
 use crate::drivers::Session;
 use crate::ipc::{channel, ok};
@@ -123,7 +123,7 @@ pub(crate) fn use_inputs(handle: u64) {
     let tests = [use_keyboard, use_mouse, use_tablet, use_touch];
     for (device, test) in devices.into_iter().flatten().zip(tests) {
         let device = Device(device);
-        let session = Session::start(&manager, &device);
+        let session = Session::start_with(&manager, &device, Priority::Supervisor);
         session.add_driver(&MANIFEST, &driver, [0; 2]);
         let input = test(&session);
         session.close(&device);
@@ -153,7 +153,7 @@ pub(crate) fn use_ps2(handle: u64) {
         ..Description::default()
     };
 
-    let session = Session::start(&manager, &device);
+    let session = Session::start_with(&manager, &device, Priority::Supervisor);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     let mut reader = Reader::open(connect(&session, description));
     let other = connect(&session, description);
@@ -197,7 +197,7 @@ pub(crate) fn use_ps2(handle: u64) {
     drop(reader);
 
     // Un altro driver riparte da un controller già usato.
-    let session = Session::start(&manager, &device);
+    let session = Session::start_with(&manager, &device, Priority::Supervisor);
     session.add_driver(&MANIFEST, &driver, [0; 2]);
     let mut reader = Reader::open(connect(&session, description));
     let _ = nova_rt::log("Secondo driver pronto");
