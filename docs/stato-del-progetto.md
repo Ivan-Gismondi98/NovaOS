@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **30 dicembre 2026, ore 23:20**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 1:10**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **37,7% fatto.** Su 361 voci, 8 sono complete, 285 funzionano solo in QEMU e valgono metà, 68 sono da fare.
+- **38,8% fatto.** Su 365 voci, 8 sono complete, 290 funzionano solo in QEMU e valgono metà, 67 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -20,7 +20,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 7 | Driver e dispositivi virtuali | 42% |
 | 8 | Archiviazione e filesystem | 44% |
 | 9 | Servizi di base, identità e sicurezza | 43% |
-| 10 | Rete | 36% |
+| 10 | Rete | 37% |
 | 11 | Audio | 42% |
 | 12 | Schermo, finestre e input | 35% |
 | 13 | Desktop e applicazioni | 46% |
@@ -28,7 +28,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 14B | Compatibilità con Linux | 37% |
 | 15 | Installazione, riparazione e copie | 43% |
 | 16 | Browser e password | 40% |
-| 17 | AI facoltativa | 5% |
+| 17 | AI facoltativa | 16% |
 | 18 | ARM64 | 22% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
 
@@ -64,6 +64,7 @@ Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
 - **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
 - **NOVA Browser, film:** in finestra da 6 a 24 immagini al secondo nei primi 80 secondi, con attese fino a 0,4 secondi. Senza finestra 30 stabili. La correzione della memoria (#379) va ancora provata con la finestra. Durante un film la memoria di QEMU cresce di circa 25 MB al minuto.
+- **NOVA Browser, molti video:** dopo 24 tra video e audio aperti in poco tempo nello stesso motore, i seguenti possono non partire.
 - **NOVA Browser, funzioni assenti:** WebGL e IndexedDB, che mancano in Servo.
 - **Memoria frammentata** dopo molto uso: lo sfondo a 4K chiede 32 MB tutti di seguito e può non trovarli.
 - **AI locale:** il modello di prova sbaglia spesso, 3 risposte del tutto giuste su 8 in italiano.
