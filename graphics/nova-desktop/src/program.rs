@@ -20,6 +20,7 @@ use nova_preferences_client::{
 use nova_rt::CallError;
 use nova_rt::ipc::wait;
 use nova_system_sounds_client::{Notifier, SystemSounds};
+use nova_ui::theme::base;
 use nova_ui::{Problem, Surface, View};
 use nova_update_search_control::Search;
 use nova_vpn_client::Door as VpnDoor;
@@ -31,7 +32,7 @@ use crate::documents_link::DocumentsLink;
 use crate::updates_link::{News, UpdatesLink};
 use crate::vpn_link::VpnLink;
 use crate::wifi_link::WifiLink;
-use crate::{Command, DockLook, End, Part, Shelves, State, VpnChange, has_trash};
+use crate::{Command, DockLook, End, Part, Shelves, State, Titles, VpnChange, has_trash};
 
 const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -151,6 +152,7 @@ struct Desktop<'a> {
     portable: bool,
     /// Installati a parte, per i nomi in altre scritture.
     fonts: Vec<&'static [u8]>,
+    titles: Titles,
     sounds: Option<Notifier>,
     vpn: Option<VpnLink>,
     wifi: Option<WifiLink>,
@@ -168,6 +170,7 @@ pub fn run(
     options: Options<'_>,
 ) -> Result<End, Box<dyn std::error::Error>> {
     let display = Display(door.open().map_err(Problem::from)?);
+    let fonts = nova_app_fonts::take();
     let mut desktop = Desktop {
         door,
         display,
@@ -192,7 +195,8 @@ pub fn run(
         started: Instant::now(),
         deadline: None,
         portable: options.portable,
-        fonts: nova_app_fonts::take(),
+        titles: Titles::new(fonts.clone(), options.portable),
+        fonts,
         sounds: options.sounds.map(Notifier::new),
         vpn: options.vpn.and_then(|door| VpnLink::start(door).ok()),
         wifi: options.wifi.and_then(|door| WifiLink::start(door).ok()),
@@ -259,6 +263,7 @@ impl Desktop<'_> {
         loop {
             self.arrange()?;
             self.draw()?;
+            self.draw_titles()?;
             (self.changed)(&self.state);
             self.wait()?;
             self.state.set_now(self.started.elapsed());
@@ -877,12 +882,25 @@ impl Desktop<'_> {
         Ok(())
     }
 
+    /// Disegna i titoli delle finestre che il servizio grafico non sa scrivere.
+    fn draw_titles(&mut self) -> Result<(), Problem> {
+        let Some(bar) = &mut self.parts[Part::Bar as usize] else {
+            return Ok(());
+        };
+        let style = bar.surface.view().theme().text(base::TYPE_LABEL);
+        for (image, coverage) in self.titles.draw(self.state.windows(), style) {
+            nova_display_client::draw_title(&self.display, image, &coverage)?;
+        }
+        Ok(())
+    }
+
     /// Il servizio grafico si è interrotto e un altro lo sostituisce, senza le nostre superfici.
     fn reconnect(&mut self) -> Result<(), Problem> {
         self.display = Display(self.door.open()?);
         self.parts = [const { None }; Part::COUNT];
         self.margins = Margins::default();
         self.state.forget_windows();
+        self.titles.forget();
         self.state.cargo_out(None);
         self.state.forget_zoom();
         self.state.set_width(0.0);

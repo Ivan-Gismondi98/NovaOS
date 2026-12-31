@@ -224,6 +224,7 @@ Il gestore delle applicazioni concede un diritto, `is_desktop`, al solo programm
 | `Activate` | Porta davanti una finestra |
 | `AskToClose` | Chiede a una finestra di chiudersi, come il suo pulsante |
 | `TakeKeyboard`, `ReturnKeyboard` | Prende la tastiera per una propria superficie, appena si vede, e la rende |
+| `DrawTitle` | Consegna un titolo che il servizio non sa scrivere, con i [caratteri installati](../decisions/0252-caratteri-cjk.md#titoli-delle-finestre) |
 
 Riceve inoltre titolo, applicazione e uso di ogni finestra, mai il contenuto. Un'applicazione che chiede una superficie fissa riceve un rifiuto; se tenta le altre richieste viene scollegata.
 

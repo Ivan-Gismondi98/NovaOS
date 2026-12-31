@@ -45,6 +45,7 @@ mod message;
 pub mod reader;
 mod request;
 mod title;
+mod title_image;
 
 use core::time::Duration;
 
@@ -63,6 +64,7 @@ pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};
 pub use message::Message;
 pub use request::{Cursor, Damage, MAX_AREAS, MAX_REQUEST_LENGTH, Request};
 pub use title::{Speech, Text, Title};
+pub use title_image::{MAX_TITLE_IMAGE, TitleImage};
 
 /// Nome del servizio.
 pub const SERVICE: &str = "display";

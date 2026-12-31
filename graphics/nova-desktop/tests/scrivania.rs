@@ -66,6 +66,7 @@ fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
         is_maximized: false,
         is_minimized: false,
         desktop: 0,
+        scale: Scale::NORMAL,
         title: Title::new(title),
     })
 }
@@ -2803,6 +2804,7 @@ fn hidden_windows_say_where_they_are() {
         is_maximized: false,
         is_minimized: true,
         desktop: 1,
+        scale: Scale::NORMAL,
         title: Title::new("Finestra 10"),
     }));
     move_to_icon(&mut desk, &mut dock, 1.0);

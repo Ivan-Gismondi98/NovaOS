@@ -1,6 +1,6 @@
 # 0252 — Caratteri cinesi, giapponesi e coreani
 
-- **Stato:** Piano approvato. Prima, seconda e terza tappa realizzate, tranne i titoli delle finestre; resta lo studio della scrittura. Le scelte della seconda e della terza tappa sono da rivedere
+- **Stato:** Piano approvato. Prima, seconda e terza tappa realizzate; resta lo studio della scrittura. Le scelte della seconda e della terza tappa sono da rivedere
 - **Data:** 28 dicembre 2026
 - **Approvata da:** Il Señor, il 28 dicembre 2026, prima per l'installazione a parte e poi per il piano, «parti dalla prima tappa»
 - **Riferimenti:** decisioni [0060](0060-formato-dei-pacchetti.md), [0241](0241-applicazioni-da-un-file.md), [0246](0246-greco-e-cirillico.md) e [0250](0250-ebraico-e-arabo.md)
@@ -73,15 +73,20 @@ Scelte prese il 31 dicembre 2026 durante il lavoro delegato, da rivedere.
 
 ### Titoli delle finestre
 
-I titoli li disegna il servizio grafico, che è un servizio di sistema. La copia dei caratteri appartiene invece alla sessione: se il servizio la leggesse, dovrebbe fidarsi di una memoria che non può controllare. Le possibilità, da scegliere:
+I titoli li disegna il servizio grafico, che è un servizio di sistema. La copia dei caratteri appartiene invece alla sessione: se il servizio la leggesse, dovrebbe fidarsi di una memoria che non può controllare.
 
 | Alternativa | Per | Contro |
 |---|---|---|
-| Il titolo lo disegna l'applicazione, come il contenuto | Nessuna memoria in più, il servizio non legge altri caratteri | Un'applicazione potrebbe mostrare un titolo diverso da quello dichiarato |
 | **Il titolo lo disegna la scrivania**, che consegna l'immagine al servizio | La scrivania è di sistema e ha già i caratteri | Un passaggio in più a ogni cambio di titolo |
+| Il titolo lo disegna l'applicazione, come il contenuto | Nessuna memoria in più, il servizio non legge altri caratteri | Un'applicazione potrebbe mostrare un titolo diverso da quello dichiarato |
 | Una copia per il servizio grafico | Il percorso più semplice | Fino a 50 MB riservati all'avvio, anche a chi non li usa |
 
-Proposta: la seconda. Fino alla scelta, nei titoli queste lettere restano riquadri vuoti.
+**Realizzata la prima: scelta fatta al posto di Il Señor durante il lavoro delegato, da rivedere.**
+
+- La scrivania disegna solo i titoli che contengono lettere cinesi, giapponesi o coreane, con l'ingrandimento dello schermo in cui sta la finestra. Gli altri restano al servizio grafico.
+- Consegna solo l'opacità di ogni pixel, al massimo 128 KiB: il colore, la posizione e lo spazio li decide il servizio. Un titolo troppo largo svanisce verso la fine.
+- Il servizio accetta la richiesta soltanto dalla scrivania, controlla le misure e copia subito l'immagine. La usa solo se il titolo è ancora quello.
+- Finché l'immagine non arriva, o se la scrivania si interrompe prima di consegnarla, si vedono i riquadri vuoti di prima. Lo stesso accade nella parte di una finestra che si trova su un secondo schermo con un altro ingrandimento.
 
 ## Conseguenze
 

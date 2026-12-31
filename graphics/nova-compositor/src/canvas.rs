@@ -1,5 +1,6 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -8,7 +9,7 @@ use nova_display_protocol::{Area, PIXEL_LENGTH};
 use nova_renderer::VelloEngine;
 use nova_theme::{Color, ResolvedTheme, base};
 use nova_window_manager::{
-    Bounds, Changed, Content, MemoryId, Screen, Window, WindowKey, WindowManager,
+    Bounds, Changed, Content, DrawnTitle, MemoryId, Screen, Window, WindowKey, WindowManager,
 };
 
 use crate::blend::{PIXEL, fade, make_opaque, mask, swap_red_and_blue, under};
@@ -504,6 +505,7 @@ impl Canvas {
                         let mut frame = metrics.paint(
                             Look {
                                 title,
+                                drawn: None,
                                 ..look.clone()
                             },
                             painter,
@@ -742,6 +744,14 @@ impl Canvas {
         Some(Shape { zone, radius })
     }
 
+    /// Titolo disegnato dalla scrivania, se è adatto a questo schermo e alla dimensione dei testi.
+    fn drawn_title(&self, window: &Window) -> Option<Arc<DrawnTitle>> {
+        let height = self.metrics().title_line();
+        let drawn = window.drawn_title()?;
+        let is_right = drawn.scale == self.screen.scale && i32::from(drawn.height) == height;
+        is_right.then(|| drawn.clone())
+    }
+
     /// `None` se non è visibile su questo schermo.
     fn place(&self, manager: &WindowManager, window: &Window) -> Option<(Shown, Look)> {
         let source = window.content()?;
@@ -767,6 +777,7 @@ impl Canvas {
         };
         let look = Look {
             title: window.title().into(),
+            drawn: self.drawn_title(window),
             width: outer.width(),
             height: outer.height(),
             title_height: self.pixels(title.bottom() - self.screen.area.y) - outer.top,

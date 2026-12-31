@@ -2,7 +2,7 @@
 //! finestre aperte.
 
 use crate::message::split;
-use crate::{Cargo, Message, Title, word};
+use crate::{Cargo, Message, Scale, Title, word};
 
 /// Dove sta una superficie della scrivania, sul primo schermo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,6 +237,8 @@ pub struct OpenWindow {
     pub is_minimized: bool,
     /// Desktop in cui si trova, da zero.
     pub desktop: u8,
+    /// Ingrandimento con cui si mostra.
+    pub scale: Scale,
     pub title: Title,
 }
 
@@ -376,8 +378,9 @@ impl News {
                     | u8::from(window.is_maximized) << 1
                     | u8::from(window.is_minimized) << 2;
                 data[13] = window.desktop;
-                data[14..14 + title.len()].copy_from_slice(title);
-                (2, 14 + title.len())
+                data[14..16].copy_from_slice(&window.scale.percent().to_le_bytes());
+                data[16..16 + title.len()].copy_from_slice(title);
+                (2, 16 + title.len())
             }
             Self::Closed(number) => {
                 data[..8].copy_from_slice(&number.to_le_bytes());
@@ -456,7 +459,9 @@ impl News {
         let (number, rest) = data.split_first_chunk()?;
         let number = u64::from_le_bytes(*number);
         match (kind, rest) {
-            (2, [_, _, _, _, state @ 0..8, desktop, title @ ..]) if *desktop < Desktops::MAX => {
+            (2, [_, _, _, _, state @ 0..8, desktop, low, high, title @ ..])
+                if *desktop < Desktops::MAX =>
+            {
                 Some(Self::Open(OpenWindow {
                     number,
                     application: word(rest, 0)?,
@@ -464,6 +469,7 @@ impl News {
                     is_maximized: state & 2 != 0,
                     is_minimized: state & 4 != 0,
                     desktop: *desktop,
+                    scale: Scale::new(u16::from_le_bytes([*low, *high]))?,
                     title: Title::decode(title)?,
                 }))
             }
@@ -490,6 +496,7 @@ mod tests {
                     is_maximized: state & 2 != 0,
                     is_minimized: state & 4 != 0,
                     desktop: 7,
+                    scale: Scale::NORMAL,
                     title: Title::new(title),
                 });
                 let mut data = [0; News::MAX_LENGTH];
