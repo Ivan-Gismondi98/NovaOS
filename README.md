@@ -339,7 +339,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
 - Se nessuno usa il computer lo schermo si spegne, dopo il tempo che si sceglie nelle Impostazioni. Il primo tasto o movimento lo riaccende e non fa altro, così non si preme nulla alla cieca.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
-- I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer, che si trova anche nelle Impostazioni. Ciò che manca risulta non disponibile.
+- I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer, che si trova anche nelle Impostazioni. Ciò che manca risulta non disponibile. Si usano anche con la sola tastiera, dalla prima riga.
 - Una VPN si aggiunge dalle Impostazioni con il file del fornitore, dopo aver letto che cosa farà, e si accende dai Controlli rapidi. Aggiungerla non la collega.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.

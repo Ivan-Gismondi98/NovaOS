@@ -15,6 +15,8 @@ use crate::{Command, Menu, State, vpn, wifi};
 
 /// Pulsante della barra che apre i controlli.
 pub(crate) const CONTROLS: WidgetId = WidgetId::new("controlli");
+/// Il menu finché non si sa nulla del computer.
+const WAITING: WidgetId = WidgetId::new("menu-in-attesa");
 pub(crate) const VOLUME: WidgetId = WidgetId::new("volume");
 pub(crate) const SILENCE: WidgetId = WidgetId::new("silenzio");
 /// Apre le Impostazioni.
@@ -165,7 +167,14 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
         .padding(base::SPACE_4)
         .surface(Surface::Panel);
     let area = Rect::new(BORDER, BORDER, free_width(state, theme, WIDTH), 0.0);
-    Layer::new(MENU, "Controlli rapidi", area, root).modality(Modality::Popup)
+    // Per chi guarda sono due menu di seguito: quando arriva lo stato il focus torna alla prima riga, che prima
+    // mancava. Altrimenti resterebbe su una più in basso.
+    let id = if state.quick.controls.is_none() {
+        WAITING
+    } else {
+        MENU
+    };
+    Layer::new(id, "Controlli rapidi", area, root).modality(Modality::Popup)
 }
 
 /// Le righe che l'utente vuole vedere, nel suo ordine.
