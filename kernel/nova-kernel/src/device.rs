@@ -31,7 +31,7 @@ use nova_pci::{
 use nova_speculation::{barrier, confine};
 
 use crate::isolation::{self, Boundary};
-use crate::memory::{self, ContiguousPages, UserSpace};
+use crate::memory::{self, ContiguousPages, ProcessMemory};
 use crate::object::{Charge, Event, SharedMemory};
 use crate::wait::Waiters;
 use crate::{boot_screen, threads, time};
@@ -815,7 +815,7 @@ impl Control {
     /// resto non appartiene a nessun altro dispositivo, come controlla [`Device::new`].
     pub(crate) fn map_region(
         self: &Arc<Self>,
-        space: &Lock<UserSpace>,
+        space: &ProcessMemory,
         index: u64,
     ) -> Result<(u64, u64), CallError> {
         /// Bastano ai registri; le memorie video grandi avranno un percorso proprio.
@@ -837,7 +837,6 @@ impl Control {
         };
         self.state.lock().changed = true;
         let address = space
-            .lock()
             .add_registers(self, pages(region), reserved, Cache::Device)
             .map_err(|_| CallError::Memory)?;
         Ok((address + region.start % PAGE_SIZE, region.length))
@@ -911,14 +910,13 @@ impl Control {
     }
 
     /// Rende accessibile l'immagine lasciata dal firmware. Restituisce l'indirizzo del primo punto.
-    pub(crate) fn map_screen(self: &Arc<Self>, space: &Lock<UserSpace>) -> Result<u64, CallError> {
+    pub(crate) fn map_screen(self: &Arc<Self>, space: &ProcessMemory) -> Result<u64, CallError> {
         let screen = *self.device.screen.lock();
         let screen = screen.ok_or(CallError::Unavailable)?;
         let area = screen_pages(&screen);
         let offset = screen.range.start() - area.start;
         // Il processore può unire le scritture: a differenza dei registri, contano solo i valori finali.
         let address = space
-            .lock()
             .add_registers(self, area, 0..0, Cache::WriteCombining)
             .map_err(|_| CallError::Memory)?;
         boot_screen::hand_over();
@@ -929,7 +927,7 @@ impl Control {
     /// quello per il dispositivo.
     pub(crate) fn allocate(
         self: &Arc<Self>,
-        space: &Lock<UserSpace>,
+        space: &ProcessMemory,
         length: u64,
     ) -> Result<(u64, u64), CallError> {
         const MAX_LENGTH: u64 = 4 * 1024 * 1024;
@@ -942,7 +940,6 @@ impl Control {
         let physical = memory.address();
         self.share(Buffer::Own(memory), true, budget)?;
         let address = space
-            .lock()
             .add_device_memory(self, physical..physical + length)
             .map_err(|_| CallError::Memory)?;
         Ok((address, physical))

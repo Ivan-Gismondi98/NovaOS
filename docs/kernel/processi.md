@@ -115,9 +115,24 @@ Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme 
 
 Una pagina non ancora usata è solo prenotata: la tabella ne conserva i permessi, senza alcun indirizzo, e il processore segnala il primo accesso. Allora il kernel la assegna, azzerata, e il programma riprende. Vale anche quando il primo a usarla è il kernel, per una chiamata. Si può prenotare più di quanto resta, ma una sola richiesta non può superare tutta la memoria concessa al processo. Se le pagine finiscono, il primo accesso termina il programma.
 
-Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica, e quelle da condividere per sempre. La copia avviene a gruppi di 64 pagine: se nel frattempo altri thread la modificano può contenerne solo una parte.
+Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica, e quelle da condividere per sempre. La copia avviene a gruppi di 64 pagine. Intanto gli altri thread possono scrivere nella memoria, ma non aggiungere, togliere o cambiare zone: attendono la fine della copia, che quindi contiene ogni zona per intero.
 
 Senza l'opzione i permessi del codice restano quelli del file, e queste istruzioni terminano il programma come ogni istruzione non valida.
+
+## Cambiare zone grandi
+
+Aggiungere, togliere o cambiare molta memoria richiede tempo. Un processo ha perciò due protezioni, spiegate nella decisione [0386](../decisions/0386-zone-di-memoria-a-parti.md):
+
+| Protezione | Chi la prende | Per quanto |
+|---|---|---|
+| Turno | Chi cambia le zone, o le copia per `fork` | Per tutta l'operazione. Chi attende cede il processore |
+| Blocco | Chiunque legga o cambi le tabelle, anche al primo uso di una pagina | Al massimo per 64 pagine. Gli interrupt attendono |
+
+Tra una parte e l'altra gli interrupt arrivano e gli altri thread proseguono. Chi modifica questo codice deve conservare tre regole:
+
+- una pagina tolta torna libera solo dopo che tutti i processori l'hanno dimenticata;
+- gli indirizzi di una zona si possono riusare solo alla fine del turno;
+- le pagine da condividere si registrano prima di prenotarne gli indirizzi, altrimenti un altro thread potrebbe trovarne una azzerata.
 
 ## Rinuncia ai permessi
 
@@ -150,7 +165,7 @@ In QEMU:
 
 - `processo`: 200 programmi con memoria propria, avvii interrotti dal limite di memoria, 38 programmi fermati a forza; alla fine la memoria libera è quella iniziale;
 - `isolamento`: ogni riga della tabella iniziale, mentre un altro processo resta attivo e deve ritrovare i propri dati;
-- `servizi`: copie di un processo mentre i suoi thread modificano la memoria, mille istruzioni `syscall` tradotte, indirizzi errati o occupati, pagine nascoste, codice scritto e dati eseguiti;
+- `servizi`: copie di un processo mentre i suoi thread modificano la memoria, zone grandi che più thread si contendono, tolgono e cambiano insieme, mille istruzioni `syscall` tradotte, indirizzi errati o occupati, pagine nascoste, codice scritto e dati eseguiti;
 - `quote`: limite di tempo, tempo diviso tra gruppi, e un programma che ne avvia altri fino al proprio limite mentre gli altri lavorano;
 - `thread-programmi`: thread che si coordinano mentre la memoria cambia, stack più grandi del processo, limiti, richieste errate e processi che terminano mentre altri thread lavorano, attendono o leggono una pagina appena tolta.
 
@@ -166,4 +181,3 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 - I limiti si scelgono all'avvio e non si possono cambiare dopo. Non riguardano disco e rete.
 - Tra le istruzioni vettoriali i programmi possono usare quelle fino ad AVX2, non AVX-512. Su alcuni processori Intel con il microcodice non aggiornato anche AVX è [vietato](../decisions/0129-istruzioni-avx.md).
 - Gli indirizzi casuali dipendono dal processore: senza un generatore proprio si usa il contatore dei cicli, meno imprevedibile.
-- Una richiesta di molta memoria tiene occupato il blocco del processo e ritarda gli interrupt di quel processore.

@@ -313,6 +313,15 @@ fn place_memory(program: &Program) {
         assert!(outcome == Outcome::Failed(exception), "uso non fermato");
     }
 
+    let launch = Launch {
+        pages: 4 * PAGES,
+        arguments: [Behavior::PlaceMemory as u64, placed::CHANGE_TOGETHER],
+        can_place: true,
+        ..Launch::ORDINARY
+    };
+    let process = ok(program.start_with(&launch, None));
+    assert!(wait_outcome(&process) == Outcome::Exited(0), "zone errate");
+
     // Copia chi può scegliere gli indirizzi, non questo processo.
     expect(start_copy(program), CallError::Rights);
     let launch = Launch {

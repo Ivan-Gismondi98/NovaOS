@@ -4,6 +4,8 @@ Un dispositivo di input invia eventi: tasti, pulsanti, movimenti, posizioni, rot
 
 Il driver non conosce finestre, disposizione della tastiera né gesti: spettano al servizio grafico, che è l'unico a raggiungerlo: vedere [Finestre](../display/finestre.md#input). Un'applicazione non deve mai ricevere questo canale, perché vedrebbe tutto ciò che l'utente scrive. Nessun dispositivo fisico è stato provato.
 
+I driver di input lavorano in [tempo reale](../decisions/0386-zone-di-memoria-a-parti.md): passano davanti alle applicazioni, perché un tasto letto tardi si nota e troppi in attesa si perdono.
+
 ## Uso
 
 | Richiesta | Effetto |

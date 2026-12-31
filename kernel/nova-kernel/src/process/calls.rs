@@ -68,21 +68,17 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         }
         Call::Sleep => sleep(first),
         Call::Now => Ok(time::now_nanos()),
-        Call::Map => process
-            .space
-            .lock()
-            .add(first)
-            .map_err(|error| match error {
-                MemoryError::Range(RangeError::Invalid) => CallError::Argument,
-                _ => CallError::Memory,
-            }),
+        Call::Map => process.space.add(first).map_err(|error| match error {
+            MemoryError::Range(RangeError::Invalid) => CallError::Argument,
+            _ => CallError::Memory,
+        }),
         Call::Unmap => {
-            let result = process.space.lock().remove(first, second);
+            let result = process.space.remove(first, second);
             result.map(|_| 0).map_err(address_error)
         }
         Call::PlaceMemory => {
             let access = PlacedAccess::decode(third).ok_or(CallError::Argument)?;
-            let result = process.space.lock().place(first, second, access);
+            let result = process.space.place(first, second, access);
             result.map(|()| 0).map_err(|error| match error {
                 MemoryError::OutOfFrames => CallError::Memory,
                 _ => CallError::Address,
@@ -90,7 +86,7 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         }
         Call::ProtectMemory => {
             let access = PlacedAccess::decode(third).ok_or(CallError::Argument)?;
-            let result = process.space.lock().protect(first, second, access);
+            let result = process.space.protect(first, second, access);
             result.map(|()| 0).map_err(address_error)
         }
         Call::RedirectCalls => {
@@ -649,7 +645,7 @@ impl Process {
             1 => return Err(CallError::Rights),
             _ => return Err(CallError::Argument),
         };
-        let address = self.space.lock().add_shared_memory(&memory, write);
+        let address = self.space.add_shared_memory(&memory, write);
         let address = address.map_err(|_| CallError::Memory)?;
         self.write(target, &memory.length().to_le_bytes())?;
         Ok(address)
@@ -1128,9 +1124,9 @@ impl Process {
         }
         let end = header.address.checked_add(header.length);
         let range = header.address..end.ok_or(CallError::Address)?;
-        let mut space = self.space.lock();
-        let result = space.place_pages(&pages, header.first, range, access, can_write);
-        drop(space);
+        let result = self
+            .space
+            .place_pages(&pages, header.first, range, access, can_write);
         result.map(|()| 0).map_err(|error| match error {
             MemoryError::OutOfFrames => CallError::Memory,
             _ => CallError::Address,

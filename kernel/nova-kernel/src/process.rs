@@ -15,7 +15,7 @@ use nova_hal::{Access, Exception, Lock, PAGE_SIZE, Position, Redirection};
 use nova_scheduler::{Affinity, Class, Limits, ThreadId};
 
 use crate::deferred::{self, Work};
-use crate::memory::{MemoryError, UserSpace};
+use crate::memory::{MemoryError, ProcessMemory, UserSpace};
 use crate::object::{Account, Capability, Charge, Event, Object, ThreadEnd};
 use crate::sync::Mutex;
 use crate::threads::{self, Membership, SpawnError};
@@ -35,7 +35,7 @@ pub(crate) enum ProcessError {
 
 pub(crate) struct Process {
     id: u64,
-    space: Lock<UserSpace>,
+    space: ProcessMemory,
     class: Class,
     is_supervisor: bool,
     /// È partito con dei limiti, e ha quindi un gruppo di thread proprio.
@@ -191,7 +191,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
     };
     let process = Arc::new(Process {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-        space: Lock::new(image.space),
+        space: ProcessMemory::new(image.space),
         class: launch.class,
         is_supervisor: launch.is_supervisor,
         has_group: launch.limits.is_some(),
@@ -240,7 +240,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
 
 impl Image {
     /// Aggiunge una copia della memoria a indirizzi scelti di un altro processo.
-    fn copy_placed(&mut self, source: &Lock<UserSpace>) -> Result<(), MemoryError> {
+    fn copy_placed(&mut self, source: &ProcessMemory) -> Result<(), MemoryError> {
         self.space.copy_placed(source)
     }
 }
@@ -313,12 +313,10 @@ impl Process {
         stack_size: u64,
         end: Arc<ThreadEnd>,
     ) -> Result<(), MemoryError> {
-        let (reserved, stack) = {
-            let mut space = self.space.lock();
-            let pages = (threads::STACK_SIZE / PAGE_SIZE) as usize;
-            let reserved = space.reserve(pages).ok_or(MemoryError::OutOfFrames)?;
-            (reserved, space.add_stack(stack_size)?)
-        };
+        let pages = (threads::STACK_SIZE / PAGE_SIZE) as usize;
+        let reserved = self.space.lock().reserve(pages);
+        let reserved = reserved.ok_or(MemoryError::OutOfFrames)?;
+        let stack = self.space.add_stack(stack_size)?;
         let running = Arc::clone(self);
         let result = threads::spawn(self.class, Affinity::ANY, move || {
             running.add_current_thread();
@@ -327,14 +325,14 @@ impl Process {
             // appena stato mappato.
             unsafe { threads::run_program(&running, entry, stack, [first, second, 0]) };
             // Assente solo se il processo ha già restituito tutto.
-            let _ = running.space.lock().remove_stack(stack);
+            let _ = running.space.remove_stack(stack);
             drop(reserved);
             end.set();
             drop(end);
             running.remove_current_thread();
         });
         if result.is_err() {
-            self.space.lock().remove_stack(stack)?;
+            self.space.remove_stack(stack)?;
             return Err(MemoryError::OutOfFrames);
         }
         Ok(())
@@ -342,7 +340,7 @@ impl Process {
 
     /// Restituisce memoria e handle, che altri processi possono attendere.
     fn release(&self) {
-        let owners = self.space.lock().clear();
+        let remains = self.space.lock().clear();
         let mut watches = MEMORY_WATCHES.lock();
         watches.retain(|watch| watch.process != self.id);
         if watches.is_empty() {
@@ -350,8 +348,8 @@ impl Process {
             watches.shrink_to_fit();
         }
         drop(watches);
-        // Fuori dal blocco: rilasciare un dispositivo richiede un'attesa.
-        drop(owners);
+        // Fuori dal blocco: richiede tempo, e rilasciare un dispositivo un'attesa.
+        drop(remains);
         // Fuori dal blocco: eliminare una capability può risvegliare altri thread.
         let handles = mem::replace(&mut *self.handles.lock(), HandleTable::new(0));
         drop(handles);

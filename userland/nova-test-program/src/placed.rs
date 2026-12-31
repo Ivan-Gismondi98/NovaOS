@@ -16,6 +16,7 @@ use crate::PAGE;
 use crate::arch::calls::{ANSWER, CODE, resume_nowhere};
 use crate::foreign;
 use crate::ipc::{expect, ok};
+use crate::zones;
 
 /// Dove iniziano molti programmi per Linux.
 pub(crate) const ADDRESS: usize = 0x40_0000;
@@ -24,7 +25,7 @@ const NONE: PlacedAccess = PlacedAccess {
     write: false,
     execute: false,
 };
-const READ: PlacedAccess = PlacedAccess { read: true, ..NONE };
+pub(crate) const READ: PlacedAccess = PlacedAccess { read: true, ..NONE };
 pub(crate) const WRITE: PlacedAccess = PlacedAccess {
     write: true,
     ..READ
@@ -44,6 +45,8 @@ pub(crate) const CHECK_COPY: u64 = 6;
 /// Da avviare con l'handle di questo programma.
 pub(crate) const COPY: u64 = 7;
 pub(crate) const RESUME_NOWHERE: u64 = 8;
+/// Più thread cambiano insieme zone grandi.
+pub(crate) const CHANGE_TOGETHER: u64 = 9;
 
 /// La memoria deve essere scrivibile.
 pub(crate) fn write_code(code: &[u8]) {
@@ -328,6 +331,7 @@ fn check_sealed() {
 }
 
 fn check_copy() {
+    zones::check_whole();
     check_common();
     // SAFETY: questa memoria esiste, e nessun altro la usa.
     ok(unsafe { protect(COPIED, PAGE, WRITE) });
@@ -389,9 +393,11 @@ pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
         // SAFETY: il thread usa solo un numero che nessun altro usa.
         ok(unsafe { Thread::start(0, keep_writing, COPIED + 2 * PAGE + offset) })
     });
-    for _ in 0..COPIES {
-        assert!(start() == Outcome::Exited(0), "memoria non copiata");
-    }
+    zones::while_changing(|| {
+        for _ in 0..COPIES {
+            assert!(start() == Outcome::Exited(0), "memoria non copiata");
+        }
+    });
     STOPPED.store(true, Ordering::Relaxed);
     for writer in &writers {
         ok(wait(&[&writer.0], None));
@@ -422,9 +428,10 @@ pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
 }
 
 pub(crate) fn use_placed(misuse: u64) {
-    if misuse == CHECK_COPY {
-        check_copy();
-        return;
+    match misuse {
+        CHECK_COPY => return check_copy(),
+        CHANGE_TOGETHER => return zones::change_together(),
+        _ => {}
     }
     ok(place(ADDRESS, PAGE, WRITE));
     write_code(&CODE);

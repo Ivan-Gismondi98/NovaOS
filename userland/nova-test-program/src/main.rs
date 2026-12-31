@@ -36,6 +36,7 @@ mod terminal;
 mod threads;
 mod usb;
 mod volumes;
+mod zones;
 
 use core::hint::{black_box, spin_loop};
 use core::ptr;
@@ -140,7 +141,10 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
                 placed::COPY => services::copy_placed(handle),
                 _ => placed::use_placed(argument),
             }
-            let must_return = matches!(argument, 0 | placed::CHECK_COPY | placed::COPY);
+            let must_return = matches!(
+                argument,
+                0 | placed::CHECK_COPY | placed::COPY | placed::CHANGE_TOGETHER
+            );
             nova_rt::exit(if must_return { 0 } else { NOT_STOPPED });
         }
         Behavior::UseFiles => succeed(|| files::use_files(handle)),

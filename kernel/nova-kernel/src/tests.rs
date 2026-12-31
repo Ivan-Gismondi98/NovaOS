@@ -2364,6 +2364,7 @@ fn check_inputs(info: &BootInfo<'_>) {
     drop(inputs);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
+        is_supervisor: true,
         pages: 12 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UseInputs, 0)
     }
@@ -2386,6 +2387,7 @@ fn check_ps2(info: &BootInfo<'_>) {
     send(&near, 0, &[], [manager, driver, Object::Device(controller)]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
+        is_supervisor: true,
         pages: 12 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UsePs2, 0)
     }
