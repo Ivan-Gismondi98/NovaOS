@@ -73,18 +73,17 @@ impl Entrance {
         self.program.name.as_str()
     }
 
-    /// Risponde al programma, se ha chiesto qualcosa: finestre, o con `choose` un file, vero se da salvare. Falso se
+    /// Risponde al programma, se ha chiesto qualcosa: finestre, o con `choose` una finestra di sistema. Falso se
     /// l'ingresso non serve più. `process` è il programma, se è un'applicazione.
     pub(crate) fn answer(
         &self,
         display: &mut Display,
         process: Option<&Handle>,
-        choose: impl FnOnce(bool) -> Result<Channel, Error>,
+        choose: impl FnOnce(Wish) -> Result<Channel, Error>,
     ) -> bool {
         answer_door(&self.channel, |wish| match wish {
             Wish::Display => display.open(self.program, process),
-            Wish::File => choose(false),
-            Wish::Place => choose(true),
+            Wish::File | Wish::Place | Wish::Password => choose(wish),
         })
     }
 }

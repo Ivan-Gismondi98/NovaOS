@@ -12,6 +12,7 @@ use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor as PageCursor, Event, FIRST_TAB, Key, MAX_CLIPBOARD,
     MAX_PART, MAX_SIDE, MAX_TABS, OWN_TABS, Point, Question, SCALES, Site, Size, Step, Traces,
 };
+use nova_passwords::Origin;
 use nova_ui::core::{
     Action, Bitmap, EditCommand, Layer, Motion, Point as Place, TextEdit, WidgetId,
 };
@@ -23,8 +24,8 @@ use nova_ui::{
 use nova_web_shield::Suspicion;
 
 use crate::address::{
-    HISTORY as HISTORY_ADDRESS, SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse,
-    server, shown, site,
+    HISTORY as HISTORY_ADDRESS, SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, origin,
+    parse, server, shown, site,
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
 use crate::cookies::Cookies;
@@ -37,6 +38,9 @@ use crate::history::{
 };
 use crate::keys;
 use crate::pages;
+use crate::passwords::{
+    ASK_PASSWORD, FORGET_PASSWORD, Offer, PUT_PASSWORD, PUT_USER, Passwords, Vault,
+};
 use crate::permits::{self, PERMIT, PERMIT_NOTIFICATIONS, PERMITS, Permit, Refused};
 use crate::safe::Safe;
 use crate::settings::{
@@ -289,6 +293,12 @@ impl Tab {
         self.page.picture.is_none() && (self.is_loading || self.waiting.is_some())
     }
 
+    /// Sito della pagina che si vede, se è arrivata.
+    fn origin(&self) -> Option<Origin> {
+        let is_page = self.shown == Shown::Page && self.waiting.is_none();
+        origin(&self.page.address).filter(|_| is_page)
+    }
+
     /// Come si chiama nell'elenco delle schede.
     pub(crate) fn name(&self) -> String {
         let address = self.waiting.as_deref().unwrap_or(&self.page.address);
@@ -356,6 +366,7 @@ pub struct Browser {
     pub(crate) downloads: Downloads,
     /// Riquadro aperto dalla barra, sul sito che si vede.
     pub(crate) panel: Option<Panel>,
+    pub(crate) passwords: Passwords,
 }
 
 /// Un punto della pagina, che può essere fuori da essa.
@@ -414,6 +425,7 @@ impl Browser {
             settings_scroll: 0.0,
             start_scroll: 0.0,
             notifications: VecDeque::new(),
+            passwords: Passwords::default(),
             downloads: Downloads::default(),
             panel: None,
         }
@@ -570,6 +582,13 @@ impl Browser {
         self
     }
 
+    /// Con chi chiede all'utente le password del suo archivio.
+    #[must_use]
+    pub fn with_vault(mut self, vault: Box<dyn Vault>) -> Self {
+        self.passwords.vault = Some(vault);
+        self
+    }
+
     pub(crate) fn is_ready(&self) -> bool {
         self.engine.is_ready
     }
@@ -632,6 +651,46 @@ impl Browser {
             Some((server, true)) if self.engine.verified.contains(&server) => Safety::Encrypted,
             Some((_, false)) => Safety::Plain,
             _ => Safety::Unknown,
+        }
+    }
+
+    /// La pagina che si vede può ricevere una password dell'archivio.
+    pub(crate) fn can_ask_password(&self) -> bool {
+        self.passwords.vault.is_some() && self.tab.origin().is_some() && !self.passwords.is_asking()
+    }
+
+    /// La voce scelta per la pagina che si vede.
+    pub(crate) fn offer(&self) -> Option<&Offer> {
+        let offer = self.passwords.offer.as_ref()?;
+        let is_here =
+            offer.tab == self.tab.number && self.tab.origin().as_ref() == Some(&offer.origin);
+        is_here.then_some(offer)
+    }
+
+    fn ask_password(&mut self) {
+        if !self.can_ask_password() {
+            return;
+        }
+        if let Some(origin) = self.tab.origin()
+            && let Err(problem) = self.passwords.ask(self.tab.number, origin)
+        {
+            self.remark = Some(problem);
+        }
+    }
+
+    /// Scrive nel campo che l'utente ha scelto nella pagina, come se incollasse. Non invia nulla.
+    fn put_password(&mut self, id: WidgetId) {
+        let text = self.offer().map(|offer| {
+            let text = if id == PUT_USER {
+                &offer.user
+            } else {
+                &offer.password
+            };
+            text.to_string()
+        });
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            self.send(Command::Paste(text));
+            self.focus(PAGE);
         }
     }
 
@@ -1982,6 +2041,7 @@ impl Browser {
                 self.find_again(Step::Previous);
             }
             keys::ESCAPE if is_plain && self.find().is_some() => self.close_find(),
+            keys::ESCAPE if is_plain && self.offer().is_some() => self.passwords.offer = None,
             keys::W if is_control => self.close_tab(self.visible),
             keys::TAB | keys::PAGE_DOWN if is_control => self.select_beside(1),
             keys::PAGE_UP if is_control => self.select_beside(-1),
@@ -2003,6 +2063,14 @@ impl Browser {
             _ => return false,
         }
         true
+    }
+
+    fn follow_passwords(&mut self) -> bool {
+        let mut passwords = mem::take(&mut self.passwords);
+        let origin = |number| self.tabs().find(|tab| tab.number == number)?.origin();
+        let has_changed = passwords.work(origin);
+        self.passwords = passwords;
+        has_changed
     }
 
     /// C'è una pagina in cui cercare.
@@ -2320,6 +2388,12 @@ impl Application for Browser {
             Action::Activate(downloads::STOP) => self.stop_download(),
             Action::Activate(downloads::PLACE) => self.downloads.place(),
             Action::Activate(ZOOM) => self.set_zoom(None),
+            Action::Activate(ASK_PASSWORD) => self.ask_password(),
+            Action::Activate(id @ (PUT_USER | PUT_PASSWORD)) => self.put_password(id),
+            Action::Activate(FORGET_PASSWORD) => {
+                self.passwords.offer = None;
+                self.focus(PAGE);
+            }
             Action::Activate(FIND_CLOSE) => self.close_find(),
             Action::Activate(FIND_NEXT) | Action::Submit(FIND) => self.find_again(Step::Next),
             Action::Activate(FIND_PREVIOUS) => self.find_again(Step::Previous),
@@ -2527,8 +2601,10 @@ impl Application for Browser {
         let keeper = self.downloads.keeper.iter();
         let motors = self.all_engines().filter_map(|one| one.motor.as_ref());
         let arrived = motors.map(|motor| motor.arrived());
+        let vault = self.passwords.vault.iter();
         arrived
             .chain(keeper.filter_map(|keeper| keeper.handle()))
+            .chain(vault.filter_map(|vault| vault.handle()))
             .collect()
     }
 
@@ -2540,7 +2616,7 @@ impl Application for Browser {
         self.with_each_engine(|browser| has_changed |= browser.work_engine());
         self.board_own();
         self.prepare_engine();
-        has_changed
+        has_changed | self.follow_passwords()
     }
 }
 

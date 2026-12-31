@@ -67,6 +67,33 @@ pub fn is_rtl(text: &str) -> bool {
         .is_some_and(is_right_to_left)
 }
 
+/// Scritture che danno forme diverse agli stessi ideogrammi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Writing {
+    Japanese,
+    Korean,
+    Traditional,
+    #[default]
+    Simplified,
+}
+
+impl Writing {
+    /// Il codice di un ideogramma è lo stesso in ogni paese, e il testo dice il suo solo con le lettere che lo
+    /// accompagnano: senza, si usa la forma cinese semplificata.
+    pub fn of(text: impl Iterator<Item = char> + Clone) -> Self {
+        let has = |range: core::ops::RangeInclusive<char>| text.clone().any(|c| range.contains(&c));
+        if has('\u{3041}'..='\u{30ff}') {
+            Self::Japanese
+        } else if has('\u{ac00}'..='\u{d7a3}') || has('\u{1100}'..='\u{11ff}') {
+            Self::Korean
+        } else if has('\u{3105}'..='\u{312f}') {
+            Self::Traditional
+        } else {
+            Self::Simplified
+        }
+    }
+}
+
 /// Accorcia una riga con i puntini se supera `maximum`.
 pub fn fit(measurer: &dyn TextMeasurer, text: &str, style: TextStyle, maximum: f32) -> String {
     if measurer.width(text, style) <= maximum {

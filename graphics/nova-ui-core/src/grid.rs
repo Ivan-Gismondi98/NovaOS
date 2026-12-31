@@ -19,6 +19,8 @@ pub struct GridRun {
     /// Un carattere per cella. Un segno che si unisce al precedente non ne occupa una. Un carattere largo va in un
     /// tratto tutto suo.
     pub text: String,
+    /// Il tratto è un carattere largo due celle.
+    pub is_wide: bool,
     pub color: Color,
     /// Assente se si vede quello della finestra.
     pub background: Option<Color>,

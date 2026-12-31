@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `████░░░░░░` 41% fatto, 59% da fare.**
+**Totale: `████░░░░░░` 42% fatto, 58% da fare.**
 
-Su 368 voci, 8 sono complete, 304 funzionano solo in QEMU e 56 sono da fare.
+Su 368 voci, 8 sono complete, 306 funzionano solo in QEMU e 54 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 368 voci, 8 sono complete, 304 funzionano solo in QEMU e 56 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 43% | 0 | 19 | 3 | 8 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 45% | 0 | 20 | 2 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `████░░░░░░` 40% | 0 | 9 | 2 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -604,7 +604,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - Un amministratore la installa dalle Impostazioni, da un file: prima vede versione, firma e permessi, poi conferma con la password. Nello stesso posto si aggiorna e si rimuove.
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
-- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi cinesi, giapponesi e coreani si leggono così nelle finestre delle applicazioni; non ancora nei titoli delle finestre, nella scrivania e nel terminale.
+- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi cinesi, giapponesi e coreani si leggono così nelle finestre delle applicazioni, nella scrivania e in RustyTerminal; non ancora nei titoli delle finestre.
 - Quando la memoria sta finendo le applicazioni aperte liberano ciò che possono preparare di nuovo, prima quelle nascoste. Nessuna viene chiusa: se non basta, una notifica dice quali ne usano di più. In QEMU, con 918 MiB, si apre così una finestra che prima veniva rifiutata.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`. Lo stesso progetto si compila per i processori x86-64 e ARM64, e un computer rifiuta il pacchetto dell'altro.
@@ -614,6 +614,8 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
 
 ![Finestra «Scritture» su NOVA OS, con lo stesso testo in giapponese, cinese semplificato, cinese tradizionale e coreano](docs/design/prototipo/nova-os-scritture.jpg)
+
+![RustyTerminal su NOVA OS con nomi di file e testi in giapponese, cinese e coreano, allineati in colonna](docs/design/prototipo/nova-os-scritture-terminale.jpg)
 
 *Schermata reale in QEMU, scenario `scritture`: i caratteri arrivano dai pacchetti installati, non dal sistema.*
 
@@ -798,6 +800,10 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *A sinistra un sito vero, a destra uno simulato. In QEMU.*
 
+![Hackage e RubyGems aperti in NOVA Browser, con la connessione cifrata](docs/design/prototipo/nova-os-siti-veri.jpg)
+
+*Due siti veri su Internet, in QEMU, dallo scenario `browser-veri`.*
+
 ![Impostazioni di NOVA Browser, e l'avviso di un sito](docs/design/prototipo/nova-os-browser-impostazioni.jpg)
 
 *Le impostazioni del browser e la notifica di un sito, in QEMU.*
@@ -810,11 +816,15 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *Web Shield e l'avviso su un nome ingannevole, in QEMU. I siti sono di prova.*
 
+![Una pagina di accesso con la password scelta in RustyVault, e il riquadro per metterla nel campo](docs/design/prototipo/nova-os-browser-password.jpg)
+
+*Una password di RustyVault in una pagina, in QEMU. Sito e password sono di prova.*
+
 ![nodejs.org e crates.io, prima e dopo le correzioni: compaiono logo, icone, titolo, disegni e numeri di riga](docs/design/prototipo/nova-os-resa.jpg)
 
 *Due siti veri prima e dopo le correzioni della [decisione 0301](docs/decisions/0301-resa-dei-siti.md), con lo stesso browser su Linux.*
 
-NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con sedici siti veri. Repubblica, Amazon e ANSA si vedono bene; GitHub e Reddit male, e in Stack Overflow non si entra: vedere l'[elenco](docs/browser/nova-browser.md#siti-veri). Sono pronti:
+NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con sedici siti veri. Repubblica, Amazon e ANSA si vedono bene; GitHub e Reddit male, e in Stack Overflow non si entra: vedere l'[elenco](docs/browser/nova-browser.md#siti-veri). Quattro si riaprono in QEMU con una [prova](docs/browser/nova-browser.md#a-ogni-prova) che confronta ogni punto con Linux. Sono pronti:
 
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;
 - le schede, fino a 32, che si aprono anche da un collegamento;
@@ -834,7 +844,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - date e numeri in italiano, anche quando la pagina non indica una lingua, e una misura dello schermo su cui i siti si possono regolare;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza e la cronologia, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
-- la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
+- le password di RustyVault: una [finestra di sistema](docs/decisions/0359-password-di-rustyvault-nel-browser.md) mostra solo quelle del sito aperto, e la metti tu nel campo. Il browser non legge l'archivio.
 
 **Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e i riquadri di altri siti dentro a una pagina ne usano il motore. Manca una finestra che non ricordi nulla, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 

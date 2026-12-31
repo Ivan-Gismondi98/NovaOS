@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use nova_theme::{Color, Shadow, TextStyle};
 
-use crate::{Bitmap, Cell, Point, Rect};
+use crate::{Bitmap, Cell, Point, Rect, Writing};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Paint {
@@ -73,6 +73,8 @@ pub enum Command {
         rect: Rect,
         cell: Cell,
         is_bold: bool,
+        /// Presente per un solo carattere largo due celle, con la scrittura della sua riga.
+        wide: Option<Writing>,
         color: Color,
     },
     /// Riga di testo centrata in orizzontale nel rettangolo.

@@ -24,6 +24,9 @@ pub const RENEW: u32 = 3;
 pub const CHOOSE_FILE: u32 = 9;
 /// Come [`CHOOSE_FILE`], ma l'utente sceglie dove salvare un file.
 pub const SAVE_FILE: u32 = 10;
+/// Richiesta a un ingresso, senza dati: un canale verso la finestra di sistema con cui l'utente consegna una password.
+/// Lo usa `applications/nova-password-choice`. Le risposte sono quelle di [`CHOOSE_FILE`].
+pub const CHOOSE_PASSWORD: u32 = 12;
 /// Richiesta al servizio, senza dati: i tempi delle immagini dalla richiesta precedente, di chiunque fosse.
 pub const MEASURE: u32 = 4;
 
@@ -320,6 +323,7 @@ mod tests {
             (RENEW, &[]),
             (CHOOSE_FILE, &[]),
             (SAVE_FILE, &[]),
+            (CHOOSE_PASSWORD, &[]),
             (MEASURE, &[]),
             (STYLE, &[]),
             (OPEN, &[]),

@@ -69,6 +69,19 @@ impl Services for Safe {
     }
 }
 
+/// Lo stesso file, che la finestra delle password legge soltanto.
+pub(crate) struct Archives(pub(crate) Stored);
+
+impl nova_password_chooser::Services for Archives {
+    fn read(&mut self) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.0.borrow().clone())
+    }
+
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
 pub(crate) fn random(target: &mut [u8]) -> io::Result<()> {
     File::open("/dev/urandom")?.read_exact(target)
 }

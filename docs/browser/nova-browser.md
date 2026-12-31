@@ -67,6 +67,14 @@ Il browser avvisa anche se il nome di un sito somiglia a quello di uno che conos
 
 **Non riconosce ogni tracciatore né ogni truffa.** Decide tutto il computer: nessun indirizzo si invia. Scelte e limiti: [decisione 0370](../decisions/0370-web-shield.md).
 
+### Password di RustyVault
+
+![Una pagina di accesso con la password scelta in RustyVault, e il riquadro per metterla nel campo](../design/prototipo/nova-os-browser-password.jpg)
+
+*Schermate reali in QEMU, affiancate. Sito e password sono di prova.*
+
+La chiave accanto all'indirizzo apre una finestra di sistema con le voci di [RustyVault](../apps/rustyvault.md#usare-una-password-in-nova-browser) per il sito della pagina, dopo la password principale. Il browser riceve solo quella scelta, e la mette nel campo che clicchi tu. Scelte e limiti: [decisione 0359](../decisions/0359-password-di-rustyvault-nel-browser.md).
+
 ### Scaricare un file
 
 ![Un sito dà un file, e la finestra di sistema chiede dove salvarlo](../design/prototipo/nova-os-browser-file.jpg)
@@ -155,6 +163,8 @@ cargo nova engine --test
 cargo nova run --scenario browser --timeout 420
 cargo nova run --scenario browser-siti --timeout 420
 cargo nova run --scenario browser-video --timeout 420
+cargo nova run --scenario browser-password --timeout 420
+cargo nova run --scenario browser-veri --timeout 420
 ```
 
 Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Preparare il pacchetto](motore.md#preparare-il-pacchetto).
@@ -166,6 +176,8 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Permesso di usare la rete negato, poi un sito, delle parole e un collegamento esterno: un avviso lo spiega, e nei pacchetti usciti dalla scheda di rete non c'è alcun loro nome | Scenario `browser` |
 | Cronologia: ricerca, chiusura e riapertura, eliminazione, scelta spenta, un altro utente, nessun indirizzo leggibile sul disco | Scenario `browser-cronologia` |
 | Nome di un sito nascosto a chi osserva il cavo, sito che non lo permette e sito che ha smesso, con il motore finto | Scenario `browser-nome-nascosto` |
+| Quattro siti di altri, su Internet: pagine aperte, fatte scorrere, collegamento seguito e ritorno | Scenario `browser-veri` |
+| Password di RustyVault: messa nei campi di una pagina, non proposta a un altro sito, illeggibile sul disco | Scenario `browser-password` |
 | Siti cifrati, anche con TLS 1.2, con immagini, stili, programmi e reindirizzamenti; sito in chiaro | Scenario `browser-siti` |
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |
@@ -198,6 +210,17 @@ cargo run -p nova-browser --example siti -- <percorso di nova-engine> <cartella 
 ```
 
 ## Siti veri
+
+### A ogni prova
+
+Lo scenario `browser-veri` apre in NOVA OS, dentro QEMU, quattro siti di altri: hackage.haskell.org, nodejs.org, rubygems.org e archive.apache.org. Ne fa scorrere uno, segue un collegamento e torna indietro. Ogni schermata deve essere uguale, punto per punto, a quella che lo stesso motore ha disegnato su Linux pochi minuti prima.
+
+- I certificati sono quelli dei siti, e NOVA Browser si fida solo delle autorità di sempre. L'orologio della macchina virtuale ha la data di oggi.
+- La rete simulata consegna le connessioni all'intermediario di `HTTPS_PROXY`, che trasporta dati già cifrati.
+- Le pagine sono state scelte perché cambiano poco e non chiedono nulla ad altri siti. **Non dicono come si vedono i siti più usati**, che da questa rete non si raggiungono: per quelli valgono le prove a mano qui sotto.
+- Un sito che cambia aspetto tra le due visite fa fallire la prova: si ripete, e se non basta si sceglie un'altra pagina.
+
+### A mano
 
 Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS dentro QEMU e su Linux. In QEMU una modifica temporanea, non conservata, faceva uscire le connessioni dalla rete simulata, e il computer aveva 4 GB di memoria. L'esito è di chi ha guardato le immagini.
 

@@ -1447,6 +1447,8 @@ dependencies = [
  "nova-file-choice",
  "nova-net-client",
  "nova-net-simulator",
+ "nova-password-choice",
+ "nova-passwords",
  "nova-rt",
  "nova-secrets-client",
  "nova-ui",
@@ -1495,6 +1497,7 @@ name = "nova-desktop"
 version = "0.0.0"
 dependencies = [
  "nova-app-client",
+ "nova-app-fonts",
  "nova-app-manifest",
  "nova-app-protocol",
  "nova-device-access-client",
@@ -1557,6 +1560,7 @@ dependencies = [
  "nova-package-protocol",
  "nova-partition",
  "nova-password-archive",
+ "nova-password-chooser",
  "nova-permissions",
  "nova-preferences",
  "nova-preferences-client",
@@ -2007,6 +2011,27 @@ dependencies = [
  "chacha20poly1305",
  "nova-backup",
  "zeroize",
+]
+
+[[package]]
+name = "nova-password-choice"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-password-chooser"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-password-archive",
+ "nova-password-choice",
+ "nova-passwords",
+ "nova-rt",
+ "nova-ui",
 ]
 
 [[package]]

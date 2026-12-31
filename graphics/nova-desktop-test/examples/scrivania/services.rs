@@ -12,6 +12,7 @@ use std::time::Instant;
 use nova_app_manifest::{Kind, Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
+use nova_browser::Secret;
 use nova_clock_protocol::network::{Failure as TimeFailure, State as NetworkTime};
 use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
@@ -89,6 +90,9 @@ struct World {
     sounds: SoundPreferences,
     /// Che cosa serve a un'applicazione, con il suo nome, finché la finestra per scegliere un file non si apre.
     request: Option<(&'static str, FileRequest)>,
+    /// Sito per cui il browser vuole una password, e ciò che l'utente ha scelto.
+    password_site: Option<String>,
+    credentials: Option<Option<(Secret, Secret)>>,
     /// Pagina delle impostazioni chiesta dal launcher.
     page: Option<Page>,
     /// Che cosa ha deciso l'utente.
@@ -367,6 +371,8 @@ impl Services {
             speakers: AUTOMATIC,
             sounds: SoundPreferences::default(),
             request: None,
+            password_site: None,
+            credentials: None,
             page: None,
             chosen: None,
             saved: None,
@@ -670,6 +676,20 @@ impl Services {
         self.0.borrow_mut().saved.take()
     }
 
+    /// Sito per cui il browser vuole una password.
+    pub(crate) fn take_password_site(&self) -> Option<String> {
+        self.0.borrow_mut().password_site.take()
+    }
+
+    /// La finestra delle password è chiusa: senza una voce l'utente ha rinunciato.
+    pub(crate) fn finish_password(&self) {
+        self.0.borrow_mut().credentials.get_or_insert(None);
+    }
+
+    pub(crate) fn has_credentials(&self) -> bool {
+        self.0.borrow().credentials.is_some()
+    }
+
     /// La finestra da aprire.
     pub(crate) fn take_request(&self) -> Option<(&'static str, FileRequest)> {
         self.0.borrow_mut().request.take()
@@ -823,6 +843,29 @@ impl nova_browser::Keeper for Services {
 
     fn answer(&mut self) -> Option<Option<String>> {
         self.0.borrow_mut().saved.take()
+    }
+}
+
+impl nova_browser::Vault for Services {
+    fn ask(&mut self, origin: &str) -> Result<(), &'static str> {
+        self.0.borrow_mut().password_site = Some(origin.into());
+        Ok(())
+    }
+
+    fn answer(&mut self) -> Option<Option<(Secret, Secret)>> {
+        self.0.borrow_mut().credentials.take()
+    }
+}
+
+impl nova_password_chooser::Owner for Services {
+    fn give(&mut self, user: &str, password: &str) -> Result<(), String> {
+        let secret = |text: &str| Secret::new(text.into());
+        self.0.borrow_mut().credentials = Some(Some((secret(user), secret(password))));
+        Ok(())
+    }
+
+    fn is_gone(&self) -> bool {
+        false
     }
 }
 

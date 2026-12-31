@@ -19,6 +19,8 @@ mod fonts;
 #[cfg(target_os = "nova")]
 mod manager;
 #[cfg(target_os = "nova")]
+mod password_chooser;
+#[cfg(target_os = "nova")]
 mod pressure;
 #[cfg(target_os = "nova")]
 mod relay;

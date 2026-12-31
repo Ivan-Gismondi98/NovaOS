@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_browser::{Browser, KEY, Keeper, Safe, Start};
+use nova_browser::{Browser, KEY, Keeper, Safe, Secret, Start, Vault};
 use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Point, Scale, ScreenInfo, Size, TransparencyCost,
 };
@@ -42,6 +42,37 @@ impl Keeper for Kept {
     }
 
     fn answer(&mut self) -> Option<Option<String>> {
+        self.0.borrow_mut().answer.take()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Choices {
+    /// Siti per cui il browser ha chiesto una password.
+    pub(crate) asked: Vec<String>,
+    pub(crate) answer: Option<Option<(Secret, Secret)>>,
+    pub(crate) refusal: Option<&'static str>,
+}
+
+/// La finestra di sistema con cui si sceglie una password.
+#[derive(Clone, Default)]
+pub(crate) struct Chosen(pub(crate) Rc<RefCell<Choices>>);
+
+impl Chosen {
+    pub(crate) fn answer(&self, user: &str, password: &str) {
+        let secret = |text: &str| Secret::new(text.into());
+        self.0.borrow_mut().answer = Some(Some((secret(user), secret(password))));
+    }
+}
+
+impl Vault for Chosen {
+    fn ask(&mut self, origin: &str) -> Result<(), &'static str> {
+        let mut choices = self.0.borrow_mut();
+        choices.asked.push(origin.into());
+        choices.refusal.take().map_or(Ok(()), Err)
+    }
+
+    fn answer(&mut self) -> Option<Option<(Secret, Secret)>> {
         self.0.borrow_mut().answer.take()
     }
 }

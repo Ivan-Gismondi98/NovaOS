@@ -15,6 +15,9 @@ const REMOVE: &str = "rm -r vecchie";
 const PAUSE: &str = "sleep 300";
 const LETTER: &str =
     "Gentile Anna,\n\nti scrivo per raccontarti del viaggio a Lisbona.\n\nA presto,\nMario\n";
+/// I segni `|` si vedono in colonna: ogni ideogramma occupa due celle. Lo stesso testo è in `tools/nova-dev`,
+/// `writings.rs`: vanno cambiati insieme.
+const LANGUAGES: &str = "東京の桜は、とても美しい。|\n我们在北京见面吧。        |\n臺北的骨頭湯 ㄊㄤ         |\n서울에서 만나요 直接      |\nCiao                      |\n";
 const LOOP: &str = "while true; do true; done";
 const COLUMNS: usize = 80;
 
@@ -31,7 +34,13 @@ pub(crate) fn is_installed() -> bool {
     let scenario = std::env::args().nth(2);
     matches!(
         scenario.as_deref(),
-        Some("shell-dal-vivo" | "appunti-condivisi" | "cronologia-appunti" | "consigli")
+        Some(
+            "shell-dal-vivo"
+                | "appunti-condivisi"
+                | "cronologia-appunti"
+                | "consigli"
+                | "scritture-scrivania"
+        )
     )
 }
 
@@ -121,6 +130,8 @@ impl Live {
             "date > ora.txt; wc -l ora.txt; mkdir vuota; rmdir vuota; rm ora.txt" => "1 ora.txt\n",
             "ls" => "Ricette\nViaggi\nbilancio.csv\nleggi\nlettera.txt\nnota.txt\nprove\n",
             "cat prove/copia.txt" | "cat lettera.txt" => LETTER,
+            "ls viaggio" => "北京.txt\n東京.txt\n서울.txt\n",
+            "cat lingue.txt" => LANGUAGES,
             "touch vuoto.txt" => "touch: vuoto.txt: permesso negato\n",
             "rm lettera.txt" if !self.can_change => "rm: lettera.txt: permesso negato\n",
             "/applicazione/programma" => {

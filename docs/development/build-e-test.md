@@ -353,6 +353,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `appunti-condivisi` | [Copia e incolla](#copiare-e-incollare-con-windows) tra RustyTerminal e il computer che ospita NOVA OS, simulato: nei due versi, con l'ultimo testo che vince, e senza risposta |
 | `cronologia-appunti` | [Cronologia degli appunti](../apps/scrivania.md#cronologia-degli-appunti): due testi copiati dal terminale, il primo scelto dall'elenco e incollato; un altro utente trova l'elenco vuoto |
 | `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, applicazioni aperte per nome, file sul disco |
+| `scritture-scrivania` | Un'applicazione con un nome giapponese e coreano nel Launcher, poi nomi di file e testi in quattro scritture in RustyTerminal, con le colonne allineate |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati, e un processo che rinuncia a file e rete e poi tenta di uscirne |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
@@ -360,6 +361,8 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `motore-isolato` | Il [motore di NOVA Browser](../browser/motore.md) non raggiunge file, rete e dispositivi, e i suoi guasti non fermano il programma |
 | `motore` | Servo disegna pagine e risponde a clic, testo e rotellina. Richiede il pacchetto di `cargo nova engine --test`: `cargo nova scenarios` lo esegue solo se è pronto |
 | `browser` | [NOVA Browser](../browser/nova-browser.md) con Servo: pagine, moduli, siti esclusi, dita e ingrandimento. Richiede lo stesso pacchetto |
+| `browser-password` | Una [password di RustyVault](../decisions/0359-password-di-rustyvault-nel-browser.md) usata in una pagina di NOVA Browser: solo per il suo sito, senza che il browser legga l'archivio. Richiede lo stesso pacchetto |
+| `browser-veri` | Quattro [siti di altri](../browser/nova-browser.md#a-ogni-prova), su Internet e con i loro certificati, visti in NOVA Browser come su Linux. Richiede lo stesso pacchetto e `HTTPS_PROXY`. **Si esegue solo per nome:** un sito può cambiare o non rispondere |
 | `browser-video` | NOVA Browser riproduce un film consegnato a tratti dalla pagina e un video, con immagini e suono. Richiede lo stesso pacchetto |
 | `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
 | `browser-cronologia` | NOVA Browser con pagine da ricordare: si cercano, restano cifrate dopo la chiusura, si eliminano, e un altro utente non le vede |

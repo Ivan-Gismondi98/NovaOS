@@ -4358,6 +4358,48 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "browser-password",
+        description: "Una password di RustyVault in una pagina di NOVA Browser: solo quella del suo sito, scelta dall'utente; serve prima `cargo nova engine --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::BrowserPasswords),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Motore pronto in",
+            "Prima pagina in",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "browser-veri",
+        description: "NOVA Browser con siti di altri, su Internet e con i loro certificati, visti come su Linux; serve prima `cargo nova engine --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::BrowserReal),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Motore pronto in",
+            "Motore riservato a un sito",
+            "Prima pagina in",
+            "Motore riservato a un sito",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "browser-video",
         description: "NOVA Browser con un video: parte dopo un clic, e il suono esce intero dalla scheda audio; serve prima `cargo nova engine --test`",
         program: Program::Kernel,
@@ -4639,6 +4681,23 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: LIVE_SHELL,
+    },
+    Scenario {
+        name: "scritture-scrivania",
+        description: "nomi e testi cinesi, giapponesi e coreani nel Launcher e nel terminale",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Writings),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
     },
     Scenario {
         name: "appunti-condivisi",
@@ -6397,9 +6456,18 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 scenario.devices,
                 Devices::Engine { is_real: true }
                     | Devices::Desktop(
-                        Script::Browser | Script::BrowserSites | Script::BrowserVideo
+                        Script::Browser
+                            | Script::BrowserSites
+                            | Script::BrowserPasswords
+                            | Script::BrowserReal
+                            | Script::BrowserVideo
                     )
             );
+            if scenario.devices == Devices::Desktop(Script::BrowserReal) {
+                // Dipende da siti che possono cambiare o non rispondere: si esegue solo per nome.
+                println!("Scenario {}: tralasciato, usa Internet.", scenario.name);
+                continue;
+            }
             if needs_servo && engine::folder().is_err() {
                 // Compilare Servo richiede fino a un'ora: si fa solo a richiesta.
                 println!(

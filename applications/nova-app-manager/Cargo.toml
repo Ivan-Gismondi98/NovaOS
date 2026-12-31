@@ -26,6 +26,7 @@ nova-intelligence = { path = "../../intelligence/nova-intelligence" }
 nova-intelligence-protocol = { path = "../../intelligence/nova-intelligence-protocol" }
 nova-launcher = { path = "../../userland/nova-launcher" }
 nova-net-client = { path = "../../network/nova-net-client" }
+nova-password-choice = { path = "../nova-password-choice" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }

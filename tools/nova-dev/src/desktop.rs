@@ -6,7 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use nova_audit_log::date::Date;
 
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::interaction::User;
@@ -15,11 +17,24 @@ use crate::screen::{Place, save};
 use crate::windows::SCREEN;
 use crate::{
     Error, components, crafts, engine, host_text, hotplug, installation, linux, network, usb,
-    volume,
+    volume, writings,
 };
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
-pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
+const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
+
+/// Come QEMU deve regolare l'orologio della macchina.
+pub(crate) fn clock(script: Option<Script>) -> String {
+    if script != Some(Script::BrowserReal) {
+        return CLOCK.into();
+    }
+    // I certificati dei siti veri valgono pochi mesi: serve la data di oggi. La stessa è in `graphics/nova-desktop-test`,
+    // `examples/scrivania/session.rs`.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok();
+    let today = Date(now).to_string();
+    let day = today.split('T').next().unwrap_or_default();
+    format!("base={day}T09:30:00,clock=vm")
+}
 
 /// Più del suono più lungo tra quelli di accesso e quelli ascoltati.
 const SOUND: Duration = Duration::from_secs(3);
@@ -81,6 +96,10 @@ pub(crate) enum Script {
     Browser,
     /// NOVA Browser con il motore vero e siti simulati.
     BrowserSites,
+    /// Una password di RustyVault in una pagina.
+    BrowserPasswords,
+    /// NOVA Browser con il motore vero e siti di altri, su Internet.
+    BrowserReal,
     /// NOVA Browser con un video e il suo suono.
     BrowserVideo,
     /// NOVA Browser con un motore che si comporta male.
@@ -100,7 +119,9 @@ pub(crate) enum Script {
     ClaudeCode,
     /// La shell di NOVA OS in RustyTerminal.
     Shell,
-    /// Come la precedente, con gli appunti in comune con un altro computer simulato.
+    /// Nomi e documenti cinesi, giapponesi e coreani nel Launcher e nella shell, con i caratteri installati a parte.
+    Writings,
+    /// Come [`Self::Shell`], con gli appunti in comune con un altro computer simulato.
     SharedClipboard,
     /// La shell di NOVA OS, con testi incollati dalla cronologia degli appunti.
     ClipboardHistory,
@@ -212,6 +233,8 @@ impl Script {
             Self::FullMemory => "memoria-piena",
             Self::Browser => "browser",
             Self::BrowserSites => "browser-siti",
+            Self::BrowserPasswords => "browser-password",
+            Self::BrowserReal => "browser-veri",
             Self::BrowserVideo => "browser-video",
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserHistory => "browser-cronologia",
@@ -221,6 +244,7 @@ impl Script {
             Self::Craft(index) => crafts::CRAFTS[index].name,
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
+            Self::Writings => "scritture-scrivania",
             Self::SharedClipboard => "appunti-condivisi",
             Self::ClipboardHistory => "cronologia-appunti",
             Self::Terminal => "terminale",
@@ -279,13 +303,18 @@ pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
     let path = path.to_str().ok_or("percorso temporaneo non valido")?;
     let arguments = ["run", "--", path, script.name()];
     match script {
-        Script::Browser | Script::BrowserSites | Script::BrowserVideo => {
+        Script::Browser
+        | Script::BrowserSites
+        | Script::BrowserPasswords
+        | Script::BrowserReal
+        | Script::BrowserVideo => {
             let (motor, fonts) = engine::reference(&directory.join("caratteri.xml"))?;
             volume::reference_browser(&arguments, &motor, Some(&fonts))
         }
         Script::BrowserFaults | Script::BrowserHistory | Script::BrowserHidden => {
             volume::reference_browser(&arguments, &linux::fake_engine()?, None)
         }
+        Script::Writings => volume::reference_fonts(&arguments, &writings::fonts()?),
         _ => volume::reference_desktop(&arguments),
     }
 }
@@ -387,6 +416,10 @@ pub(crate) fn compare_shot(
 
 pub(crate) fn check_shell(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Shell, directory, log, end)
+}
+
+pub(crate) fn check_writings(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Writings, directory, log, end)
 }
 
 pub(crate) fn check_tools(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -599,6 +632,18 @@ pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_browser_sites(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::BrowserSites, directory, log, end)
+}
+
+pub(crate) fn check_browser_passwords(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::BrowserPasswords, directory, log, end)
+}
+
+pub(crate) fn check_browser_real(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::BrowserReal, directory, log, end)
 }
 
 pub(crate) fn check_browser_video(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

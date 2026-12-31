@@ -15,6 +15,7 @@ use nova_file_choice::{MAX_FILE, SERVICE};
 use nova_rt::ipc::Channel;
 
 use crate::display::Entrance;
+use crate::fonts::Fonts;
 use crate::manager::DOCUMENTS;
 use crate::relay::Relay;
 
@@ -22,14 +23,15 @@ const PROGRAM: &str = "/programmi/scelta-file";
 /// Numero del programma per i servizi che si inoltrano: nessuna applicazione lo ha.
 pub(crate) const CHOOSER: u32 = u32::MAX - 1;
 
-/// Finestra aperta: una sola alla volta, perché l'utente sappia sempre a chi consegna il file.
-pub(crate) struct FileChooser {
+/// Finestra di sistema aperta, per un file o per una password: una sola alla volta, perché l'utente sappia sempre a chi
+/// consegna ciò che sceglie.
+pub(crate) struct SystemChooser {
     pub(crate) child: Child,
     /// Assente quando la finestra non ha più bisogno del servizio grafico.
     pub(crate) entrance: Option<Entrance>,
 }
 
-impl FileChooser {
+impl SystemChooser {
     /// Apre la finestra per l'applicazione `owner`, che con `has_documents` può già usare i documenti, e restituisce il canale da consegnarle. L'applicazione può finire
     /// prima: il canale si chiude, e la finestra termina da sola.
     pub(crate) fn open(
@@ -37,6 +39,7 @@ impl FileChooser {
         has_documents: bool,
         is_saving: bool,
         relays: &mut [Relay],
+        fonts: &Fonts,
     ) -> Result<(Self, Channel), Error> {
         let [near, far] = Channel::pair()?;
         let program = Program::new("Scelta dei file");
@@ -46,6 +49,7 @@ impl FileChooser {
             has_documents,
             is_saving,
             relays,
+            fonts,
             [(nova_display_client::SERVICE, display), (SERVICE, far)],
         );
         let child = child.map_err(|error| {
@@ -68,6 +72,7 @@ fn spawn(
     has_documents: bool,
     is_saving: bool,
     relays: &mut [Relay],
+    fonts: &Fonts,
     services: [(&'static str, Channel); 2],
 ) -> io::Result<Child> {
     fs::create_dir_all(DOCUMENTS)?;
@@ -86,5 +91,6 @@ fn spawn(
         // Ora appartiene al comando.
         command.service(name, ManuallyDrop::new(channel).0.raw());
     }
+    fonts.give(&mut command);
     command.spawn()
 }

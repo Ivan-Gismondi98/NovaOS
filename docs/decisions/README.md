@@ -108,7 +108,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 |---|---|---|
 | Caricatore di avvio | Programma proprio in Rust, per ora in prova. Limine resta il loader del sistema | [0182](0182-caricatore-in-rust.md) |
 | Shell | `brush`, compatibile con bash e in Rust. Si usa in RustyTerminal, con comandi propri per i file; da rivedere | [0251](0251-shell.md), [0284](0284-shell-dal-vivo.md), [0295](0295-comandi-per-i-file.md) |
-| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano approvato, prime due tappe realizzate | [0252](0252-caratteri-cjk.md) |
+| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano approvato, prime tre tappe realizzate tranne i titoli delle finestre | [0252](0252-caratteri-cjk.md) |
 | Rendering | `wgpu`, da validare | Cap. 17 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
@@ -366,7 +366,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0249](0249-una-parte-dello-schermo.md) | RustyShot conserva una parte dello schermo | Presa per delega, da rivedere |
 | [0250](0250-ebraico-e-arabo.md) | Ebraico, arabo e scrittura da destra a sinistra | Presa per delega, da rivedere |
 | [0251](0251-shell.md) | Shell di NOVA OS | Piano approvato; tappe realizzate, da rivedere |
-| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | Piano approvato; prime due tappe realizzate, scelte della seconda da rivedere |
+| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | Piano approvato; prime tre tappe realizzate tranne i titoli delle finestre, scelte di seconda e terza da rivedere |
 | [0219](0219-pagina-delle-schede.md) | Finestre per autorizzare le schede | Approvata; dettagli per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
@@ -507,9 +507,10 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0355](0355-chiave-del-disco-in-un-processo.md) | La chiave del disco in un processo a parte | Piano approvato, dettagli da rivedere |
 | [0356](0356-pagine-gia-usate.md) | Le pagine già usate si riassegnano per prime | Da rivedere |
 | [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
+| [0358](0358-consigli-con-regole-fisse.md) | Consigli su risorse e sicurezza con regole fisse | Da rivedere |
+| [0359](0359-password-di-rustyvault-nel-browser.md) | Password di RustyVault in NOVA Browser, da una finestra di sistema e solo per lo stesso sito | Da rivedere |
 | [0360](0360-nome-del-sito-nascosto.md) | Nome del sito nascosto a chi osserva la rete, se il sito lo permette | Da rivedere |
 | [0361](0361-attese-del-disco-nei-programmi-linux.md) | Programmi Linux: un thread che aspetta il disco non ferma gli altri | Da rivedere |
-| [0358](0358-consigli-con-regole-fisse.md) | Consigli su risorse e sicurezza con regole fisse | Da rivedere |
 | [0362](0362-installazione-senza-uefi.md) | Installazione sul disco dei computer senza UEFI: tutto il disco, una sola versione, niente aggiornamenti | Da rivedere |
 | [0363](0363-servizi-delle-applicazioni.md) | Servizi scritti da chi sviluppa, usati dalle applicazioni che li richiedono | Da rivedere |
 | [0364](0364-servizio-dei-file-piu-pronto.md) | Il servizio dei file serve solo chi chiede e ricorda ciò che ha appena letto | Da rivedere |
