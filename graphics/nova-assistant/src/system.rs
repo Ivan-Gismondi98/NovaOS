@@ -72,6 +72,7 @@ impl Computer for System {
             Command::Open(known) => ManagerRequest::Open(&known.name),
             Command::Settings(page) => ManagerRequest::OpenSettings(page.name()),
             Command::Find(text) => ManagerRequest::SearchDocuments(text),
+            Command::Tidy(order, folder) => ManagerRequest::TidyDocuments(*order, folder),
         };
         let manager = self.manager.as_mut();
         let result = manager.map_or(Err(Error::Protocol), |manager| {

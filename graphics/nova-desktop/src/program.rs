@@ -725,6 +725,9 @@ impl Desktop<'_> {
             Command::SearchDocuments(text) => {
                 self.ask(&Question::SearchDocuments(&text), Asked::Launch)?;
             }
+            Command::TidyDocuments(order, folder) => {
+                self.ask(&Question::TidyDocuments(order, &folder), Asked::Launch)?;
+            }
             Command::Identify(id) => {
                 self.ask(&Question::GetRunning(0), Asked::Identity(id, 0))?;
             }

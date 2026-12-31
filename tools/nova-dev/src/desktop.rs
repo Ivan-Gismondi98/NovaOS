@@ -60,6 +60,8 @@ pub(crate) enum Script {
     Intelligence,
     /// Comandi e domande in NOVA Assistant.
     Assistant,
+    /// Una cartella riordinata dopo aver confermato l'elenco.
+    Tidy,
     /// Schede collegate a computer acceso, da autorizzare.
     Cards,
     /// File veri, con una chiavetta.
@@ -194,6 +196,7 @@ impl Script {
             Self::Packages => "impostazioni-applicazioni",
             Self::Intelligence => "intelligenza",
             Self::Assistant => "assistente",
+            Self::Tidy => "riordino",
             Self::Cards => "impostazioni-schede",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
@@ -328,6 +331,10 @@ pub(crate) fn check_intelligence(directory: &Path, log: &Path, end: Instant) -> 
 
 pub(crate) fn check_assistant(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Assistant, directory, log, end)
+}
+
+pub(crate) fn check_tidy(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Tidy, directory, log, end)
 }
 
 pub(crate) fn check_cards(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
