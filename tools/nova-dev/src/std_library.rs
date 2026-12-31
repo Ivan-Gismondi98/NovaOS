@@ -267,18 +267,18 @@ pub(crate) fn programs(architecture: Architecture) -> Result<Vec<(&'static str, 
 }
 
 /// Compila la voce per il supporto di installazione, che contiene i propri dati.
-pub(crate) fn medium_voice() -> Result<PathBuf, Error> {
+pub(crate) fn medium_voice(architecture: Architecture) -> Result<PathBuf, Error> {
     let root = root()?;
     let data = root.join("target/nova/dati-voce");
     let path = data.to_str().ok_or("percorso non valido")?;
     volume::voice_example("dati", &[path])?;
-    let mut compile = compiler(&root, &root.join("target/nova/programmi"), MEDIUM)?;
+    let mut compile = compiler(&root, &root.join("target/nova/programmi"), architecture)?;
     compile
         .args(["--features", "supporto", "--bin", MEDIUM_VOICE])
         .env("NOVA_VOCE", &data)
         .current_dir(root.join(VOICE_DIRECTORY));
     image::execute(&mut compile)?;
-    Ok(service(MEDIUM, MEDIUM_VOICE))
+    Ok(service(architecture, MEDIUM_VOICE))
 }
 
 /// Compila la voce naturale, con una cartella propria perché usa istruzioni che gli altri programmi non possono usare.

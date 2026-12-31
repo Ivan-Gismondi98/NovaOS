@@ -13,6 +13,7 @@ use nova_filesystem::Disk;
 use nova_install_plan::{Mode, Plan, Role, Sizes};
 use nova_package::PublicKey;
 use nova_partition::{Guid, Partition, SECTOR};
+use nova_system_image::Processor;
 
 use crate::architecture::Architecture;
 use crate::check::{POLL_INTERVAL, wait_for};
@@ -117,6 +118,7 @@ pub(crate) fn create(
         (&boot, &image::selector_path(boot_image)),
         &system_volume,
         &data,
+        Processor::X86_64,
     )?;
 
     let sector = SECTOR as u64;

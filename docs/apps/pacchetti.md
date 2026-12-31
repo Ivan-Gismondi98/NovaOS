@@ -23,6 +23,8 @@ cargo nova package editor --key ~/chiavi/editor --output editor.nova
 
 La chiave va conservata al sicuro e **mai nel repository**. Chi la possiede può pubblicare aggiornamenti; chi la perde non può più farlo, né [sostituirla](#cambiare-chiave). Il comando non sostituisce una chiave esistente.
 
+Un'applicazione per più processori ha un pacchetto per ognuno, con lo stesso identificativo e la stessa chiave.
+
 ## Cambiare chiave
 
 Chi possiede ancora la vecchia chiave può cedere l'applicazione a una nuova:
@@ -60,6 +62,7 @@ permesso = documenti: Aprire i tuoi file
 | `sistema` | Versione minima di NOVA OS, facoltativa |
 | `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri), `modello` per un [modello linguistico](#modelli-linguistici), `servizio` per un [servizio](#servizi). Assente per un'applicazione |
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
+| `processore` | `x86-64` o `arm64`: quello per cui sono compilati i programmi. Assente vale `x86-64`. Un computer diverso rifiuta il pacchetto. Non vale per caratteri e modelli, che vanno bene per tutti ([decisione 0390](../decisions/0390-pacchetti-per-piu-processori.md)) |
 | `richiede` | Altra applicazione necessaria, o un [servizio](#servizi), in una versione compatibile. Si può ripetere |
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
 | `terminale` | `sì` se l'applicazione si usa da riga di comando: si apre in [RustyTerminal](rustyterminal.md). Vale solo con `ambiente = linux` |

@@ -167,9 +167,13 @@ impl Turn {
         self.is_waiting
     }
 
-    /// Il risultato di `compute`, che si calcola solo la prima volta.
+    /// Il risultato di `compute`, che si calcola solo la prima volta. Se la chiamata deve attendere non si calcola: non
+    /// sarebbe ricordato, e ripetendola cambierebbe lo stato una seconda volta. Il valore restituito allora non conta.
     pub(crate) fn remember(&mut self, compute: impl FnOnce() -> u64) -> u64 {
-        if !self.is_active || self.is_waiting {
+        if self.is_waiting {
+            return 0;
+        }
+        if !self.is_active {
             return compute();
         }
         let value = match self.steps.get(self.next) {

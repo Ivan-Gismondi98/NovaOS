@@ -241,11 +241,31 @@ pub(crate) fn boot(
         Devices::Desktop(script) => {
             let programs = std_library::programs(architecture)?;
             if script == Script::Updates {
-                installed::create(&work_dir.0, image, &programs, Second::Chosen, |_| Ok(()))?;
+                installed::create(
+                    &work_dir.0,
+                    image,
+                    &programs,
+                    Second::Chosen,
+                    architecture,
+                    |_| Ok(()),
+                )?;
             } else if script == Script::Search {
-                installed::create(&work_dir.0, image, &programs, Second::Announced, |_| Ok(()))?;
+                installed::create(
+                    &work_dir.0,
+                    image,
+                    &programs,
+                    Second::Announced,
+                    architecture,
+                    |_| Ok(()),
+                )?;
             } else if script == Script::Protected {
-                protected = Some(secure_boot::create(options, &work_dir.0, image, &programs)?);
+                protected = Some(secure_boot::create(
+                    options,
+                    &work_dir.0,
+                    image,
+                    &programs,
+                    architecture,
+                )?);
             } else {
                 volume::create_desktop(&work_dir.0, &programs, script, architecture)?;
             }
@@ -343,15 +363,24 @@ pub(crate) fn boot(
                 image,
                 scenario,
                 &programs,
+                architecture,
             )?);
         }
         Devices::Slots(second) => {
             let programs = std_library::programs(architecture)?;
-            installed::create(&work_dir.0, image, &programs, second, |_| Ok(()))?;
+            installed::create(&work_dir.0, image, &programs, second, architecture, |_| {
+                Ok(())
+            })?;
         }
         Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged(_) => {
             let programs = std_library::programs(architecture)?;
-            installation::create(&work_dir.0, image, &programs, scenario.devices)?;
+            installation::create(
+                &work_dir.0,
+                image,
+                &programs,
+                scenario.devices,
+                architecture,
+            )?;
             match scenario.devices {
                 Devices::Blank(Medium::Window) => desktop::prepare(&work_dir.0, Script::Setup)?,
                 Devices::Blank(Medium::OldWindow) => {
@@ -520,6 +549,7 @@ pub(crate) fn boot(
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
         Devices::Damaged(Medium::Encrypted) => Some(desktop::check_encrypted_repair),
         Devices::Preferences => Some(preferences::check),
+        Devices::Kit if architecture == Architecture::Arm64 => Some(sdk::check_arm64),
         Devices::Kit => Some(sdk::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -641,7 +671,9 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
         Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
-        Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
+        Devices::Desktop(Script::Store) => {
+            volume::check_store(&work_dir.0, scenario.program.architecture())?
+        }
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
         Devices::Desktop(Script::VaultCopy) => volume::check_vault_copy(&work_dir.0)?,
         Devices::Desktop(Script::Dock) => volume::check_dock(&work_dir.0)?,

@@ -56,7 +56,7 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 | `cargo-deny`, facoltativo | 0.22.3 | crates.io | `cargo install --locked cargo-deny --version 0.22.3`, nella home | non installato | MIT o Apache-2.0 |
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
-`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `x86_64-unknown-none` (dalla Fase 2), `x86_64-unknown-linux-musl` (dalla Fase 14B) `aarch64-unknown-none-softfloat`, `aarch64-unknown-linux-musl` e `aarch64-unknown-linux-gnu` (per la Fase 18), scaricati dalla stessa fonte. Quelli `musl` contengono la libreria C `musl` (licenza MIT): finisce solo nei programmi di prova per Linux, non nel sistema.
+`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `aarch64-unknown-uefi` (dalla Fase 18), `x86_64-unknown-none` (dalla Fase 2), `x86_64-unknown-linux-musl` (dalla Fase 14B) `aarch64-unknown-none-softfloat`, `aarch64-unknown-linux-musl` e `aarch64-unknown-linux-gnu` (per la Fase 18), scaricati dalla stessa fonte. Quelli `musl` contengono la libreria C `musl` (licenza MIT): finisce solo nei programmi di prova per Linux, non nel sistema.
 
 Gli scenari `linux-audio`, `linux-comandi` e `linux-strumenti` copiano nel disco di prova i [programmi di Ubuntu elencati](../compat/programmi-provati.md). `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell` e `linux-thread` copiano dal computer nel disco di prova `glibc` e `libgcc`, la shell `dash` e i comandi `cat`, `tr`, `wc` e `head`, già presenti in Ubuntu 24.04. Restano nella cartella temporanea della prova e non si distribuiscono.
 `rustup` aggiunge la cartella di Cargo al `PATH` nei file di avvio della shell.

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 367 voci, 8 sono complete, 301 funzionano solo in QEMU e 58 sono da fare.
+Su 367 voci, 8 sono complete, 303 funzionano solo in QEMU e 56 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -55,7 +55,7 @@ Su 367 voci, 8 sono complete, 301 funzionano solo in QEMU e 58 sono da fare.
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 18 | 4 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
-| 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
+| 18 | ARM64 | `████░░░░░░` 40% | 0 | 9 | 2 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -108,7 +108,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; mancano l'installazione e la sospensione.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; manca la sospensione. L'installazione, gli aggiornamenti del sistema e l'avvio protetto funzionano su dischi virtuali, con chiavi di prova.
 
 ![Il desktop di NOVA OS su un computer ARM64 simulato: il menu dell'utente e una finestra Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-arm64.jpg)
 
@@ -607,7 +607,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi cinesi, giapponesi e coreani si leggono così nelle finestre delle applicazioni; non ancora nei titoli delle finestre, nella scrivania e nel terminale.
 - Quando la memoria sta finendo le applicazioni aperte liberano ciò che possono preparare di nuovo, prima quelle nascoste. Nessuna viene chiusa: se non basta, una notifica dice quali ne usano di più. In QEMU, con 918 MiB, si apre così una finestra che prima veniva rifiutata.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
-- Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
+- Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`. Lo stesso progetto si compila per i processori x86-64 e ARM64, e un computer rifiuta il pacchetto dell'altro.
 - Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.
 - Un'applicazione copia un testo negli appunti e, se l'utente lo consente, legge lo schermo. Il sistema avvisa ogni volta che succede.
 - Un'applicazione può usare un servizio, cioè un altro pacchetto senza finestra. Parte con la prima che lo richiede, finisce dopo l'ultima e sa sempre chi gli sta chiedendo qualcosa. Il kit contiene un modello per il servizio e uno per chi lo usa.

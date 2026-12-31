@@ -2115,6 +2115,7 @@ dependencies = [
 name = "nova-repository-client"
 version = "0.0.0"
 dependencies = [
+ "nova-app-manifest",
  "nova-package",
  "nova-package-client",
  "nova-repository",
@@ -2232,6 +2233,7 @@ dependencies = [
 name = "nova-system-image"
 version = "0.0.0"
 dependencies = [
+ "nova-app-manifest",
  "nova-boot-slots",
  "nova-package",
 ]

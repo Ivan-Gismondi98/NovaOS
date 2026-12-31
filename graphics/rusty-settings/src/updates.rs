@@ -83,6 +83,9 @@ fn explain(error: UpdateError) -> String {
                 number(version)
             );
         }
+        UpdateError::Refused(Refusal::Processor) => {
+            "Questa versione è per i computer con un altro tipo di processore. Non è stata installata."
+        }
         UpdateError::Refused(Refusal::Size) => {
             "Questa versione è troppo grande per lo spazio riservato al sistema."
         }

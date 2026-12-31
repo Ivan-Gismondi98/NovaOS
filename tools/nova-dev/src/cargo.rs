@@ -339,6 +339,10 @@ pub(crate) const BUILD_ARM64: CargoArgs = &[
     "nova-system",
     "--package",
     "nova-linux-runtime",
+    "--package",
+    "nova-rescue",
+    "--package",
+    "nova-rescue-test",
     "--target",
     "aarch64-unknown-none-softfloat",
     "--locked",
@@ -353,6 +357,17 @@ pub(crate) const BUILD_UEFI: CargoArgs = &[
     "nova-boot-selector",
     "--target",
     "x86_64-unknown-uefi",
+    "--locked",
+];
+/// Il caricatore di NOVA OS, ancora in prova, esiste solo per x86-64.
+pub(crate) const BUILD_ARM64_UEFI: CargoArgs = &[
+    "build",
+    "--package",
+    "nova-uefi-app",
+    "--package",
+    "nova-boot-selector",
+    "--target",
+    "aarch64-unknown-uefi",
     "--locked",
 ];
 
@@ -658,6 +673,19 @@ pub(crate) const CHECK: &[CargoArgs] = &[
     &[
         "clippy",
         "--package",
+        "nova-uefi-app",
+        "--package",
+        "nova-boot-selector",
+        "--target",
+        "aarch64-unknown-uefi",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ],
+    &[
+        "clippy",
+        "--package",
         "nova-kernel",
         "--package",
         "nova-hal",
@@ -723,6 +751,10 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "nova-system",
         "--package",
         "nova-linux-runtime",
+        "--package",
+        "nova-rescue",
+        "--package",
+        "nova-rescue-test",
         "--target",
         "aarch64-unknown-none-softfloat",
         "--locked",
@@ -875,6 +907,7 @@ pub(crate) const BUILD: &[CargoArgs] = &[
     BUILD_KERNEL,
     BUILD_UEFI,
     BUILD_ARM64,
+    BUILD_ARM64_UEFI,
 ];
 pub(crate) const TEST: &[CargoArgs] = &[TEST_ARGS];
 
