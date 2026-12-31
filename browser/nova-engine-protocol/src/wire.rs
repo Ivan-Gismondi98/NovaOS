@@ -554,6 +554,20 @@ impl Message for Command {
                 writer.long(*request);
                 15
             }
+            Self::Go(request) => {
+                writer.long(*request);
+                39
+            }
+            Self::Follow(address) => {
+                writer.bytes(address.as_bytes(), MAX_ADDRESS)?;
+                40
+            }
+            Self::Rest => 41,
+            Self::Cookies(site, cookies) => {
+                writer.bytes(site.as_bytes(), MAX_HOST)?;
+                writer.bytes(cookies.as_bytes(), MAX_COOKIES)?;
+                42
+            }
             Self::Ping(number) => {
                 writer.long(*number);
                 16
@@ -713,6 +727,10 @@ impl Message for Command {
                     _ => return None,
                 },
             ),
+            39 => Self::Go(reader.long()?),
+            40 => Self::Follow(reader.text(MAX_ADDRESS)?),
+            41 => Self::Rest,
+            42 => Self::Cookies(reader.text(MAX_HOST)?, reader.text(MAX_COOKIES)?),
             34 => Self::Restore(reader.text(MAX_COOKIES)?),
             35 => Self::Programs(reader.bytes(MAX_PART)?),
             36 => Self::Finish,
@@ -799,7 +817,13 @@ impl Message for Event {
                 writer.long(*number);
                 14
             }
-            Self::Visit(address) => {
+            Self::Visit {
+                request,
+                address,
+                can_move,
+            } => {
+                writer.long(*request);
+                writer.flags(&[*can_move]);
                 writer.bytes(address.as_bytes(), MAX_ADDRESS)?;
                 15
             }
@@ -866,7 +890,12 @@ impl Message for Event {
                 writer.long(*count);
                 26
             }
-            Self::Cookies { lasting, passing } => {
+            Self::Cookies {
+                known,
+                lasting,
+                passing,
+            } => {
+                writer.long(*known);
                 writer.bytes(lasting.as_bytes(), MAX_COOKIES)?;
                 writer.bytes(passing.as_bytes(), MAX_COOKIES)?;
                 27
@@ -918,7 +947,11 @@ impl Message for Event {
             12 => Self::Copied(reader.text(MAX_CLIPBOARD)?),
             13 => Self::Ask(reader.long()?, reader.question()?),
             14 => Self::Withdraw(reader.long()?),
-            15 => Self::Visit(reader.text(MAX_ADDRESS)?),
+            15 => Self::Visit {
+                request: reader.long()?,
+                can_move: reader.flag()?,
+                address: reader.text(MAX_ADDRESS)?,
+            },
             16 => Self::Link(reader.long()?, reader.request()?),
             17 => Self::Failed(reader.text(MAX_ADDRESS)?),
             18 => Self::Tab(reader.long()?),
@@ -961,6 +994,7 @@ impl Message for Event {
                 Self::Found(place, count)
             }
             27 => Self::Cookies {
+                known: reader.long()?,
                 lasting: reader.text(MAX_COOKIES)?,
                 passing: reader.text(MAX_COOKIES)?,
             },

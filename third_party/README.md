@@ -217,12 +217,13 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `http_loader.rs` ripete su un'altra connessione una richiesta di sola lettura rimasta senza risposta, o che il server chiede di mandare altrove, tranne quando l'utente ha fermato la pagina.
 - `http_loader.rs` consegna a chi usa la libreria i file da salvare, invece di mostrarli come pagine.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
-- `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna e li rimette: chi usa la libreria li può conservare.
+- `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna, li rimette e sostituisce quelli di un sito: chi usa la libreria li può conservare.
+- `nova.rs` accetta che una pagina sia dichiarata come arrivata da un collegamento di un altro sito: i cookie `SameSite=Strict` non partono.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie, e conserva un disegno finché lo usa almeno un elemento: prima, togliendo un'icona dalla pagina sparivano tutte quelle uguali.
 - `http_loader.rs` non conserva audio e video, che possono essere più grandi della memoria, e di una pagina fatta solo da un film non scarica il contenuto: il lettore lo chiede a parte.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md) e [0324](../docs/decisions/0324-audio-e-video.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md), [0324](../docs/decisions/0324-audio-e-video.md) e [0371](../docs/decisions/0371-un-motore-per-ogni-sito.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 
@@ -250,6 +251,8 @@ Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo sol
 Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Tra i comandi che Servo disegna sul video, la barra del tempo e quella del volume ora si spostano con il mouse; il pulsante dello schermo intero, che non faceva nulla, non c'è più. `offsetX` e `offsetY` dicevano il punto nella finestra invece che nell'elemento, e nelle barre del tempo di molti siti si finiva nel punto sbagliato: ora sono giusti. Vedere la [decisione 0324](../docs/decisions/0324-audio-e-video.md).
 
 Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai. Inoltre Servo fermava un video quando la pagina chiamava `play` mentre già andava, come fa YouTube dopo ogni salto: ora continua. Lo fermava anche appena il tempo raggiungeva la durata, e a volte la pagina non sapeva che era finito: ora la fine la dice il lettore.
+
+Quando una pagina porta a un altro sito, NOVA Browser la può aprire in un altro motore, tranne se una finestra aperta da lei conta di parlarle: `nova.rs` dice se una scheda è libera di spostarsi. Vedere la [decisione 0371](../docs/decisions/0371-un-motore-per-ogni-sito.md).
 
 In un riquadro modificabile che non è un campo, come quello in cui molti siti fanno scrivere i messaggi, Ctrl+V non faceva nulla se il sito non se ne occupava da sé: Servo non lo faceva ancora. Ora il testo entra dov'è il cursore.
 

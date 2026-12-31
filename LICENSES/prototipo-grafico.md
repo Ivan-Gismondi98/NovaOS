@@ -97,6 +97,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `heapless` | 0.9.4 | MIT OR Apache-2.0 |  | https://github.com/rust-embedded/heapless |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/KDFs/ |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/MACs |
+| `hpke` | 0.15.3 | MIT OR Apache-2.0 |  | https://github.com/rozbb/rust-hpke |
 | `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/hybrid-array |
 | `icu_collections` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `icu_locale_core` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
@@ -112,6 +113,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `imagesize` | 0.15.0 | MIT |  | https://github.com/Roughsketch/imagesize |
 | `indenter` | 0.3.4 | MIT OR Apache-2.0 |  | https://github.com/yaahc/indenter |
 | `inout` | 0.2.6 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/utils |
+| `itoa` | 1.0.19 | MIT OR Apache-2.0 |  | https://github.com/dtolnay/itoa |
 | `jiff` | 1.1.1 | Unlicense OR MIT | sì | https://github.com/BurntSushi/jiff |
 | `jiff-core` | 1.1.1 | Unlicense OR MIT | sì | https://github.com/BurntSushi/jiff |
 | `jiff-static` | 1.1.1 | Unlicense OR MIT |  | https://github.com/BurntSushi/jiff |
@@ -141,6 +143,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `parley_data` | 0.14.0 | Apache-2.0 OR MIT | sì | https://github.com/linebender/parley |
 | `parley_emoji` | 0.14.0 | MIT | sì | https://github.com/linebender/parley |
 | `parley_engine` | 0.14.0 | Apache-2.0 OR MIT | sì | https://github.com/linebender/parley |
+| `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/password-hashes |
 | `pem-rfc7468` | 1.0.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/formats |
 | `peniko` | 0.6.1 | Apache-2.0 OR MIT | sì | https://github.com/linebender/peniko |
 | `pico-args` | 0.5.0 | MIT |  | https://github.com/RazrFalcon/pico-args |
@@ -157,6 +160,8 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `primefield` | 0.14.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/elliptic-curves |
 | `primeorder` | 0.14.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/elliptic-curves |
 | `proc-macro2` | 1.0.108 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/proc-macro2 |
+| `psl` | 2.1.284 | MIT OR Apache-2.0 |  | https://github.com/addr-rs/psl |
+| `psl-types` | 2.0.11 | MIT OR Apache-2.0 |  | https://github.com/addr-rs/psl-types |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/quote |
 | `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |  | https://github.com/r-efi/r-efi |
 | `rand` | 0.10.5 | MIT OR Apache-2.0 |  | https://github.com/rust-random/rand |
@@ -183,6 +188,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `serde` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
 | `serde_core` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
 | `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
+| `serde_json` | 1.0.158 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/json |
 | `serdect` | 0.4.3 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/formats |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/hashes |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 |  | https://github.com/comex/rust-shlex |
@@ -259,9 +265,11 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `zerofrom` | 0.1.8 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerofrom-derive` | 0.1.8 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zeroize` | 1.9.2 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/utils |
+| `zeroize_derive` | 1.5.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/utils |
 | `zerotrie` | 0.2.5 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerovec` | 0.11.9 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zlib-rs` | 0.6.10 | Zlib |  | https://github.com/trifectatechfoundation/zlib-rs |
+| `zmij` | 1.0.23 | MIT |  | https://github.com/dtolnay/zmij |
 | `zune-core` | 0.5.6 | MIT OR Apache-2.0 OR Zlib | sì | https://github.com/etemesi254/zune-image |
 | `zune-jpeg` | 0.5.19 | MIT OR Apache-2.0 OR Zlib | sì | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |

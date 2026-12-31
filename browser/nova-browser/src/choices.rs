@@ -101,6 +101,8 @@ pub(crate) struct Choices {
     zoom: u16,
     /// I cookie restano dopo la chiusura.
     keeps_cookies: bool,
+    /// Un motore per ogni sito.
+    isolates: bool,
     /// Le pagine visitate si ricordano.
     keeps_history: bool,
     /// Siti che hanno chiesto di mostrare notifiche, e se possono.
@@ -117,6 +119,7 @@ impl Default for Choices {
             search: 0,
             zoom: ZOOMS[NO_ZOOM],
             keeps_cookies: true,
+            isolates: true,
             keeps_history: true,
             notifications: BTreeMap::new(),
             favorites: Vec::new(),
@@ -145,6 +148,7 @@ impl Choices {
                     choices.zoom = zoom.unwrap_or(choices.zoom);
                 }
                 "cookie" => choices.keeps_cookies = value != "no",
+                "motori-separati" => choices.isolates = value != "no",
                 "cronologia" => choices.keeps_history = value != "no",
                 "notifiche" => choices.insert(value, true),
                 "senza-notifiche" => choices.insert(value, false),
@@ -193,6 +197,15 @@ impl Choices {
 
     pub(crate) fn set_keeps_cookies(&mut self, keeps_cookies: bool) -> io::Result<()> {
         self.keeps_cookies = keeps_cookies;
+        self.save()
+    }
+
+    pub(crate) fn isolates(&self) -> bool {
+        self.isolates
+    }
+
+    pub(crate) fn set_isolates(&mut self, isolates: bool) -> io::Result<()> {
+        self.isolates = isolates;
         self.save()
     }
 
@@ -273,11 +286,12 @@ impl Choices {
         };
         let answer = |is_yes| if is_yes { "sì" } else { "no" };
         let mut text = format!(
-            "ricerca = {}\ningrandimento = {}\ncookie = {}\ncronologia = {}\n",
+            "ricerca = {}\ningrandimento = {}\ncookie = {}\ncronologia = {}\nmotori-separati = {}\n",
             self.search().key,
             self.zoom,
             answer(self.keeps_cookies),
-            answer(self.keeps_history)
+            answer(self.keeps_history),
+            answer(self.isolates)
         );
         text.push_str(&self.shield.write());
         for (site, can_notify) in &self.notifications {

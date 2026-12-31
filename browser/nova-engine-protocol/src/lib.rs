@@ -283,6 +283,14 @@ pub enum Command {
     Complete(u32),
     /// La risorsa non si può avere, o la risposta si è interrotta.
     Refuse(u32),
+    /// La pagina di [`Event::Visit`] può partire.
+    Go(u32),
+    /// Come [`Command::Open`], per un collegamento premuto nella pagina di un altro sito, che era in un altro motore.
+    Follow(String),
+    /// L'utente è passato alla pagina di un altro motore, e può tornare a questa: intanto non deve farsi sentire.
+    Rest,
+    /// Sostituisce i cookie di questo sito, nella forma di [`Event::Cookies`]. Vale da subito.
+    Cookies(String, String),
     /// Una connessione che riguarda la rete, e non la pagina.
     Link(u32, Reply),
     /// Il motore risponde con [`Event::Sites`].
@@ -400,8 +408,14 @@ pub enum Event {
     Cancel(u32),
     /// La pagina si è interrotta. Il motore può aprirne un'altra.
     Crashed(String),
-    /// Una pagina intera sta per essere chiesta a un sito, con le connessioni di [`Event::Link`].
-    Visit(String),
+    /// Una pagina intera va chiesta a un sito, con le connessioni di [`Event::Link`]. Non parte finché il browser non risponde con
+    /// [`Command::Go`], oppure con [`Command::Refuse`]: allora resta quella di prima.
+    Visit {
+        request: u32,
+        address: String,
+        /// La può chiedere anche un altro motore: non invia dati, e nessun'altra pagina la controlla.
+        can_move: bool,
+    },
     /// Una richiesta della pagina a questo server non è partita, per [`Command::Shield`].
     Blocked(String),
     /// L'utente sta per scrivere una password nella pagina.
@@ -439,6 +453,8 @@ pub enum Event {
     Programs(Vec<u8>),
     /// I cookie dei siti sono cambiati. Il browser non li interpreta: può solo ridarli con [`Command::Restore`].
     Cookies {
+        /// Quanti [`Command::Cookies`] comprendono.
+        known: u32,
         /// Hanno una scadenza, e restano anche dopo la chiusura del browser.
         lasting: String,
         /// Finiscono con il browser.

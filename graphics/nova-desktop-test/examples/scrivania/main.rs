@@ -1442,6 +1442,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.browse("Ciao anna - ")?;
     session.look("accesso")?;
     mario_tabs(session)?;
+    mario_engines(session)?;
     // Che cosa un sito può fare con un altro.
     for (address, title, name) in [
         ("http://negozio.prova/qui", "Arrivato - ", "senza-cookie"),
@@ -1465,9 +1466,10 @@ fn mario_visits(session: &mut Session) -> Outcome {
         open_site(session, address, title, name)?;
     }
     for (address, text, name) in [
+        // Lontano da `perso`, che finisce nello stesso indirizzo: sembrerebbe già arrivato.
+        ("inventato.prova", "non esiste", "inesistente"),
         (HOUSE, "nella tua rete", "casa"),
         ("http://192.168.1.1", "nella tua rete", "indirizzo-di-casa"),
-        ("inventato.prova", "non esiste", "inesistente"),
         ("negozio.prova/perso", "non esiste", "perso"),
         (ANCIENT, "cifrature vecchie", "cifratura-vecchia"),
     ] {
@@ -1495,6 +1497,25 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Un altro sito usa un altro motore. La pagina di prima è rimasta nel suo, e tornando indietro il sito non riceve nulla.
+fn mario_engines(session: &mut Session) -> Outcome {
+    open_site(
+        session,
+        "negozio.prova/seguito",
+        "Nessuno ti segue - ",
+        "primo-motore",
+    )?;
+    open_site(
+        session,
+        "banca.prova/conto",
+        "Non sei entrato - ",
+        "altro-motore",
+    )?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.browse("Nessuno ti segue - ")?;
+    session.look("motore-di-prima")
 }
 
 /// Due video che partono con un clic e arrivano in fondo. Il primo lo consegna la pagina a tratti: finiti quelli attende, e
@@ -5359,17 +5380,17 @@ fn main() -> Outcome {
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
         Some("browser") => (BROWSING.to_vec(), &[BROWSER]),
         Some("browser-siti") => {
-            browser::start_sites()?;
+            browser::start_sites(false)?;
             (SITES.to_vec(), &[BROWSER])
         }
         Some("browser-video") => {
-            browser::start_sites()?;
+            browser::start_sites(false)?;
             (FILMS.to_vec(), &[BROWSER])
         }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-cronologia") => (REMEMBERED.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-nome-nascosto") => {
-            browser::start_sites()?;
+            browser::start_sites(true)?;
             (HIDDEN.to_vec(), &[BROWSER, APPLICATIONS[0]])
         }
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),

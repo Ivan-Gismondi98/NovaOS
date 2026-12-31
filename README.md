@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e 58 sono da fare.
+Su 367 voci, 8 sono complete, 301 funzionano solo in QEMU e 58 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e 58 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `████░░░░░░` 42% | 0 | 16 | 3 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 18 | 4 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
 | 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -155,6 +155,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Se il servizio che usa il disco si interrompe, riparte da solo e le applicazioni ritrovano i file aperti. Si perde solo ciò che non era ancora salvato.
 - Divide un disco esterno in più volumi, per esempio uno per i file e uno per le copie di sicurezza, senza toccare quelli che restano. Lo usano per ora solo le prove.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
+- Il servizio dei file ricorda ciò che ha appena letto e risponde solo a chi chiede: in QEMU i processi di Brave sono pronti in 41 secondi invece di 59. Vale per tutti i programmi.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e indica quale, dove si trova e quanto se ne legge ancora. Intanto copia su un altro disco tutto ciò che si legge, anche in parte e anche se alcuni settori sono guasti, e lascia un rapporto. Le parti irrecuperabili si eliminano solo dopo aver mostrato che cosa si perde, con una conferma per ogni file. Per i dischi esterni lo fa un programma separato, l'unico che può scrivere direttamente sul disco: se il disco viene tolto a metà si ferma e lo dice, e un recupero interrotto non sembra mai completo. Per ora lo usano solo le prove, manca la finestra. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
 - Un volume ext4 di un disco esterno si allunga nello spazio libero che lo segue, senza spostare i file. Se il disco viene tolto a metà non si perde nulla, e si può ripetere.
@@ -826,7 +827,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - le notifiche dei siti, solo di quelli che accetti;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - [Web Shield](docs/browser/nova-browser.md#web-shield): ferma pubblicità e statistiche di altri siti, con un'eccezione per sito e tre modalità, e avvisa se il nome di un sito, una pagina o un file possono ingannare. Decide tutto il computer, senza inviare indirizzi, e non riconosce ogni truffa;
-- la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
+- la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa. Se la memoria basta, ogni sito ha [un motore isolato suo](docs/decisions/0371-un-motore-per-ogni-sito.md), con i soli suoi cookie;
 - il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube;
 - audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube. Nella prima prova con una persona i film andavano a scatti: un [difetto](docs/decisions/0339-immagini-che-seguono-il-suono.md) è corretto, ma la causa su quel computer non è ancora certa;
 - i programmi [WebAssembly](docs/decisions/0329-webassembly.md) delle pagine, con un interprete in Rust che non genera codice: più lento degli altri browser, ma senza indebolire il motore;
@@ -835,7 +836,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza e la cronologia, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
-**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Manca una finestra che non ricordi nulla, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
+**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e i riquadri di altri siti dentro a una pagina ne usano il motore. Manca una finestra che non ricordi nulla, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->

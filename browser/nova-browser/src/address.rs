@@ -1,5 +1,7 @@
 //! Ciò che si scrive nella barra, e gli indirizzi che il browser accetta dal motore.
 
+use std::net::IpAddr;
+
 use nova_browser_network::Server;
 
 use crate::pages::SITE;
@@ -124,6 +126,22 @@ pub(crate) fn server(address: &str) -> Option<(Server, bool)> {
     Some((Server { host, port }, is_encrypted))
 }
 
+/// Il sito di un indirizzo: il nome registrato, che comprende tutti i suoi server. Vuoto per ciò che non viene da un sito.
+///
+/// Sotto alcuni nomi chiunque ne registra altri, come `co.uk` e `github.io`: li elenca la Public Suffix List.
+pub(crate) fn site(address: &str) -> String {
+    server(address).map_or_else(String::new, |(server, _)| site_of(&server.host).into())
+}
+
+/// Lo stesso, per il nome di un server.
+pub(crate) fn site_of(host: &str) -> &str {
+    if host.parse::<IpAddr>().is_ok() {
+        return host;
+    }
+    let host = host.trim_end_matches('.');
+    psl::domain_str(host).unwrap_or(host)
+}
+
 /// Indirizzo del motore, come lo vede l'utente. Il nome dell'utente non si mostra: `https://banca.it@altro.it/` sembrerebbe
 /// un altro sito.
 pub(crate) fn shown(address: &str) -> String {
@@ -161,6 +179,25 @@ pub(crate) fn is_possible(address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_site_is_a_registered_name() {
+        for (address, expected) in [
+            ("https://www.esempio.it/a", "esempio.it"),
+            ("http://ESEMPIO.it:8080", "esempio.it"),
+            ("https://a.b.esempio.co.uk/", "esempio.co.uk"),
+            ("https://uno.github.io/", "uno.github.io"),
+            ("https://negozio.prova/", "negozio.prova"),
+            ("https://negozio.prova./", "negozio.prova"),
+            ("http://192.168.1.1/", "192.168.1.1"),
+            ("http://[::1]:80/", "::1"),
+            ("http://router/", "router"),
+            ("https://banca.it@altro.it/", "altro.it"),
+            ("about:blank", ""),
+        ] {
+            assert_eq!(site(address), expected);
+        }
+    }
 
     const WORDS: &str = "https://cerca.test/?q=";
 

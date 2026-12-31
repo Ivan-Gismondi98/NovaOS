@@ -13,6 +13,8 @@ pub const SEARCH: WidgetId = WidgetId::new("browser.ricerca");
 /// Grandezza di tutte le pagine.
 pub const SMALLER: WidgetId = WidgetId::new("browser.piu-piccole");
 pub const LARGER: WidgetId = WidgetId::new("browser.piu-grandi");
+/// Un motore per ogni sito.
+pub const ISOLATE: WidgetId = WidgetId::new("browser.motori-separati");
 /// I cookie restano dopo la chiusura.
 pub const KEEP_COOKIES: WidgetId = WidgetId::new("browser.conserva-cookie");
 /// Che cosa eliminare: cookie, dati e copie.
@@ -33,6 +35,7 @@ pub(crate) fn show(browser: &Browser, width: f32, scale: f32) -> Node {
         show_traces(browser),
         show_notifications(browser),
         show_zoom(browser),
+        show_isolation(browser),
         shield::show_settings(browser),
     ]
     .concat();
@@ -89,6 +92,22 @@ fn show_zoom(browser: &Browser) -> Vec<Node> {
         ])
         .gap(base::SPACE_3)
         .align(Align::Center),
+    ]
+}
+
+fn show_isolation(browser: &Browser) -> Vec<Node> {
+    let is_wanted = browser.choices.isolates();
+    let detail = match (is_wanted, browser.is_isolated()) {
+        (true, true) | (false, false) => {
+            "Un sito che riuscisse a controllare il proprio motore non trova lì le pagine e i cookie degli altri. Usa più memoria, e un sito nuovo può impiegare un momento in più."
+        }
+        _ if browser.can_isolate() => "La scelta vale dalla prossima apertura di NOVA Browser.",
+        _ => "Questo computer ha poca memoria libera: per ora i siti stanno insieme.",
+    };
+    vec![
+        Node::text("Separazione dei siti", TextRole::Heading),
+        Node::paragraph(detail, TextRole::Caption),
+        Node::switch(ISOLATE, "Un motore per ogni sito", is_wanted),
     ]
 }
 

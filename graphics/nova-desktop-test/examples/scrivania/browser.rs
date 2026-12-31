@@ -33,8 +33,9 @@ pub(crate) fn is_installed() -> bool {
     scenario.is_some_and(|name| name.starts_with("browser"))
 }
 
-/// Da qui in poi si trovano i siti simulati, gli stessi della rete di `tools/nova-dev`.
-pub(crate) fn start_sites() -> Outcome {
+/// Da qui in poi si trovano i siti simulati, gli stessi della rete di `tools/nova-dev`. Con `has_keys` si trovano anche le
+/// chiavi per nascondere i loro nomi: il sistema le chiede solo se cifra i nomi.
+pub(crate) fn start_sites(has_keys: bool) -> Outcome {
     let sites = Sites::start()?;
     let mut local = Local::default();
     for name in NAMES
@@ -46,7 +47,7 @@ pub(crate) fn start_sites() -> Outcome {
             local.servers.insert((name.into(), port), address);
         }
     }
-    for name in [SHOP, BANK] {
+    for name in [SHOP, BANK].into_iter().filter(|_| has_keys) {
         let keys = nova_net_simulator::sites::keys(name).unwrap_or_default();
         local.keys.insert(name.into(), keys);
     }
@@ -80,6 +81,9 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
     }
+    // Nella macchina virtuale solo questa prova ha memoria per più di un motore: vedere `memory` in `tools/nova-dev`.
+    let has_many = env::args().nth(2).as_deref() == Some("browser-siti");
+    let engines = if has_many { 3 } else { 1 };
     let mut browser = Browser::new(Box::new(move |size, _| {
         start_local(
             &engine,
@@ -91,6 +95,7 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
         )
     }))
     .with_choices(file.clone())
+    .with_engines(engines)
     .with_cookies(Safe {
         folder: own,
         key: [1; KEY].into(),

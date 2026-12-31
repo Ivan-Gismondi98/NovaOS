@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 1:25**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 3:20**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **40,9% fatto.** Su 364 voci, 8 sono complete, 295 funzionano solo in QEMU e valgono metà, 61 sono da fare.
+- **41,4% fatto.** Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e valgono metà, 58 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -17,16 +17,16 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 4 | Processori, interrupt e timer | 37% |
 | 5 | Thread, processi e scheduler | 50% |
 | 6 | Comunicazione e servizi isolati | 50% |
-| 7 | Driver e dispositivi virtuali | 42% |
+| 7 | Driver e dispositivi virtuali | 43% |
 | 8 | Archiviazione e filesystem | 47% |
 | 9 | Servizi di base, identità e sicurezza | 43% |
 | 10 | Rete | 37% |
 | 11 | Audio | 42% |
 | 12 | Schermo, finestre e input | 35% |
 | 13 | Desktop e applicazioni | 46% |
-| 14 | Pacchetti e aggiornamenti | 39% |
+| 14 | Pacchetti e aggiornamenti | 42% |
 | 14B | Compatibilità con Linux | 37% |
-| 15 | Installazione, riparazione e copie | 43% |
+| 15 | Installazione, riparazione e copie | 44% |
 | 16 | Browser e password | 40% |
 | 17 | AI facoltativa | 38% |
 | 18 | ARM64 | 31% |
@@ -61,9 +61,9 @@ Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
 ## Difetti e limiti aperti
 
-- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
+- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi. In QEMU senza KVM l'avvio dei suoi processi è passato [da 59 a 41 secondi](decisions/0364-servizio-dei-file-piu-pronto.md), anche questo da riprovare; niente notifiche dei siti; non si aggiorna da solo.
 - **NOVA Browser, film:** in finestra da 6 a 24 immagini al secondo nei primi 80 secondi, con attese fino a 0,4 secondi. Senza finestra 30 stabili. La correzione della memoria (#379) va ancora provata con la finestra. Durante un film la memoria di QEMU cresce di circa 25 MB al minuto.
-- **NOVA Browser, ricerca:** di rado, circa una prova su cinque in emulazione, una ricerca scritta subito dopo «Torna indietro» da un sito non raggiunto non parte. Causa non trovata.
+- **NOVA Browser, molti video:** dopo 24 tra video e audio aperti in poco tempo nello stesso motore, i seguenti possono non partire.
 - **NOVA Browser, funzioni assenti:** WebGL e IndexedDB, che mancano in Servo.
 - **Memoria frammentata** dopo molto uso: lo sfondo a 4K chiede 32 MB tutti di seguito e può non trovarli.
 - **AI locale:** il modello di prova sbaglia spesso, 3 risposte del tutto giuste su 8 in italiano.
@@ -81,7 +81,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 |---|---|---:|
 | AI nel cloud | 17 | 0,46 |
 | ARM64: applicazioni per più processori, installazione, sospensione | 18 | 0,31 ciascuna |
-| Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
+| Gli altri permessi per sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
 | Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |

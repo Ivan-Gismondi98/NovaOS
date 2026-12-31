@@ -467,6 +467,11 @@ impl CookieStorage {
         }
     }
 
+    /// Aggiunta di NOVA OS: toglie i cookie scelti, senza dirlo alle pagine.
+    pub(crate) fn take_away(&mut self, is_chosen: impl Fn(&ServoCookie) -> bool) {
+        self.cookies_map.values_mut().for_each(|cookies| cookies.retain(|one| !is_chosen(one)));
+    }
+
     pub fn cookie_site_descriptors(&self) -> Vec<SiteDescriptor> {
         self.cookies_map
             .keys()

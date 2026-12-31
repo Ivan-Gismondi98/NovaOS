@@ -19,9 +19,9 @@ use std::{env, fs, thread};
 
 use comune::{Window, safe};
 use nova_browser::{
-    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE,
-    PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SHIELD, SOUND_PERIOD,
-    STOP, TAB, start_local,
+    BACK, Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, Horn, NEW_TAB,
+    Open, PAGE, PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SHIELD,
+    SOUND_PERIOD, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
@@ -32,6 +32,8 @@ use nova_net_simulator::sites::{
 use nova_net_simulator::tls;
 use nova_ui::Application as _;
 
+/// Quanti motori può tenere il browser: meno dei siti visitati, così qualcuno si chiude.
+const ENGINES: usize = 3;
 const LIMIT: Duration = Duration::from_secs(20);
 
 struct Test {
@@ -187,6 +189,12 @@ fn main() {
             authority = fs::read(path).unwrap();
         }
     }
+    // Con poca memoria il motore è uno solo, e tutto il resto deve andare allo stesso modo.
+    let most = if env::var_os("NOVA_UN_MOTORE").is_some() {
+        1
+    } else {
+        ENGINES
+    };
     let own = folder.join("dati");
     let _ = fs::remove_dir_all(&own);
     fs::create_dir_all(&own).unwrap();
@@ -206,7 +214,7 @@ fn main() {
                 speakers,
             )
         }));
-        Window::with(browser.with_cookies(safe(&own)))
+        Window::with(browser.with_cookies(safe(&own)).with_engines(most))
     };
     let window = open();
     let mut test = Test {
@@ -222,6 +230,9 @@ fn main() {
         check_pieces(&mut test);
         check_controls(&mut test);
         check_big_file(&mut test);
+        if most > 1 {
+            check_engines(&mut test, &sites.seen);
+        }
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);
         println!("Tutto come previsto");
@@ -443,8 +454,13 @@ fn check_functions(test: &mut Test) {
     test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 
-/// Memoria del motore, in megabyte.
+/// Memoria dei motori, in megabyte.
 fn memory() -> u64 {
+    engines().into_iter().sum::<u64>() / 1024
+}
+
+/// Memoria di ogni motore, in kilobyte.
+fn engines() -> Vec<u64> {
     let own = std::process::id().to_string();
     let processes = fs::read_dir("/proc").unwrap().flatten();
     let status = processes.filter_map(|entry| fs::read_to_string(entry.path().join("status")).ok());
@@ -455,8 +471,41 @@ fn memory() -> u64 {
     let engine = status.filter(|text| value(text, "PPid:").as_ref() == Some(&own));
     engine
         .filter_map(|text| value(&text, "VmRSS:")?.parse::<u64>().ok())
-        .sum::<u64>()
-        / 1024
+        .collect()
+}
+
+/// Un altro sito, in un altro motore. Quello di prima resta com'era, anche tornando, e alla fine i motori non sono troppi.
+fn check_engines(test: &mut Test, seen: &Seen) {
+    test.open("negozio.prova/scarica", "Scarica");
+    // Uno è già pronto per il prossimo sito.
+    assert_eq!(engines().len(), 2);
+    test.open("banca.prova", "Banca");
+    test.rest(20);
+    assert_eq!(engines().len(), 3);
+    let before = seen.all().len();
+    for (button, title) in [(BACK, "Scarica"), (FORWARD, "Banca"), (BACK, "Scarica")] {
+        test.window.click(button);
+        let title = format!("{title} - NOVA Browser");
+        test.wait("nell'altro motore", |window| {
+            window.browser.title() == Some(&title)
+        });
+        test.rest(10);
+    }
+    assert_eq!(seen.all()[before..], [""; 0], "le pagine erano rimaste lì");
+    // Altri due siti: uno dei motori si chiude, e la sua pagina si ricarica quando serve.
+    for address in ["vecchio.prova", "http://annunci.prova/punto.png"] {
+        test.window.visit(address);
+        test.wait(address, |window| window.has("Ricarica"));
+        test.rest(50);
+    }
+    let memory = engines();
+    println!("motori: memoria di ognuno in KB {memory:?}");
+    assert_eq!(memory.len(), ENGINES);
+    test.window.click(BACK);
+    test.window.click(BACK);
+    test.wait("motore chiuso", |window| {
+        window.browser.title() == Some("Scarica - NOVA Browser")
+    });
 }
 
 /// Un file aperto da solo si scarica a mano a mano: qui sono 183 MB, e un film ne ha anche di più.
@@ -674,8 +723,10 @@ fn check_tabs(test: &mut Test, seen: &Seen) {
     for (index, y) in [30.0, 90.0].into_iter().enumerate() {
         test.window.click_at(100.0, top + y);
         title(test, "Aperta");
-        let own = OWN_TABS + index as u32;
-        assert!(test.window.find(TAB.item(own)).is_some());
+        // Con un motore solo il numero è quello scelto da lui.
+        let mut others = (FIRST_TAB + 1..FIRST_TAB + 20).chain(OWN_TABS..OWN_TABS + 20);
+        let own = others.find(|number| test.window.find(TAB.item(*number)).is_some());
+        let own = own.unwrap();
         test.save(&format!("schede-{index}"));
         test.window.click(TAB.item(FIRST_TAB));
         title(test, "Schede");
@@ -693,6 +744,7 @@ fn check_tabs(test: &mut Test, seen: &Seen) {
     test.window.click(TAB.item(FIRST_TAB));
     title(test, "Schede");
     test.save("schede");
+    test.open("negozio.prova/seguito", "Nessuno ti segue");
 }
 
 fn check(test: &mut Test, seen: &Seen) {
@@ -746,8 +798,9 @@ fn check(test: &mut Test, seen: &Seen) {
     check_icons(test, seen);
     check_functions(test);
     check_find(test);
+    let before = seen.with(ADS).len();
     test.open("negozio.prova/annunci", "Annunci mostrati");
-    let ads = seen.with(ADS);
+    let ads = &seen.with(ADS)[before..];
     assert_eq!(ads.len(), 2);
     assert!(ads.iter().all(|line| line.contains("[]")), "{ads:?}");
     let before = seen.all().len();
@@ -776,6 +829,15 @@ fn check(test: &mut Test, seen: &Seen) {
     test.refused("negozio.prova/perso", "non esiste");
     test.window.click(RETURN);
     test.rest(20);
+
+    // La pagina di prima è ancora in memoria, e Servo non dice che è già intera.
+    test.open("negozio.prova/qui", "Arrivato");
+    test.refused("inventato.prova", "non esiste");
+    test.rest(50);
+    test.window.click(RETURN);
+    test.wait("tornata intera", |window| {
+        window.browser.title() == Some("Arrivato - NOVA Browser") && window.has("Ricarica")
+    });
 
     // Un sito che annuncia quali fogli di stile sono suoi.
     test.open("negozio.prova/severo", "Severo");

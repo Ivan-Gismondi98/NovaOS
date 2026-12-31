@@ -111,7 +111,7 @@ pub(crate) fn layers(
     let area = Rect::new(0.0, 0.0, width, height);
     let mut layers = vec![Layer::new(WINDOW, TITLE, area, root)];
     if browser.tab.shown == Shown::Page && browser.tab.is_coming() {
-        let text = if browser.is_ready {
+        let text = if browser.is_ready() {
             "Apro la pagina…"
         } else {
             "Preparo il motore delle pagine…"
@@ -280,7 +280,7 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
         Node::list_item(LISTED.item(index as u32), "document", *name, *detail).symbol()
     });
     let keeps_cookies = browser.choices.keeps_cookies() && browser.cookies.can_last();
-    let state = match (browser.is_ready, keeps_cookies) {
+    let state = match (browser.is_ready(), keeps_cookies) {
         (false, _) => "Il motore che disegna le pagine si sta preparando.",
         (true, true) => "Pronto. Resti nei siti in cui hai fatto l'accesso, se lo prevedono.",
         (true, false) => "Pronto. Cookie e dati dei siti spariscono quando chiudi la finestra.",

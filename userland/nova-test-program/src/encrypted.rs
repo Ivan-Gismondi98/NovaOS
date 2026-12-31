@@ -22,7 +22,7 @@ const RECOVERY: &[u8] = b"RECUPERO-DI-PROVA";
 /// KiB che servono a provare una frase.
 const MEMORY: u32 = 1024;
 /// Due servizi e la prova della frase.
-const PAGES: u64 = 9000;
+const PAGES: u64 = 11_300;
 
 pub(crate) fn use_encrypted_volume(handle: u64) {
     let kernel = channel(handle);

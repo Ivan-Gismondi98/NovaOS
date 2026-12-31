@@ -20,8 +20,8 @@ use crate::ipc::{channel, ok};
 
 // Gli stessi valori sono in tools/nova-dev, `volume.rs`: vanno cambiati insieme.
 /// Settori delle partizioni.
-pub(crate) const VOLUME: Range<u64> = 2048..395_264;
-const NEIGHBOR: Range<u64> = 395_264..397_312;
+pub(crate) const VOLUME: Range<u64> = 2048..493_568;
+const NEIGHBOR: Range<u64> = 493_568..495_616;
 pub(crate) const FROM_LINUX: &[u8] = b"scritto da Linux\n";
 pub(crate) const FROM_NOVA: &[u8] = b"scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
@@ -30,7 +30,7 @@ const MEMORY: usize = 1 << 20;
 const PART: usize = 4096;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const LAUNCH: Launch = Launch {
-    pages: 1500,
+    pages: 2600,
     stack_pages: 128,
     many_threads: true,
     limits: Limits {
