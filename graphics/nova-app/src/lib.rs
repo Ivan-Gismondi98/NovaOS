@@ -2,8 +2,8 @@
 //!
 //! Un'applicazione è un programma Rust normale: file, rete, thread e orologio sono quelli della libreria standard. Questa
 //! libreria aggiunge ciò che la libreria standard non ha: la [finestra](run), i [file scelti dall'utente](files), il
-//! [suono](sound), le [immagini dello schermo](screen), i [segreti](secrets) e i [servizi](service) che un pacchetto offre
-//! agli altri.
+//! [suono](sound), le [immagini dello schermo](screen), le [domande al modello linguistico](intelligence), i
+//! [segreti](secrets) e i [servizi](service) che un pacchetto offre agli altri.
 //!
 //! **Sperimentale.** Fino alla versione 1.0 ogni versione minore può cambiare queste interfacce, e lo indica nelle note.
 //!
@@ -19,6 +19,7 @@ pub use nova_ui::Application;
 
 pub mod files;
 pub mod folders;
+pub mod intelligence;
 pub mod screen;
 pub mod secrets;
 pub mod service;
@@ -40,6 +41,8 @@ pub enum Error {
     Unavailable,
     /// L'utente non ha concesso il permesso, oppure `applicazione.txt` non lo chiede.
     Denied,
+    /// L'utente tiene spenta questa funzione, oppure non l'ha ancora preparata.
+    Disabled,
     /// Una richiesta uguale attende ancora una risposta, oppure ce ne sono già troppe.
     Busy,
     /// La richiesta non rispetta i limiti indicati nella documentazione.
@@ -54,6 +57,7 @@ impl fmt::Display for Error {
             Self::NotNova => "questo programma funziona solo su NOVA OS",
             Self::Unavailable => "il servizio non risponde",
             Self::Denied => "manca il permesso",
+            Self::Disabled => "la funzione è spenta nelle Impostazioni",
             Self::Busy => "una richiesta è già in corso",
             Self::Invalid => "richiesta non valida",
             Self::Window(reason) => reason,

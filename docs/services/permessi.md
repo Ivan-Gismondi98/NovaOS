@@ -58,6 +58,7 @@ Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
 | `notifiche`, `gpu` | Automatica | Automatica | Da chiedere |
 | `rete` | Automatica | Da chiedere | Da chiedere |
 | `rete-locale` | Automatica | Da chiedere | A ogni sessione |
+| `intelligenza` | Da chiedere | Da chiedere | A ogni sessione |
 | `dischi-esterni` | Automatica | Da chiedere | A ogni sessione |
 | `dispositivi-usb` | Automatica | A ogni sessione | Mai |
 | `secondo-piano` | Automatica | Da chiedere | Mai |
@@ -65,7 +66,7 @@ Il profilo dipende da dove si trova l'applicazione, non da ciò che dichiara.
 | `schermo` | A ogni sessione | A ogni sessione | A ogni sessione |
 | `credenziali` | A ogni sessione | A ogni sessione | Mai |
 
-Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `connessioni-in-ingresso` permette ad altri computer di raggiungere l'applicazione, in una rete indicata come privata, e `rete-locale` di raggiungere router, stampanti e altri dispositivi vicini: valgono solo insieme a `rete`.
+Una risorsa automatica va comunque dichiarata, e l'utente la può negare. `connessioni-in-ingresso` permette ad altri computer di raggiungere l'applicazione, in una rete indicata come privata, e `rete-locale` di raggiungere router, stampanti e altri dispositivi vicini: valgono solo insieme a `rete`. `intelligenza` permette di fare domande al [modello locale](../ai/ai-locale.md), senza i dati dell'utente.
 
 ## Scelte
 

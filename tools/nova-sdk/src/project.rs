@@ -24,7 +24,7 @@ pub struct Template {
     line: Option<&'static str>,
 }
 
-pub const TEMPLATES: [Template; 6] = [
+pub const TEMPLATES: [Template; 7] = [
     Template {
         name: "finestra",
         description: "una finestra con un pulsante, che ricorda il proprio stato",
@@ -60,6 +60,12 @@ pub const TEMPLATES: [Template; 6] = [
         description: "usa il servizio creato con il modello precedente, che si chiama conta-parole",
         program: include_str!("../templates/cliente.rs"),
         line: Some("richiede = conta-parole 0.1.0"),
+    },
+    Template {
+        name: "domanda",
+        description: "fa una domanda al modello linguistico del computer",
+        program: include_str!("../templates/domanda.rs"),
+        line: Some("permesso = intelligenza: Rispondere alle tue domande"),
     },
 ];
 

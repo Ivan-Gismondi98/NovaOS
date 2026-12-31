@@ -725,12 +725,19 @@ pub(crate) fn create_restored(
     create(directory, &desktop)
 }
 
-/// Come [`create_applications`], con i soli pacchetti delle applicazioni create con il kit.
+/// Come [`create_applications`], con i soli pacchetti delle applicazioni create con il kit. L'utente ha già acceso
+/// l'intelligenza artificiale, con il modello delle prove.
 pub(crate) fn create_kit(
     directory: &Path,
     programs: &[(&str, PathBuf)],
     architecture: Architecture,
 ) -> Result<(), Error> {
+    let content = content_path(directory);
+    intelligence::add(&content, find(programs, "intelligenza")?)?;
+    intelligence::install_trial(&content)?;
+    let choices = content.join("utenti/1000/intelligenza");
+    fs::create_dir_all(&choices)?;
+    fs::write(choices.join("scelta.txt"), "accesa\nprova\n")?;
     let packages = content_path(directory).join("programmi/pacchetti");
     fs::create_dir_all(&packages)?;
     sdk::create_packages(directory, &packages)?;

@@ -1307,6 +1307,7 @@ dependencies = [
  "nova-display-protocol",
  "nova-file-choice",
  "nova-getrandom",
+ "nova-intelligence-protocol",
  "nova-rt",
  "nova-secrets-client",
  "nova-ui",

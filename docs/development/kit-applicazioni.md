@@ -45,6 +45,7 @@ Il nome della cartella è l'identificativo dell'applicazione: lettere minuscole,
 | `schermo` | Legge lo schermo e ne copia il colore negli appunti |
 | `servizio` | Senza finestra: conta le parole per le applicazioni che lo richiedono |
 | `cliente` | Una finestra che usa quel servizio, se si chiama `conta-parole` |
+| `domanda` | Fa una domanda al modello linguistico del computer e ne mostra la risposta |
 
 Si sceglie con `--template file`; senza indicarlo vale `finestra`.
 
@@ -83,6 +84,7 @@ Un'applicazione è un programma Rust normale. File, rete, thread e orologio si u
 | Microfono | `nova_app::sound` | `microfono` |
 | Copiare un testo negli appunti | `Application::take_copied_text` | |
 | Immagini dello schermo | `nova_app::screen` | `schermo` |
+| Domande al modello linguistico | `nova_app::intelligence` | `intelligenza` |
 | File del pacchetto | `std::fs` in `/applicazione` | |
 | Tutti i documenti | `std::fs` in `/documenti` | `documenti`, `modifica-documenti` |
 | Internet | `std::net` | `rete` |
@@ -94,6 +96,7 @@ La documentazione di ogni interfaccia si prepara dentro un progetto con `nova-sd
 - Tutto il resto del computer non esiste, per l'applicazione. Un permesso si dichiara in `applicazione.txt`, con il motivo, e decide l'utente: `permesso = rete: Scaricare le previsioni`.
 - L'interfaccia descrive la schermata a partire dallo stato, e il sistema la aggiorna. Tema, lettore dello schermo, tastiera e tocco funzionano senza altro codice.
 - I suoni si leggono da un file WAV o si producono mentre escono, con i campioni al secondo più comuni: la conversione la fa la libreria. Il volume lo decide l'utente.
+- Il modello linguistico lo sceglie e lo accende l'utente, e funziona senza rete. Riceve solo la domanda dell'applicazione, senza dati dell'utente. L'applicazione deve funzionare anche quando è spento, e non deve eseguire ciò che risponde: può sbagliare..
 - Gli errori scritti con `eprintln!` finiscono nel registro del sistema.
 
 ## Servizi
@@ -130,6 +133,8 @@ Si aggiungono con `cargo add`, come in ogni progetto Rust. Se una non è nel kit
 ### Novità di 0.4
 
 - `nova_app::service`: servizi, da offrire e da usare.
+- `nova_app::intelligence`: domande al modello linguistico del computer.
+- `Error::Disabled`, per una funzione che l'utente tiene spenta.
 
 ### Novità di 0.3
 

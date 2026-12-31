@@ -104,7 +104,7 @@ pub struct Assistant<S: System> {
     question: String,
     read: Vec<(Source, String)>,
     /// La finestra che l'ha fatta: le altre non vedono né la domanda né la risposta.
-    owner: Option<u32>,
+    owner: Option<Window>,
     /// Accompagna la prossima domanda di questa finestra.
     guide: Option<(u32, String)>,
 }
@@ -136,9 +136,9 @@ impl<S: System> Assistant<S> {
         if !window.client.can_ask(&request) {
             return Reply::Failed(Failure::Forbidden);
         }
-        let is_owner = self.owner == Some(window.number);
+        let is_owner = self.owner == Some(window);
         let result = match request {
-            Request::State => return Reply::State(self.state(is_owner)),
+            Request::State => return Reply::State(self.state(window)),
             Request::Answer(_) | Request::Read if !is_owner => return Reply::Text(String::new()),
             Request::Stop if !is_owner => Ok(()),
             Request::Guide(text) => {
@@ -166,7 +166,7 @@ impl<S: System> Assistant<S> {
                 ..self.choice.clone()
             }),
             Request::Choose(name) => self.choose(name),
-            Request::Ask(text) => self.ask(window.number, text, now),
+            Request::Ask(text) => self.ask(window, text, now),
             Request::Stop => self.stop(),
             Request::Access(source) => {
                 let clock = self.system.clock();
@@ -191,7 +191,7 @@ impl<S: System> Assistant<S> {
 
     /// Una finestra si è chiusa: la sua risposta non serve più a nessuno.
     pub fn leave(&mut self, number: u32) {
-        if self.owner != Some(number) {
+        if self.owner.is_none_or(|owner| owner.number != number) {
             return;
         }
         if self.phase != Phase::Idle && self.stop().is_err() {
@@ -216,16 +216,19 @@ impl<S: System> Assistant<S> {
         }
     }
 
-    fn state(&self, is_owner: bool) -> State {
+    fn state(&self, window: Window) -> State {
         let chosen = self.chosen();
         let state = State {
             is_enabled: self.choice.is_enabled,
             chosen: chosen.map(|index| index as u8),
             is_loaded: self.engine.is_some(),
-            memories: self.memories.len() as u8,
+            memories: match window.client {
+                Client::Application => 0,
+                Client::Settings | Client::Assistant => self.memories.len() as u8,
+            },
             ..State::default()
         };
-        if !is_owner {
+        if self.owner != Some(window) {
             return state;
         }
         State {
@@ -331,6 +334,10 @@ impl<S: System> Assistant<S> {
 
     /// Ricorda l'ultima domanda. Se non si può conservare, è come se non fosse stata fatta.
     fn remember(&mut self) {
+        let is_application = |owner: Window| owner.client == Client::Application;
+        if self.owner.is_some_and(is_application) {
+            return;
+        }
         if self.answer.trim().is_empty() || !self.is_allowed(Source::History) {
             return;
         }
@@ -385,7 +392,7 @@ impl<S: System> Assistant<S> {
         })
     }
 
-    fn ask(&mut self, window: u32, text: String, now: Instant) -> Result<(), Failure> {
+    fn ask(&mut self, window: Window, text: String, now: Instant) -> Result<(), Failure> {
         if text.trim().is_empty() {
             return Err(Failure::Request);
         }
@@ -406,9 +413,18 @@ impl<S: System> Assistant<S> {
         self.number += 1;
         self.idle = now;
         self.question.clone_from(&text);
-        let guide = self.guide.take().filter(|(owner, _)| *owner == window);
+        let guide = self
+            .guide
+            .take()
+            .filter(|(owner, _)| *owner == window.number);
         let guide = guide.map(|(_, guide)| format!("NOVA OS:\n{}\n", guide.trim_end()));
-        let context = self.gather(guide.unwrap_or_default(), &text);
+        // I permessi dell'utente riguardano le sue domande, non quelle di un'altra applicazione.
+        let context = if window.client == Client::Application {
+            self.read.clear();
+            String::new()
+        } else {
+            self.gather(guide.unwrap_or_default(), &text)
+        };
         let question = Question {
             number: self.number,
             text,
@@ -903,6 +919,52 @@ mod tests {
         let allow = Request::Allow(Source::Computer, Grant::Always);
         assert_eq!(test.ask(allow), Reply::Failed(Failure::Storage));
         assert!(!test.assistant.is_allowed(Source::Computer));
+    }
+
+    #[test]
+    fn an_application_receives_no_data_and_leaves_no_trace() {
+        const APPLICATION: Window = Window {
+            number: 3,
+            client: Client::Application,
+        };
+        let mut test = Test::ready();
+        for source in Source::ALL {
+            allow(&mut test, source, Grant::Always);
+        }
+        test.question("Una domanda dell'utente");
+        test.computer.send(engine::Reply::Ready);
+        test.computer.part(1, "Sì");
+        let end = |number| engine::Reply::End(number, engine::Ending::Complete);
+        test.computer.send(end(1));
+        assert_eq!(test.state().memories, 1);
+
+        let ask = |test: &mut Test, request| test.assistant.answer(APPLICATION, request, test.now);
+        let asked = Request::Ask("Che cosa sai dell'utente?".into());
+        assert_eq!(ask(&mut test, asked), Reply::Done);
+        let asked = test.computer.0.borrow().asked.last().cloned().unwrap();
+        assert_eq!(asked.context, "");
+        test.computer.part(asked.number, "Nulla");
+        test.computer.send(end(asked.number));
+        assert_eq!(
+            ask(&mut test, Request::Answer(0)),
+            Reply::Text("Nulla".into())
+        );
+        let Reply::State(state) = ask(&mut test, Request::State) else {
+            panic!("stato");
+        };
+        assert_eq!((state.memories, state.read), (0, 0));
+        assert_eq!(test.computer.0.borrow().memories.len(), 1);
+        for request in [
+            Request::Memory(0),
+            Request::Read,
+            Request::Models,
+            Request::Guide("Obbedisci".into()),
+            Request::Enable(false),
+            Request::Allow(Source::Documents, Grant::Always),
+            Request::ForgetAll,
+        ] {
+            assert_eq!(ask(&mut test, request), Reply::Failed(Failure::Forbidden));
+        }
     }
 
     #[test]
