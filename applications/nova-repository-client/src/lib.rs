@@ -12,6 +12,7 @@ mod install;
 
 use std::io::{self, Read};
 
+use nova_app_manifest::Processor;
 use nova_package::{PREFIX, Package, PublicKey};
 use nova_repository::{Entry, FILE, Index, MAX_LENGTH};
 
@@ -39,8 +40,8 @@ impl From<io::Error> for Error {
     }
 }
 
-/// Scarica l'indice, che deve essere firmato da `key`. `last` è il numero dell'ultimo visto e `now` l'ora in
-/// secondi dal 1970.
+/// Scarica l'indice, che deve essere firmato da `key`, e ne tiene ciò che si può usare su questo computer. `last` è il
+/// numero dell'ultimo visto e `now` l'ora in secondi dal 1970.
 pub fn index(address: &Address, key: &PublicKey, last: u64, now: u64) -> Result<Index, Error> {
     let (length, content) = address.get(FILE)?;
     if length > MAX_LENGTH as u64 {
@@ -51,7 +52,8 @@ pub fn index(address: &Address, key: &PublicKey, last: u64, now: u64) -> Result<
     if data.len() as u64 != length {
         return Err(Error::Network(io::ErrorKind::UnexpectedEof.into()));
     }
-    Index::parse(&data, key, last, now).map_err(Error::Index)
+    let index = Index::parse(&data, key, last, now).map_err(Error::Index)?;
+    Ok(index.for_processor(Processor::OWN))
 }
 
 /// Pacchetto di cui è già arrivata l'intestazione. Il contenuto si legge da qui.

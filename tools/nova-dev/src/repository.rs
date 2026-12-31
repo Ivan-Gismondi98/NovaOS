@@ -6,6 +6,7 @@ use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use nova_app_manifest::Processor;
 use nova_package::{PREFIX, Package, SecretKey, is_successor};
 use nova_repository::{Entry, FILE, Index, is_valid_path};
 
@@ -32,9 +33,9 @@ pub(crate) fn create(options: &RepositoryOptions) -> Result<(), Error> {
     Ok(())
 }
 
-/// Scrive l'indice dei pacchetti in `folder`, con la versione più recente di ogni applicazione.
+/// Scrive l'indice dei pacchetti in `folder`, con la versione più recente di ogni applicazione per ogni processore.
 pub(crate) fn write(folder: &Path, name: &str, days: u32, key: &SecretKey) -> Result<Index, Error> {
-    let mut entries = BTreeMap::<String, Entry>::new();
+    let mut entries = BTreeMap::<(String, Processor), Entry>::new();
     for file in fs::read_dir(folder)? {
         let file = file?;
         let path = file.file_name();
@@ -47,7 +48,8 @@ pub(crate) fn write(folder: &Path, name: &str, days: u32, key: &SecretKey) -> Re
         }
         let entry = read(&file.path(), path)?;
         let name = entry.manifest.name.clone();
-        if let Some(other) = entries.get(&name) {
+        let place = (name.clone(), entry.manifest.processor);
+        if let Some(other) = entries.get(&place) {
             // Chi la pubblica deve restare lo stesso, o essere autorizzato: altrimenti nessuno potrebbe aggiornarla.
             let is_newer = other.manifest.version < entry.manifest.version;
             let (old, new) = if is_newer {
@@ -62,7 +64,7 @@ pub(crate) fn write(folder: &Path, name: &str, days: u32, key: &SecretKey) -> Re
                 continue;
             }
         }
-        entries.insert(name, entry);
+        entries.insert(place, entry);
     }
     let path = folder.join(FILE);
     let number = match fs::read(&path) {

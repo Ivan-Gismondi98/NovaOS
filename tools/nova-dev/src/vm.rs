@@ -511,6 +511,7 @@ pub(crate) fn boot(
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
         Devices::Damaged(Medium::Encrypted) => Some(desktop::check_encrypted_repair),
         Devices::Preferences => Some(preferences::check),
+        Devices::Kit if architecture == Architecture::Arm64 => Some(sdk::check_arm64),
         Devices::Kit => Some(sdk::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -632,7 +633,9 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
         Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
-        Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
+        Devices::Desktop(Script::Store) => {
+            volume::check_store(&work_dir.0, scenario.program.architecture())?
+        }
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
         Devices::Desktop(Script::VaultCopy) => volume::check_vault_copy(&work_dir.0)?,
         Devices::Desktop(Script::Dock) => volume::check_dock(&work_dir.0)?,

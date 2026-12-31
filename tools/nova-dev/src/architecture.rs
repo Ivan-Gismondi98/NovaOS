@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use nova_app_manifest::Processor;
 use nova_elf::Machine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,14 @@ impl Architecture {
     /// Cartella con kernel, driver e servizi compilati, da quella del repository.
     pub(crate) fn system_programs(self, root: &Path) -> PathBuf {
         root.join("target").join(self.system_target()).join("debug")
+    }
+
+    /// Come lo chiamano i pacchetti.
+    pub(crate) const fn processor(self) -> Processor {
+        match self {
+            Self::X86_64 => Processor::X86_64,
+            Self::Arm64 => Processor::Arm64,
+        }
     }
 
     pub(crate) const fn machine(self) -> Machine {

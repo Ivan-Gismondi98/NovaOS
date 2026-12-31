@@ -100,6 +100,7 @@ global_asm!(
     ".endm",
     ".pushsection .entry.nova_vectors, \"ax\"",
     ".balign 0x800",
+    ".globl nova_vectors",
     "nova_vectors:",
     ".irp number, 0, 1, 2, 3, 4, 5, 6, 7",
     "nova_vector \\number",

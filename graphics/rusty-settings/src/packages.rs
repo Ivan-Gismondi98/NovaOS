@@ -110,6 +110,10 @@ impl Settings {
             PackageError::Refused(Refusal::System(version)) => {
                 format!("Questa applicazione richiede NOVA OS {version} o successivo.")
             }
+            PackageError::Refused(Refusal::Processor(processor)) => format!(
+                "Questa applicazione è per i computer con un processore {}, e questo ne ha uno diverso.",
+                processor.title()
+            ),
             PackageError::Refused(Refusal::Publisher) if self.file_kind() == Kind::Fonts => {
                 "Questi caratteri non vengono dal progetto NOVA OS, il solo che li può pubblicare. Non si possono installare."
                     .into()

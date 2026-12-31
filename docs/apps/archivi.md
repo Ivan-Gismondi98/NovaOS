@@ -16,11 +16,11 @@ cargo nova key ~/chiavi/archivio
 cargo nova repository archivio --key ~/chiavi/archivio --name "Il mio archivio" --days 30
 ```
 
-Il comando legge i file `.nova` della cartella, sceglie la versione più recente di ogni applicazione e scrive `indice.nova`. Va ripetuto quando i pacchetti cambiano e prima della scadenza. I nomi dei file possono contenere solo lettere non accentate, cifre, `-`, `.` e `_`.
+Il comando legge i file `.nova` della cartella, sceglie la versione più recente di ogni applicazione per ogni [processore](pacchetti.md#manifesto) e scrive `indice.nova`. Va ripetuto quando i pacchetti cambiano e prima della scadenza. I nomi dei file possono contenere solo lettere non accentate, cifre, `-`, `.` e `_`.
 
 ## Uso
 
-1. Si scarica l'indice, che deve avere la firma dell'archivio, non essere scaduto e non precedere l'ultimo visto. Contiene i manifesti: per scegliere non serve altro.
+1. Si scarica l'indice, che deve avere la firma dell'archivio, non essere scaduto e non precedere l'ultimo visto. Contiene i manifesti: per scegliere non serve altro. Ciò che è per un altro processore si scarta subito.
 2. `Index::plan` elenca che cosa installare, prima ciò che serve alle altre applicazioni. `Index::updates` elenca le nuove versioni di quelle installate, solo se firmate dalla stessa chiave o da una che quella ha [autorizzato](pacchetti.md#cambiare-chiave).
 3. L'utente accetta gli editori e un amministratore [autorizza](pacchetti.md#installazione).
 4. Ogni pacchetto passa dalla rete al servizio `pacchetti` senza un file intermedio. Manifesto, chiave e lunghezza devono essere quelli dell'indice, poi il servizio ripete i propri controlli.
@@ -44,13 +44,13 @@ Valgono le stesse regole per i pacchetti e per le [versioni del sistema](../boot
 | 1 | Lunghezza del nome dell'archivio, poi il nome |
 | | Per ogni applicazione: chiave, lunghezza del pacchetto (8), lunghezza del percorso (2) e del manifesto (4), percorso, manifesto |
 
-Al massimo 2 MiB, in ordine di identificativo.
+Al massimo 2 MiB, in ordine di identificativo e di processore.
 
 ## Prove
 
 Su Linux: ogni bit alterato e ogni interruzione dell'indice vengono rifiutati, così come indici vecchi o scaduti, pacchetti diversi da quelli elencati, risposte HTTP ambigue e dipendenze circolari o mancanti.
 
-In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con ciò che le serve e l'aggiornamento di una già installata. Vengono rifiutati una chiave diversa e un pacchetto al posto di un altro. Alla fine Linux controlla il disco.
+In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con ciò che le serve e l'aggiornamento di una già installata. Vengono rifiutati una chiave diversa e un pacchetto al posto di un altro. Alla fine Linux controlla il disco. `arm64-archivio` è la stessa prova su ARM64.
 
 ## Limiti attuali
 

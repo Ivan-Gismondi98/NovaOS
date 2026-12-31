@@ -472,7 +472,7 @@ Peso 4, non iniziata.
 - QEMU, `arm64-linux-pacchetti`: programmi per Linux su ARM64
 - QEMU, `arm64-sistema`: sistema completo in emulazione
 - da fare: installazione, aggiornamenti e Secure Boot su ARM64
-- da fare: applicazioni e kit di sviluppo per più architetture
+- QEMU, `arm64-kit`: applicazioni e kit di sviluppo per più architetture
 - da fare: prove su dispositivi fisici
 
 ## Fase 19: Qualità, sicurezza, distribuzione e supporto

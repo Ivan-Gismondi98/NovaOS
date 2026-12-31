@@ -27,7 +27,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use incoming::Incoming;
-use nova_app_manifest::{FILE, Kind, Manifest, SEAL, Version};
+use nova_app_manifest::{FILE, Kind, Manifest, Processor, SEAL, Version};
 use nova_package::{Author, FONT, Fingerprint, Package, PublicKey, is_successor};
 use publishers::Publishers;
 
@@ -51,6 +51,8 @@ pub enum Refusal {
     Content,
     /// Richiede una versione più recente di NOVA OS.
     System(Version),
+    /// I suoi programmi sono per quest'altro processore.
+    Processor(Processor),
     /// È firmato da una chiave diversa da quella dell'applicazione con lo stesso identificativo, che non l'ha
     /// autorizzata, oppure da quella accettata dall'utente. Un pacchetto di caratteri è firmato da chi non è il
     /// progetto NOVA OS.
@@ -105,6 +107,8 @@ pub struct Packages<S> {
     storage: S,
     /// Versione di NOVA OS.
     system: Version,
+    /// Processore di questo computer.
+    processor: Processor,
     /// Chiave del progetto NOVA OS, il solo che pubblica caratteri e modelli. Se manca non se ne installano.
     project: Option<PublicKey>,
     /// In ordine di identificativo.
@@ -119,6 +123,7 @@ impl<S: Storage> Packages<S> {
     pub fn open(
         mut storage: S,
         system: Version,
+        processor: Processor,
         project: Option<PublicKey>,
     ) -> Result<Self, S::Error> {
         let name = storage.read(SWAP, nova_app_manifest::MAX_LENGTH)?;
@@ -160,6 +165,7 @@ impl<S: Storage> Packages<S> {
         Ok(Self {
             storage,
             system,
+            processor,
             project,
             installed,
             publishers,
@@ -351,6 +357,9 @@ impl<S: Storage> Packages<S> {
     /// Regole che dipendono da ciò che è già installato.
     fn check(&self, package: &Package) -> Result<(), Refusal> {
         let new = &package.manifest;
+        if !new.runs_on(self.processor) {
+            return Err(Refusal::Processor(new.processor));
+        }
         if new.system > self.system {
             return Err(Refusal::System(new.system));
         }

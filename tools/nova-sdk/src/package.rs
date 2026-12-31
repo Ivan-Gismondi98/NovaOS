@@ -1,10 +1,10 @@
 //! Creazione di chiavi e pacchetti firmati.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, ErrorKind, Read, Write};
 use std::path::Path;
 
-use nova_app_manifest::Manifest;
+use nova_app_manifest::{Kind, Manifest, PROGRAM, Processor};
 use nova_package::{
     File as Entry, Fingerprint, Package, PublicKey, SecretKey, hand_over, is_successor,
     is_valid_path,
@@ -88,7 +88,9 @@ pub fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Package, E
     let manifest = fs::read_to_string(&manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
     // Prima dei file, che possono essere molti.
-    Manifest::parse(&manifest).map_err(|error| format!("manifesto errato: {error:?}"))?;
+    let parsed =
+        Manifest::parse(&manifest).map_err(|error| format!("manifesto errato: {error:?}"))?;
+    check_processor(folder, &parsed)?;
     let mut files = Vec::new();
     collect(folder, "", &mut files)?;
     let head = nova_package::build(&manifest, &mut files, key)
@@ -114,11 +116,46 @@ pub fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Package, E
 /// Aggiunge a `folder` la firma che avrebbe se venisse da un pacchetto, per installarla senza il servizio.
 pub fn seal(folder: &Path, key: &SecretKey) -> Result<(), Error> {
     let manifest = fs::read_to_string(folder.join(nova_app_manifest::FILE))?;
+    let parsed =
+        Manifest::parse(&manifest).map_err(|error| format!("manifesto errato: {error:?}"))?;
+    check_processor(folder, &parsed)?;
     let mut files = Vec::new();
     collect(folder, "", &mut files)?;
     let head = nova_package::build(&manifest, &mut files, key)
         .map_err(|error| format!("firma non creata: {error:?}"))?;
     fs::write(folder.join(nova_app_manifest::SEAL), head)?;
+    Ok(())
+}
+
+/// Il programma deve essere per il processore dichiarato: chi installa il pacchetto si fida del manifesto.
+fn check_processor(folder: &Path, manifest: &Manifest) -> Result<(), Error> {
+    if manifest.kind != Kind::Application {
+        return Ok(());
+    }
+    let mut start = Vec::new();
+    match File::open(folder.join(PROGRAM)) {
+        Ok(program) => program.take(20).read_to_end(&mut start)?,
+        // Alla mancanza pensano le regole del pacchetto.
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    // Uno script va bene per tutti.
+    if !start.starts_with(b"\x7fELF") {
+        return Ok(());
+    }
+    let found = match start.get(18..) {
+        Some([0x3e, 0]) => Some(Processor::X86_64),
+        Some([0xb7, 0]) => Some(Processor::Arm64),
+        _ => None,
+    };
+    if found != Some(manifest.processor) {
+        return Err(format!(
+            "il programma di «{}» non è per il processore {}: controlla `processore` nel manifesto",
+            manifest.name,
+            manifest.processor.name()
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -230,6 +267,27 @@ mod tests {
         assert!(write(&folder, &key, &output).is_err());
         let package = write(&folder, &next, &output).unwrap();
         assert!(is_successor(&package.manifest, &package.key, &key.public()));
+
+        // Il programma è per il processore che il manifesto dichiara.
+        let other = root.join("altro");
+        fs::create_dir_all(&other).unwrap();
+        let mut elf = Vec::from(b"\x7fELF");
+        elf.resize(64, 0);
+        for (machine, line, is_right) in [
+            (0x3e, "", true),
+            (0xb7, "", false),
+            (0x3e, "processore = arm64\n", false),
+            (0xb7, "processore = arm64\n", true),
+            (0xf3, "", false),
+        ] {
+            elf[18] = machine;
+            fs::write(other.join(PROGRAM), &elf).unwrap();
+            let text = format!("{manifest}{line}");
+            fs::write(other.join(nova_app_manifest::FILE), text).unwrap();
+            assert_eq!(write(&other, &key, &output).is_ok(), is_right, "{line}");
+            assert_eq!(seal(&other, &key).is_ok(), is_right, "{line}");
+            let _ = fs::remove_file(other.join(nova_app_manifest::SEAL));
+        }
 
         #[cfg(unix)]
         {
