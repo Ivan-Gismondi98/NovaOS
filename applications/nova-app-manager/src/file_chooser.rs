@@ -15,6 +15,7 @@ use nova_file_choice::{MAX_FILE, SERVICE};
 use nova_rt::ipc::Channel;
 
 use crate::display::Entrance;
+use crate::fonts::Fonts;
 use crate::manager::DOCUMENTS;
 use crate::relay::Relay;
 
@@ -37,6 +38,7 @@ impl FileChooser {
         has_documents: bool,
         is_saving: bool,
         relays: &mut [Relay],
+        fonts: &Fonts,
     ) -> Result<(Self, Channel), Error> {
         let [near, far] = Channel::pair()?;
         let program = Program::new("Scelta dei file");
@@ -46,6 +48,7 @@ impl FileChooser {
             has_documents,
             is_saving,
             relays,
+            fonts,
             [(nova_display_client::SERVICE, display), (SERVICE, far)],
         );
         let child = child.map_err(|error| {
@@ -68,6 +71,7 @@ fn spawn(
     has_documents: bool,
     is_saving: bool,
     relays: &mut [Relay],
+    fonts: &Fonts,
     services: [(&'static str, Channel); 2],
 ) -> io::Result<Child> {
     fs::create_dir_all(DOCUMENTS)?;
@@ -86,5 +90,6 @@ fn spawn(
         // Ora appartiene al comando.
         command.service(name, ManuallyDrop::new(channel).0.raw());
     }
+    fonts.give(&mut command);
     command.spawn()
 }

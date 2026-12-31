@@ -58,7 +58,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 
 - Manca il corsivo: compare come testo normale.
 - Le parole ebraiche e arabe si leggono, ma il cursore non segue la loro direzione.
-- I caratteri che il font non ha, come quelli cinesi o alcune figure, restano vuoti.
+- I testi cinesi, giapponesi e coreani si leggono, su due colonne per lettera, dopo aver installato i [loro caratteri](pacchetti.md#caratteri). Senza, restano vuoti, come alcune figure.
 - I programmi che usano il puntatore ricevono solo il pulsante sinistro e la rotella: il destro serve per copiare e incollare.
 - Il segnale acustico non ha effetto.
 - Allargando la finestra le righe già andate a capo non si ricompongono.

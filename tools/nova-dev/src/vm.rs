@@ -510,6 +510,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
+        Devices::Desktop(Script::Writings) => Some(desktop::check_writings),
         Devices::Desktop(Script::SharedClipboard) => Some(desktop::check_shared_clipboard),
         Devices::Desktop(Script::ClipboardHistory) => Some(desktop::check_clipboard_history),
         Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
@@ -1043,7 +1044,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
         )) => "4096",
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
-        Some(Devices::Desktop(Script::FullMemory)) => "952",
+        Some(Devices::Desktop(Script::FullMemory)) => "968",
         // Troppo poca per il motore, che va rifiutato.
         Some(Devices::Desktop(Script::BrowserMemory)) => "1024",
         // Quanta ne ha un computer vero modesto. QEMU la occupa solo man mano che serve.

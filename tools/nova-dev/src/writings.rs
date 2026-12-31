@@ -75,26 +75,50 @@ fn font(name: &str, sha256: &str) -> Result<PathBuf, Error> {
     )
 }
 
-/// Installa i caratteri, l'applicazione che li usa e l'aspetto che ha scelto l'utente.
-pub(crate) fn install(content: &Path, program: &Path) -> Result<(), Error> {
-    let installed = content.join("programmi/applicazioni");
+/// Nome di Appunti nello scenario `scritture-scrivania`. Lo stesso è in `graphics/nova-desktop-test`,
+/// `examples/scrivania/session.rs`: vanno cambiati insieme.
+pub(crate) const NOTES: &str = "旅行ノート 여행";
+/// Documenti dello stesso scenario, vedere `shell.rs` nella stessa cartella.
+pub(crate) const DOCUMENTS: [(&str, &[u8]); 4] = [
+    ("viaggio/東京.txt", "東京\n".as_bytes()),
+    ("viaggio/서울.txt", "서울\n".as_bytes()),
+    ("viaggio/北京.txt", "北京\n".as_bytes()),
+    ("lingue.txt", "東京の桜は、とても美しい。|\n我们在北京见面吧。        |\n臺北的骨頭湯 ㄊㄤ         |\n서울에서 만나요 直接      |\nCiao                      |\n".as_bytes()),
+];
+
+/// I file dei caratteri, in ordine alfabetico di pacchetto.
+pub(crate) fn fonts() -> Result<Vec<PathBuf>, Error> {
+    let fonts = FONTS.into_iter();
+    fonts
+        .map(|(_, _, file, sha256)| font(file, sha256))
+        .collect()
+}
+
+fn folder(content: &Path, name: &str, title: &str, rest: &str) -> Result<PathBuf, Error> {
+    let folder = content.join("programmi/applicazioni").join(name);
+    fs::create_dir_all(&folder)?;
+    let manifest = format!(
+        "identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n{rest}"
+    );
+    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    Ok(folder)
+}
+
+pub(crate) fn install_fonts(content: &Path) -> Result<(), Error> {
     let license = download(LICENSE.0, LICENSE.1)?;
-    let folder = |name: &str, title: &str, rest: &str| -> Result<PathBuf, Error> {
-        let folder = installed.join(name);
-        fs::create_dir_all(&folder)?;
-        let manifest = format!(
-            "identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n{rest}"
-        );
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
-        Ok(folder)
-    };
     for (name, title, file, sha256) in FONTS {
-        let folder = folder(name, title, "tipo = caratteri\n")?;
+        let folder = folder(content, name, title, "tipo = caratteri\n")?;
         fs::copy(font(file, sha256)?, folder.join(nova_package::FONT))?;
         fs::copy(&license, folder.join(nova_package::FONT_LICENSE))?;
         package::seal(&folder, &volume::system_key())?;
     }
-    let folder = folder("scritture", "Scritture", "")?;
+    Ok(())
+}
+
+/// Installa i caratteri, l'applicazione che li usa e l'aspetto che ha scelto l'utente.
+pub(crate) fn install(content: &Path, program: &Path) -> Result<(), Error> {
+    install_fonts(content)?;
+    let folder = folder(content, "scritture", "Scritture", "")?;
     fs::copy(program, folder.join(nova_app_manifest::PROGRAM))?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     fs::create_dir_all(content.join("preferenze"))?;
@@ -107,9 +131,7 @@ pub(crate) fn install(content: &Path, program: &Path) -> Result<(), Error> {
 /// Disegna l'immagine attesa, prima che la macchina virtuale parta.
 pub(crate) fn prepare(directory: &Path) -> Result<(), Error> {
     let mut arguments = vec![directory.to_path_buf()];
-    for (_, _, file, sha256) in FONTS {
-        arguments.push(font(file, sha256)?);
-    }
+    arguments.extend(fonts()?);
     let arguments: Option<Vec<&str>> = arguments.iter().map(|path| path.to_str()).collect();
     let arguments = arguments.ok_or("percorso temporaneo non valido")?;
     volume::reference_writings(&[&["run", "--"], &arguments[..]].concat())

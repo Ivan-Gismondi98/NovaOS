@@ -106,6 +106,7 @@ fn runs(
             column: column as u16,
             cells: 1 + u16::from(is_double),
             text: String::new(),
+            is_wide: is_double,
             color: look.text,
             background: look.background,
             is_bold: style.attributes.has(Attributes::BOLD),

@@ -44,4 +44,4 @@ pub use node::{
 pub use scene::{Command, Paint, Scene};
 pub use semantics::{Position, Role, SemanticNode, Toggled};
 pub use spoken::Narrator;
-pub use text::{TextMeasurer, fit, has_rtl, is_rtl};
+pub use text::{TextMeasurer, Writing, fit, has_rtl, is_rtl};

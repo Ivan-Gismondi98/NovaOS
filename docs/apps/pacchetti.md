@@ -106,7 +106,7 @@ Con `tipo = caratteri` il pacchetto offre a ogni applicazione i caratteri di alt
 
 Quando si apre un'applicazione con finestre, il [gestore](gestore-delle-applicazioni.md) chiede i caratteri al servizio dei pacchetti, che ne ricontrolla firma e impronta mentre li copia. La sessione ne tiene **una sola copia**, che ogni applicazione riceve in sola lettura: i servizi si chiamano `caratteri-1`, `caratteri-2` e così via, fino a 8. Quelli installati dopo arrivano alle applicazioni aperte da quel momento; quelli rimossi restano a chi li stava già usando, finché non si chiude. I programmi per Linux non li ricevono.
 
-Le finestre delle applicazioni li usano per le lettere che mancano nei caratteri del sistema, con i pesi e l'a capo di ogni lingua. Non li usano ancora i titoli delle finestre, la scrivania e RustyTerminal: vedere la [decisione 0252](../decisions/0252-caratteri-cjk.md).
+Le finestre delle applicazioni, la scrivania e RustyTerminal li usano per le lettere che mancano nei caratteri del sistema, con i pesi e l'a capo di ogni lingua. Non li usano ancora i titoli delle finestre. La scrivania li riceve all'accesso: vedere la [decisione 0252](../decisions/0252-caratteri-cjk.md).
 
 ## Modelli linguistici
 

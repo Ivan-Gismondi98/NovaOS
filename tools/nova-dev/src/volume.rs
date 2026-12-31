@@ -1678,7 +1678,11 @@ fn prepare_desktop<'a>(
     for name in ["appunti", "ricette"] {
         let folder = content.join("programmi/applicazioni").join(name);
         fs::create_dir_all(&folder)?;
-        let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+        let title = if script == Script::Writings && name == "appunti" {
+            writings::NOTES.into()
+        } else {
+            format!("{}{}", name[..1].to_uppercase(), &name[1..])
+        };
         let mut manifest =
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         let has_permissions = matches!(
@@ -1689,6 +1693,7 @@ fn prepare_desktop<'a>(
                 | Script::Packages
                 | Script::Permissions
                 | Script::Shell
+                | Script::Writings
                 | Script::SharedClipboard
                 | Script::ClipboardHistory
         );
@@ -1907,6 +1912,12 @@ fn prepare_desktop<'a>(
         Script::Shell | Script::SharedClipboard | Script::ClipboardHistory => {
             install_terminal(&content, programs)?;
             install_documents(&content, &[])?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = rustyterminal\n")
+        }
+        Script::Writings => {
+            install_terminal(&content, programs)?;
+            install_documents(&content, &writings::DOCUMENTS)?;
+            writings::install_fonts(&content)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyterminal\n")
         }
         Script::Tools => {
@@ -3064,6 +3075,13 @@ pub(crate) fn reference_browser(
 ) -> Result<(), Error> {
     let mut variables = vec![("NOVA_MOTORE", motor)];
     variables.extend(fonts.map(|fonts| ("FONTCONFIG_FILE", fonts)));
+    graphics_command_with(arguments, &DESKTOP, &variables)
+}
+
+/// Come [`reference_desktop`], con i caratteri installati a parte.
+pub(crate) fn reference_fonts(arguments: &[&str], fonts: &[PathBuf]) -> Result<(), Error> {
+    let fonts = std::env::join_paths(fonts)?;
+    let variables = [("NOVA_CARATTERI", Path::new(&fonts))];
     graphics_command_with(arguments, &DESKTOP, &variables)
 }
 

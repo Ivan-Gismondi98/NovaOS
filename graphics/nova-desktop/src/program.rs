@@ -149,6 +149,8 @@ struct Desktop<'a> {
     /// Fine dell'attesa delle applicazioni, mentre l'utente esce.
     deadline: Option<Instant>,
     portable: bool,
+    /// Installati a parte, per i nomi in altre scritture.
+    fonts: Vec<&'static [u8]>,
     sounds: Option<Notifier>,
     vpn: Option<VpnLink>,
     wifi: Option<WifiLink>,
@@ -190,6 +192,7 @@ pub fn run(
         started: Instant::now(),
         deadline: None,
         portable: options.portable,
+        fonts: nova_app_fonts::take(),
         sounds: options.sounds.map(Notifier::new),
         vpn: options.vpn.and_then(|door| VpnLink::start(door).ok()),
         wifi: options.wifi.and_then(|door| WifiLink::start(door).ok()),
@@ -828,6 +831,9 @@ impl Desktop<'_> {
             self.last_id = self.last_id.wrapping_add(1).max(1);
             let window = Window::open_panel(&self.display, WindowId(self.last_id), panel, size)?;
             let mut view = View::clear(self.portable).map_err(theme)?;
+            for font in &self.fonts {
+                view.add_font(font);
+            }
             for choice in [style, self.pointing].into_iter().flatten() {
                 view.handle(&mut self.state.face(part), choice);
             }

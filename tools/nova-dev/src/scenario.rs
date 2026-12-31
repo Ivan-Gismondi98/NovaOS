@@ -4641,6 +4641,23 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: LIVE_SHELL,
     },
     Scenario {
+        name: "scritture-scrivania",
+        description: "nomi e testi cinesi, giapponesi e coreani nel Launcher e nel terminale",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Writings),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "appunti-condivisi",
         description: "copia e incolla tra NOVA OS e il computer che lo ospita, simulato, anche se smette di rispondere",
         program: Program::Kernel,
