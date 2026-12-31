@@ -23,6 +23,8 @@ pub(crate) enum Answer {
 pub(crate) enum Wish {
     /// Byte della frase.
     Phrase(usize),
+    /// Byte di [`system::CHANGE_PHRASE`].
+    Change(usize),
     Restart,
     Nothing,
 }
@@ -63,6 +65,7 @@ impl Guard {
         match self.channel.receive(phrase, NOW) {
             Ok(received) => match (received.protocol, received.kind) {
                 (system::PROTOCOL, system::PHRASE) => Ok(Wish::Phrase(received.length)),
+                (system::PROTOCOL, system::CHANGE_PHRASE) => Ok(Wish::Change(received.length)),
                 (system::PROTOCOL, system::RESTART) => Ok(Wish::Restart),
                 _ => Err(Problem::Reply),
             },
@@ -72,7 +75,7 @@ impl Guard {
         }
     }
 
-    /// Esito di [`Wish::Phrase`].
+    /// Esito di [`Wish::Phrase`] e di [`Wish::Change`].
     pub(crate) fn answer_phrase(&self, result: u8) -> Result<(), Problem> {
         let mut message = Message {
             protocol: system::PROTOCOL,

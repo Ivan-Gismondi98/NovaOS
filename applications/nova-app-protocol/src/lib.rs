@@ -95,6 +95,8 @@ pub enum Request<'a> {
     Suspend,
     /// Chiede se il firmware impone Secure Boot. Risposta: [`Reply::SecureBoot`].
     GetSecureBoot,
+    /// Chiede se i dati del computer sono cifrati sul disco. Risposta: [`Reply::Encryption`].
+    GetEncryption,
     /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
     GetNetwork,
     /// Chiede le risorse in uso nell'intero computer. Risposta: [`Reply::Usage`].
@@ -126,6 +128,8 @@ pub enum Reply {
     Usage(Usage),
     /// Assente se non si sa.
     SecureBoot(Option<bool>),
+    /// Assente se non si sa.
+    Encryption(Option<bool>),
     MemoryLevel(MemoryLevel),
     Refused(Refusal),
 }
@@ -356,6 +360,7 @@ impl<'a> Request<'a> {
             Self::CanSuspend => (19, Some(0)),
             Self::Suspend => (20, Some(0)),
             Self::GetSecureBoot => (21, Some(0)),
+            Self::GetEncryption => (24, Some(0)),
             Self::GetMemoryLevel => (22, Some(0)),
             Self::Open(name) => (23, write(buffer, &[], name)),
             Self::TidyDocuments(order, folder) => {
@@ -411,6 +416,7 @@ impl<'a> Request<'a> {
             19 if data.is_empty() => Self::CanSuspend,
             20 if data.is_empty() => Self::Suspend,
             21 if data.is_empty() => Self::GetSecureBoot,
+            24 if data.is_empty() => Self::GetEncryption,
             22 if data.is_empty() => Self::GetMemoryLevel,
             23 => Self::Open(str::from_utf8(data).ok()?),
             24 => {
@@ -457,6 +463,8 @@ impl Reply {
             Self::Usage(usage) => (107, write(buffer, &usage.encode(), "")),
             Self::SecureBoot(Some(is_active)) => (109, write(buffer, &[u8::from(*is_active)], "")),
             Self::SecureBoot(None) => (109, Some(0)),
+            Self::Encryption(Some(is_on)) => (111, write(buffer, &[u8::from(*is_on)], "")),
+            Self::Encryption(None) => (111, Some(0)),
             Self::MemoryLevel(level) => (110, write(buffer, &[*level as u8], "")),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
@@ -505,6 +513,13 @@ impl Reply {
             106 => Self::Network(Some(Status::decode(data)?)),
             108 if data.is_empty() => Self::SoundDevice(None),
             108 => Self::SoundDevice(Some(Device::decode(data)?)),
+            111 if data.is_empty() => Self::Encryption(None),
+            111 => {
+                let [is_on] = data else {
+                    return None;
+                };
+                Self::Encryption(Some(flag(*is_on)?))
+            }
             109 if data.is_empty() => Self::SecureBoot(None),
             109 => {
                 let [is_active] = data else {
@@ -731,6 +746,7 @@ mod tests {
             Request::CanSuspend,
             Request::Suspend,
             Request::GetSecureBoot,
+            Request::GetEncryption,
             Request::Open("wordcraft"),
         ];
         for request in requests {

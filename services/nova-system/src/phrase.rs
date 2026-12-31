@@ -28,14 +28,27 @@ pub(crate) enum Answer {
     ShutDown,
 }
 
-/// Una frase che si sta provando.
+/// Una frase che si sta provando, o cambiando.
 struct Attempt {
     process: Process,
     channel: Channel,
 }
 
 impl Attempt {
-    fn start(system: &System<'_>, data: Guid, phrase: &[u8], pages: u64) -> Result<Self, Problem> {
+    /// `kind` è [`owner::DERIVE`] o [`owner::CHANGE`], `phrase` ciò che segue la memoria.
+    fn start(
+        system: &System<'_>,
+        data: Guid,
+        (kind, phrase): (u32, &[u8]),
+        pages: u64,
+    ) -> Result<Self, Problem> {
+        let disk = &system.base.disk;
+        // Chi prova soltanto una frase non può scrivere.
+        let disk = if kind == owner::CHANGE {
+            disk.share_to_write(data)?
+        } else {
+            disk.share_to_read(data)?
+        };
         let [channel, far] = Channel::pair()?;
         let pages = pages.min(MAX_PAGES);
         let launch = Launch {
@@ -50,14 +63,9 @@ impl Attempt {
         content[4..4 + phrase.len()].copy_from_slice(phrase);
         let mut message = Message {
             protocol: owner::PROTOCOL,
-            kind: owner::DERIVE,
+            kind,
             data: &content[..4 + phrase.len()],
-            handles: [
-                Some(system.base.disk.share_to_read(data)?.0),
-                None,
-                None,
-                None,
-            ],
+            handles: [Some(disk.0), None, None, None],
         };
         channel.send(&mut message, NOW)?;
         Ok(Self { process, channel })
@@ -111,10 +119,15 @@ pub(crate) fn ask(system: &mut System<'_>, data: Guid) -> Result<Answer, Problem
         }
         if attempt.is_none() {
             let mut phrase = Zeroizing::new([0; system::MAX_PHRASE]);
-            match guard.wish(&mut phrase)? {
-                Wish::Phrase(length) => {
+            let wish = guard.wish(&mut phrase)?;
+            match wish {
+                Wish::Phrase(length) | Wish::Change(length) => {
+                    let kind = match wish {
+                        Wish::Change(_) => owner::CHANGE,
+                        _ => owner::DERIVE,
+                    };
                     let pages = system.pages.saturating_sub(guard_pages + VAULT_PAGES);
-                    attempt = match Attempt::start(system, data, &phrase[..length], pages) {
+                    attempt = match Attempt::start(system, data, (kind, &phrase[..length]), pages) {
                         Ok(attempt) => Some(attempt),
                         Err(Problem::Call(CallError::Memory)) => {
                             guard.answer_phrase(Locked::Memory as u8)?;

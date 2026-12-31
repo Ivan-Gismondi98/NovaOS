@@ -89,6 +89,7 @@ impl Disk for Remote {
 enum Order {
     Look,
     Install(usize, Box<Plan>, Option<Secrets>),
+    Unlock(usize, Zeroizing<String>),
     Check(usize),
     Fix(usize, Fix),
     Find,
@@ -126,6 +127,10 @@ impl Computer for System {
 
     fn install(&mut self, number: usize, plan: &Plan, secrets: Option<Secrets>) {
         self.order(Order::Install(number, Box::new(plan.clone()), secrets));
+    }
+
+    fn unlock_documents(&mut self, number: usize, secret: Zeroizing<String>) {
+        self.order(Order::Unlock(number, secret));
     }
 
     fn check_documents(&mut self, number: usize) {
@@ -243,6 +248,12 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
                     Err(failure) => News::Failed(failure),
                 });
             }
+            Order::Unlock(number, secret) => {
+                let disk = known(&mut disks, number);
+                let result = unlock(disk, &secret);
+                let drive = examine_or_describe(number, disk, &release);
+                tell(News::Unlocked(result, Box::new(drive)));
+            }
             Order::Check(number) => {
                 let result = match disks.get_mut(number) {
                     Some(disk) => check(disk),
@@ -251,20 +262,10 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
                 tell(News::Checked(result));
             }
             Order::Fix(number, fix) => {
-                let Some(disk) = disks.get_mut(number) else {
-                    log!("Disco sconosciuto");
-                    exit(1);
-                };
+                let disk = known(&mut disks, number);
                 let result = repair(disk, fix, &mut release, &tell);
                 // Anche dopo un errore: il disco può essere cambiato in parte.
-                let drive = examine_one(number, disk, &release).unwrap_or_else(|| Drive {
-                    number,
-                    bytes: disk.disk.sectors().saturating_mul(SECTOR as u64),
-                    has_nova: false,
-                    existing: None,
-                    whole: Err(Refusal::Table),
-                    beside: Err(Refusal::Table),
-                });
+                let drive = examine_or_describe(number, disk, &release);
                 tell(News::Fixed(result, Box::new(drive)));
             }
             Order::Find => {
@@ -473,10 +474,30 @@ fn examine(disks: &mut [Examined], release: &Release) -> Vec<Drive> {
     drives
 }
 
+fn known(disks: &mut [Examined], number: usize) -> &mut Examined {
+    let Some(disk) = disks.get_mut(number) else {
+        log!("Disco sconosciuto");
+        exit(1);
+    };
+    disk
+}
+
+/// Come [`examine_one`], anche se il disco non si può più usare.
+fn examine_or_describe(number: usize, disk: &mut Examined, release: &Release) -> Drive {
+    examine_one(number, disk, release).unwrap_or_else(|| Drive {
+        number,
+        bytes: disk.disk.sectors().saturating_mul(SECTOR as u64),
+        has_nova: false,
+        existing: None,
+        whole: Err(Refusal::Table),
+        beside: Err(Refusal::Table),
+    })
+}
+
 /// `None` se il disco non si può usare.
 fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Option<Drive> {
     let disk = &mut examined.disk;
-    examined.report = None;
+    let before = examined.report.take();
     if disk.is_read_only() {
         return None;
     }
@@ -500,6 +521,9 @@ fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Opt
             })
             .ok();
     }
+    if let Some((report, before)) = examined.report.as_mut().zip(before) {
+        report.keep_open(disk, &before);
+    }
     let existing = examined.report.as_ref().map(|report| {
         let state = report.state.as_ref();
         Existing {
@@ -508,6 +532,7 @@ fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Opt
             previous: report.previous(),
             has_documents: report.has_data,
             is_encrypted: report.is_encrypted,
+            is_locked: report.is_locked(),
             available: release.version,
         }
     });
@@ -528,6 +553,8 @@ fn trouble(error: nova_recovery::Error) -> Trouble {
     log!("Riparazione non riuscita: {error:?}");
     match error {
         Error::Changed => Trouble::Changed,
+        Error::WrongSecret => Trouble::Secret,
+        Error::Memory => Trouble::Memory,
         Error::Data(nova_recovery::DataError::Target(_)) => Trouble::Place,
         Error::Missing | Error::NotAllowed | Error::Encrypted | Error::Data(_) => {
             Trouble::NotAllowed
@@ -537,6 +564,17 @@ fn trouble(error: nova_recovery::Error) -> Trouble {
         }
         Error::Disk | Error::Install(_) => Trouble::Disk,
     }
+}
+
+/// Prova una frase. I documenti restano aperti finché il disco non cambia o il programma non finisce.
+fn unlock(examined: &mut Examined, secret: &str) -> Result<(), Trouble> {
+    let Examined { disk, report } = examined;
+    let report = report.as_mut().ok_or(Trouble::NotAllowed)?;
+    // Qui non serve altra memoria: solo un po' a chi disegna la finestra.
+    let memory = u32::try_from(free_memory() / 4 * 3).unwrap_or(u32::MAX);
+    nova_recovery::unlock(disk, report, secret.as_bytes(), memory).map_err(trouble)?;
+    log!("Documenti cifrati aperti");
+    Ok(())
 }
 
 fn check(examined: &mut Examined) -> Result<Documents, Trouble> {
@@ -649,12 +687,17 @@ fn random(data: &mut [u8]) -> Result<(), DiskError> {
 
 /// Quanto deve costare provare una frase su questo computer. `None` se la memoria non basta.
 fn cost() -> Option<Cost> {
-    let usage = nova_rt::process::own_usage().ok()?;
     // All'accensione serve la stessa memoria, e altri programmi ne occupano già.
-    let free = usage.limit.saturating_sub(usage.pages) * PAGE / 1024;
-    let memory = u32::try_from(free / MEMORY_SHARE).unwrap_or(u32::MAX);
+    let memory = u32::try_from(free_memory() / MEMORY_SHARE).unwrap_or(u32::MAX);
     let start = Instant::now();
     Cost::for_this_computer(memory, || start.elapsed()).ok()
+}
+
+/// In KiB.
+fn free_memory() -> u64 {
+    nova_rt::process::own_usage().map_or(0, |usage| {
+        usage.limit.saturating_sub(usage.pages) * PAGE / 1024
+    })
 }
 
 fn identifier() -> Guid {

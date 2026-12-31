@@ -9,6 +9,8 @@ pub struct Facts {
     pub versions: Option<Versions>,
     /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente anche se non si sa.
     pub secure_boot: Option<bool>,
+    /// Vero se i dati sono cifrati sul disco. Assente se non si sa.
+    pub is_encrypted: Option<bool>,
 }
 
 impl Facts {
@@ -39,6 +41,29 @@ pub(crate) struct Protection {
 }
 
 /// Che cosa controlla il firmware prima di avviare il computer.
+fn disk(is_encrypted: Option<bool>) -> Protection {
+    let (state, text) = match is_encrypted {
+        Some(true) => (
+            "Cifrato",
+            "Chi ruba il disco non legge i documenti senza la frase dell'accensione. La funzione è ancora sperimentale. La frase si cambia nella schermata che la chiede.",
+        ),
+        Some(false) => (
+            "Non cifrato",
+            "Chi collega il disco a un altro computer può leggere i documenti di tutti. La cifratura si sceglie installando NOVA OS.",
+        ),
+        None => (
+            "Sconosciuto",
+            "Non risponde chi sa se il disco è cifrato. Se all'accensione NOVA OS non chiede una frase, non lo è.",
+        ),
+    };
+    Protection {
+        title: "Disco",
+        state,
+        is_active: is_encrypted == Some(true),
+        text: text.into(),
+    }
+}
+
 fn boot(secure_boot: Option<bool>) -> Protection {
     let (state, text) = match secure_boot {
         Some(true) => (
@@ -134,12 +159,7 @@ pub(crate) fn list(facts: &Facts) -> Vec<Protection> {
             true,
             "Ognuna vede solo i propri dati e ciò che le hai permesso. I permessi si cambiano nelle Impostazioni.",
         ),
-        always(
-            "Disco",
-            "Cifrato solo se l'hai scelto",
-            false,
-            "Se all'accensione NOVA OS non chiede una frase, chi collega il disco a un altro computer può leggere i documenti di tutti.",
-        ),
+        disk(facts.is_encrypted),
         boot(facts.secure_boot),
     ]
 }
@@ -161,6 +181,7 @@ mod tests {
                 failed: None,
             }),
             secure_boot: Some(false),
+            is_encrypted: Some(false),
         };
         let active = |facts: &Facts| {
             let list = list(facts).into_iter();
@@ -183,6 +204,19 @@ mod tests {
         assert_eq!(boot(Some(true)), ("Protetto", true));
         assert_eq!(boot(Some(false)), ("Non protetto", false));
         assert_eq!(boot(None), ("Sconosciuto", false));
+        let disk = |is_encrypted| {
+            let facts = Facts {
+                is_encrypted,
+                ..Facts::default()
+            };
+            let list = list(&facts).into_iter();
+            let mut disk = list.filter(|protection| protection.title == "Disco");
+            let disk = disk.next().unwrap();
+            (disk.state, disk.is_active)
+        };
+        assert_eq!(disk(Some(true)), ("Cifrato", true));
+        assert_eq!(disk(Some(false)), ("Non cifrato", false));
+        assert_eq!(disk(None), ("Sconosciuto", false));
         assert!(list(&facts)[0].text.contains("Altri 2 blocchi"));
     }
 }

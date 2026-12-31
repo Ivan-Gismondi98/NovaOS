@@ -207,7 +207,10 @@ impl Asker {
             Self::Files => {
                 matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
             }
-            Self::Security => matches!(request, Request::GetNetwork | Request::GetSecureBoot),
+            Self::Security => matches!(
+                request,
+                Request::GetNetwork | Request::GetSecureBoot | Request::GetEncryption
+            ),
             Self::Intelligence => matches!(
                 request,
                 Request::GetRunning(_)
@@ -858,6 +861,7 @@ impl Manager {
                 let device = controls::sound_device(&self.channels, index);
                 Ok(Reply::SoundDevice(device))
             }
+            Request::GetEncryption => Ok(Reply::Encryption(self.channels.has_encrypted_data())),
             Request::GetSecureBoot => Ok(Reply::SecureBoot(self.channels.secure_boot())),
             Request::CanSuspend if self.channels.can_suspend() => Ok(Reply::Done),
             Request::CanSuspend => Err(Refusal::Unavailable),

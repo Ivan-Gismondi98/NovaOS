@@ -57,8 +57,9 @@ impl Controller for Reno {
         }
 
         let inc = if self.cwnd < self.ssthresh {
-            // Slow start: increase `cwnd` by 1 MSS per ACK.
-            len.min(self.mss)
+            // NOVA OS: slow start counts the acknowledged bytes, as in RFC 3465, instead of the ACKs. A
+            // remote that acknowledges a whole burst at once would otherwise add 1 MSS per round trip.
+            len
         } else {
             // Congestion avoidance: increase by ~1 MSS per RTT.
             (self.mss * self.mss / self.cwnd).max(1)

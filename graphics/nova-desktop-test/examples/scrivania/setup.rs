@@ -17,7 +17,7 @@ use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_preferences::{Applications, Preferences};
 use nova_setup::{
     BORDER, Computer, Documents, Drive, End, Existing, Fix, News, Place as Destination, Saved,
-    Secrets, Setup,
+    Secrets, Setup, Trouble,
 };
 use nova_ui::theme::base;
 use nova_ui::{Application as _, View};
@@ -52,6 +52,7 @@ const FREE: u64 = STICK - (200 << 10);
 const LETTER: u64 = 700_001;
 /// Frase dei dati cifrati, e chiave di recupero: la stessa di `nova-setup-test` e di `tools/nova-dev`.
 const PHRASE: &str = "otto gatti sul tetto";
+const NEW_PHRASE: &str = "nove cani al sole";
 const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
 /// Password del primo utente: `prova-scrivania` si aspetta questa.
 const PASSWORD: &str = "cavallo batteria graffetta";
@@ -60,6 +61,7 @@ const PASSWORD: &str = "cavallo batteria graffetta";
 struct World {
     news: VecDeque<News>,
     fixes: Vec<Fix>,
+    unlocks: Vec<String>,
     saves: Vec<(usize, usize)>,
     end: Option<End>,
     secrets: Option<Secrets>,
@@ -81,6 +83,11 @@ impl Computer for Fake {
     fn install(&mut self, number: usize, _plan: &Plan, secrets: Option<Secrets>) {
         assert_eq!(number, 1, "disco sbagliato");
         self.0.borrow_mut().secrets = secrets;
+    }
+
+    fn unlock_documents(&mut self, number: usize, secret: Zeroizing<String>) {
+        assert_eq!(number, 1, "disco sbagliato");
+        self.0.borrow_mut().unlocks.push(secret.to_string());
     }
 
     fn check_documents(&mut self, number: usize) {
@@ -467,8 +474,16 @@ pub(crate) fn install_encrypted(output: &Path) -> Outcome<String> {
     session.key(ENTER)?;
     session.line("attendi-con-calma Frase non accettata");
     session.look("errata")?;
+    session.click_guard("Cambia la frase")?;
+    session.look("cambia")?;
     session.write(PHRASE)?;
     session.key(ENTER)?;
+    session.write(NEW_PHRASE)?;
+    session.key(ENTER)?;
+    session.write(NEW_PHRASE)?;
+    session.look("cambia-scritta")?;
+    session.key(ENTER)?;
+    session.line("attendi-con-calma Frase dei dati cambiata");
     session.line("attendi-con-calma Dati cifrati aperti");
     // Con i dati aperti il sistema ricomincia, e con esso lo schermo.
     actions += &locked.end_at_phrase()?;
@@ -538,7 +553,8 @@ pub(crate) fn install_by_ear(output: &Path) -> Outcome<String> {
 }
 
 /// Ripara un disco che non si avvia: prima la tabella delle partizioni, poi i documenti e infine il sistema.
-pub(crate) fn repair(output: &Path) -> Outcome<String> {
+/// Con `is_encrypted` i documenti sono cifrati, e si aprono dopo una frase sbagliata.
+pub(crate) fn repair(output: &Path, is_encrypted: bool) -> Outcome<String> {
     let with = |existing| -> Outcome<Drive> {
         Ok(Drive {
             has_nova: true,
@@ -552,20 +568,40 @@ pub(crate) fn repair(output: &Path) -> Outcome<String> {
         previous: None,
         // Danneggiati anche loro: si aprono solo dopo il controllo.
         has_documents: false,
-        is_encrypted: false,
+        is_encrypted,
+        is_locked: is_encrypted,
         available: VERSION,
+    };
+    let opened = Existing {
+        is_locked: false,
+        ..broken.clone()
     };
     let mended = Existing {
         is_table_damaged: false,
-        ..broken.clone()
+        ..opened.clone()
     };
     let mut room = Room::new(output)?;
-    let drives = vec![drive(0, SMALL, &[])?, with(broken)?];
+    let drives = vec![drive(0, SMALL, &[])?, with(broken.clone())?];
     room.tell(News::Drives(drives), "Dischi esaminati: 2")?;
     room.click("Ripara")?;
     room.look("quale")?;
     room.click("Continua")?;
     room.look("danneggiato")?;
+    if is_encrypted {
+        room.click("Apri i documenti cifrati")?;
+        room.look("frase")?;
+        room.write("sette gatti")?;
+        room.key(0x28, "ret")?;
+        let news = News::Unlocked(Err(Trouble::Secret), Box::new(with(broken)?));
+        room.tell(news, "Riparazione non riuscita: WrongSecret")?;
+        room.look("frase-errata")?;
+        // Come si trova scritta sul foglio, ma senza trattini.
+        room.write(&RECOVERY.replace('-', "").to_lowercase())?;
+        room.key(0x28, "ret")?;
+        let news = News::Unlocked(Ok(()), Box::new(with(opened)?));
+        room.tell(news, "Documenti cifrati aperti")?;
+        room.look("aperti")?;
+    }
     room.click("Copia i documenti")?;
     let stick = Destination {
         name: "COPIE".into(),
@@ -619,13 +655,27 @@ pub(crate) fn repair(output: &Path) -> Outcome<String> {
     let news = News::Fixed(Ok(Fix::System), Box::new(with(installed)?));
     room.tell(news, "Correzione riuscita: System")?;
     room.look("riparato")?;
-    // Il primo pulsante da usare ha già il focus.
-    room.key(0x28, "ret")?;
+    let expected = if is_encrypted {
+        // Il riavvio dal disco con i dati cifrati è di `install_encrypted`.
+        for name in ["computer-riparato", "di-nuovo-inizio"] {
+            room.click("Indietro")?;
+            room.look(name)?;
+        }
+        room.click("Spegni")?;
+        End::ShutDown
+    } else {
+        // Il primo pulsante da usare ha già il focus.
+        room.key(0x28, "ret")?;
+        End::Restart
+    };
     let world = room.world.borrow();
+    if is_encrypted && world.unlocks.len() != 2 {
+        return Err("frase non provata".into());
+    }
     if world.saves != [(1, 0)] {
         return Err("documenti non copiati".into());
     }
-    if world.end != Some(End::Restart) || world.fixes != [Fix::Table, Fix::Documents, Fix::System] {
+    if world.end != Some(expected) || world.fixes != [Fix::Table, Fix::Documents, Fix::System] {
         return Err("riparazione incompleta".into());
     }
     drop(world);

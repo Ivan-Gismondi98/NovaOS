@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use nova_encrypted_volume::{
-    self as luks, Cost, EncryptedDisk, Error, Header, LENGTH, is_encrypted,
+    self as luks, Cost, EncryptedDisk, Error, Header, LENGTH, Replaced, is_encrypted,
 };
 use nova_vfs::{Disk, DiskError, SECTOR};
 use sha2::{Digest, Sha256};
@@ -269,6 +269,113 @@ fn an_interrupted_creation_leaves_no_volume() {
     assert!(writes > 16);
 }
 
+const NEW: &[u8] = b"sette gatti sul tetto";
+
+fn replace(disk: &mut Memory, current: &[u8], replaced: Replaced) -> Result<(), Error> {
+    let mut header = Header::read(disk)?;
+    let key = header.replace(disk, current, NEW, replaced, COST.memory, noise(7))?;
+    assert!(header.accepts(&key)?);
+    Ok(())
+}
+
+#[test]
+fn a_secret_changes_and_the_data_does_not() {
+    for (current, replaced, valid, lost) in [
+        (PHRASE, Replaced::Same, RECOVERY, PHRASE),
+        (RECOVERY, Replaced::Same, PHRASE, RECOVERY),
+        (RECOVERY, Replaced::Others, RECOVERY, PHRASE),
+        (PHRASE, Replaced::Others, PHRASE, RECOVERY),
+    ] {
+        let mut disk = made();
+        let before = content(&mut open(disk.clone(), PHRASE).unwrap());
+        let old = disk.clone();
+        replace(&mut disk, current, replaced).unwrap();
+        for secret in [valid, NEW] {
+            assert_eq!(content(&mut open(disk.clone(), secret).unwrap()), before);
+        }
+        assert_eq!(error(open(disk.clone(), lost)), Error::WrongSecret);
+        assert!(!Header::read(&mut disk).unwrap().needs_repair());
+        // Chi rimette l'intestazione di prima non riapre il volume con il segreto tolto.
+        disk.data[..32 << 10].copy_from_slice(&old.data[..32 << 10]);
+        assert_eq!(error(open(disk, lost)), Error::WrongSecret);
+    }
+}
+
+#[test]
+fn many_changes_find_room_for_the_next_one() {
+    let mut disk = made();
+    let mut current = PHRASE.to_vec();
+    for round in 0..70_u32 {
+        let new = format!("frase numero {round}").into_bytes();
+        let mut header = Header::read(&mut disk).unwrap();
+        let seed = u64::from(round) + 100;
+        let result = header.replace(
+            &mut disk,
+            &current,
+            &new,
+            Replaced::Same,
+            COST.memory,
+            noise(seed),
+        );
+        result.unwrap();
+        current = new;
+    }
+    assert!(open(disk.clone(), &current).is_ok());
+    assert!(open(disk, RECOVERY).is_ok());
+}
+
+#[test]
+fn an_interrupted_change_never_locks_the_volume() {
+    let made = made();
+    for replaced in [Replaced::Same, Replaced::Others] {
+        for writes in 0.. {
+            let mut disk = made.clone();
+            disk.writes = writes;
+            let result = replace(&mut disk, PHRASE, replaced);
+            disk.writes = usize::MAX;
+            let opens = |secret| open(disk.clone(), secret).is_ok();
+            let kept = if replaced == Replaced::Same {
+                RECOVERY
+            } else {
+                PHRASE
+            };
+            assert!(opens(kept), "{writes}");
+            let lost = if replaced == Replaced::Same {
+                PHRASE
+            } else {
+                RECOVERY
+            };
+            assert!(opens(lost) || opens(NEW), "{writes}");
+            if result.is_ok() {
+                assert!(opens(NEW) && !opens(lost));
+                assert!(writes >= 4);
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_refused_change_writes_nothing() {
+    let made = made();
+    let mut disk = made.clone();
+    assert_eq!(
+        replace(&mut disk, b"sbagliata", Replaced::Same),
+        Err(Error::WrongSecret)
+    );
+    let mut header = Header::read(&mut disk).unwrap();
+    let empty = header.replace(
+        &mut disk,
+        PHRASE,
+        b"",
+        Replaced::Same,
+        COST.memory,
+        noise(7),
+    );
+    assert_eq!(error(empty), Error::Unsupported);
+    assert!(disk.data == made.data);
+}
+
 #[test]
 fn impossible_requests_are_refused() {
     let mut small = Memory::new(vec![0; LENGTH as usize]);
@@ -375,6 +482,15 @@ fn linux_opens_what_we_create() {
             secret != b"sbagliata",
             "{output:?}"
         );
+    }
+    let mut changed = Memory::new(fs::read(&path).unwrap());
+    replace(&mut changed, RECOVERY, Replaced::Others).unwrap();
+    let other = folder.0.join("cambiato");
+    fs::write(&other, &changed.data).unwrap();
+    for (secret, is_valid) in [(PHRASE, false), (RECOVERY, true), (NEW, true)] {
+        let arguments = ["open", "--test-passphrase", other.to_str().unwrap()];
+        let output = cryptsetup(&folder, secret, &arguments).unwrap();
+        assert_eq!(output.status.success(), is_valid, "{output:?}");
     }
     // Toglie la cifratura da tutto il volume.
     let header = folder.0.join("intestazione");

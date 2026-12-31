@@ -71,6 +71,7 @@ impl Computer for Protections {
                 failed: None,
             }),
             secure_boot: self.is_protected.then_some(true),
+            is_encrypted: Some(false),
         }
     }
 

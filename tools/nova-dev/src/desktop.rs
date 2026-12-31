@@ -176,6 +176,8 @@ pub(crate) enum Script {
     /// Come [`Self::Setup`], con i documenti cifrati, e poi il primo avvio dal disco.
     EncryptedSetup,
     Repair,
+    /// Come [`Self::Repair`], con i documenti cifrati.
+    EncryptedRepair,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -255,6 +257,7 @@ impl Script {
             Self::SpokenSetup => "installazione-voce",
             Self::EncryptedSetup => "installazione-cifrata",
             Self::Repair => "riparazione-guidata",
+            Self::EncryptedRepair => "riparazione-cifrata",
             Self::Real => "desktop-vero",
         }
     }
@@ -675,11 +678,19 @@ pub(crate) fn check_repair(directory: &Path, log: &Path, end: Instant) -> Result
     check(Script::Repair, directory, log, end)
 }
 
+pub(crate) fn check_encrypted_repair(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::EncryptedRepair, directory, log, end)
+}
+
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     // Il controller USB dei dischi può avere una tastiera.
     let has_usb = matches!(
         script,
-        Script::Files | Script::Copies | Script::Repairs | Script::Repair
+        Script::Files | Script::Copies | Script::Repairs | Script::Repair | Script::EncryptedRepair
     );
     let count = if has_usb { 4 } else { 3 };
     wait_for(log, &format!("Dispositivi di input pronti: {count}"), end)?;

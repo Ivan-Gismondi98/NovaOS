@@ -67,6 +67,26 @@ impl<'a, T: 'a> RingBuffer<'a, T> {
         }
     }
 
+    /// NOVA OS: enlarge the storage, keeping also what was written past the end with `write_unallocated`.
+    /// Does nothing if the storage is borrowed, already that large, or if there is not enough memory.
+    #[cfg(feature = "alloc")]
+    pub fn grow(&mut self, capacity: usize)
+    where
+        T: Clone + Default,
+    {
+        if capacity <= self.capacity() {
+            return;
+        }
+        if let ManagedSlice::Owned(storage) = &mut self.storage {
+            if storage.try_reserve_exact(capacity - storage.len()).is_err() {
+                return;
+            }
+            storage.rotate_left(self.read_at);
+            storage.resize(capacity, T::default());
+            self.read_at = 0;
+        }
+    }
+
     /// Return the current number of elements in the ring buffer.
     pub fn len(&self) -> usize {
         self.length

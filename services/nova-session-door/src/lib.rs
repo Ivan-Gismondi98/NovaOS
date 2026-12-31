@@ -22,6 +22,8 @@ const OPEN: u32 = 1;
 const SUSPEND: u32 = 2;
 /// Senza dati. Risposta: un byte se si conosce lo stato, altrimenti nulla.
 const SECURE_BOOT: u32 = 3;
+/// Senza dati. Risposta: un byte.
+const ENCRYPTED_DATA: u32 = 4;
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Il programma iniziale attende che il servizio riparta, o rinuncia prima.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -56,6 +58,8 @@ pub enum Wish<'a> {
     Suspend { is_question: bool },
     /// Vedere [`Door::secure_boot`]. Si risponde con [`Answer::SecureBoot`].
     SecureBoot,
+    /// Vedere [`Door::has_encrypted_data`]. Si risponde con [`Answer::EncryptedData`].
+    EncryptedData,
 }
 
 #[derive(Debug)]
@@ -63,6 +67,7 @@ pub enum Answer {
     Service(Option<Channel>),
     Suspension(Suspension),
     SecureBoot(Option<bool>),
+    EncryptedData(bool),
 }
 
 #[derive(Debug)]
@@ -98,6 +103,16 @@ impl Door {
         match &answer[..received.length] {
             [] => Ok(None),
             [is_active @ (0 | 1)] => Ok(Some(*is_active == 1)),
+            _ => Err(Lost),
+        }
+    }
+
+    /// Vero se i dati di questo computer sono cifrati sul disco. Vale quanto detto per [`Self::open`].
+    pub fn has_encrypted_data(&self) -> Result<bool, Lost> {
+        let mut answer = [0];
+        let received = self.ask(ENCRYPTED_DATA, &[], &mut answer)?;
+        match &answer[..received.length] {
+            [is_encrypted @ (0 | 1)] => Ok(*is_encrypted == 1),
             _ => Err(Lost),
         }
     }
@@ -139,6 +154,7 @@ pub fn answer_door(door: &Channel, answer: impl FnOnce(Wish<'_>) -> Answer) -> b
         (SUSPEND, [0]) => Some(Wish::Suspend { is_question: true }),
         (SUSPEND, [1]) => Some(Wish::Suspend { is_question: false }),
         (SECURE_BOOT, []) => Some(Wish::SecureBoot),
+        (ENCRYPTED_DATA, []) => Some(Wish::EncryptedData),
         _ => None,
     };
     let Some(wish) = wish else {
@@ -148,6 +164,7 @@ pub fn answer_door(door: &Channel, answer: impl FnOnce(Wish<'_>) -> Answer) -> b
         Answer::Service(channel) => (channel, None),
         Answer::Suspension(suspension) => (None, Some([suspension as u8])),
         Answer::SecureBoot(is_active) => (None, is_active.map(|is_active| [is_active.into()])),
+        Answer::EncryptedData(is_encrypted) => (None, Some([is_encrypted.into()])),
     };
     let mut message = Message {
         protocol: PROTOCOL,
