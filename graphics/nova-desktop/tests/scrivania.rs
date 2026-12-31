@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use nova_app_protocol::{Controls, Network, System, Volume};
+use nova_app_protocol::{Controls, Network, Opening, System, Volume};
 use nova_desktop::{
     BAR, Command, DOCK, Document, Documents, End, Finder, Installed, MENU, Menu, NOTE, Part, State,
     VpnChange, Vpns, Wifi, WifiChange,
@@ -2952,6 +2952,31 @@ fn the_trash_opens_in_rustyfiles() {
     let mut dock = desk.view(Part::Dock);
     let commands = desk.click(Part::Dock, Some(&mut dock), "Cestino");
     assert_eq!(commands, [Command::Activate(10), Command::OpenTrash]);
+}
+
+#[test]
+fn another_application_can_ask_for_a_page_or_a_search() {
+    let mut desk = Desk::new("", &["RustyFiles", "Impostazioni"]);
+    let ask = |desk: &mut Desk, text: &str| {
+        desk.state.open(Opening::parse(text));
+        desk.state.take_commands()
+    };
+    let page = Command::OpenSettings(Page::Wifi);
+    assert_eq!(ask(&mut desk, "impostazioni wifi"), [page]);
+    let search = Command::SearchDocuments("orari di Lisbona".into());
+    assert_eq!(
+        ask(&mut desk, "rustyfiles cerca orari di Lisbona"),
+        [search]
+    );
+    // Ciò che non esiste, o che cambierebbe qualcosa, non si apre.
+    for text in [
+        "impostazioni altrove",
+        "rustyfiles cestino",
+        "rustyfiles mostra ../segreto",
+        "assente",
+    ] {
+        assert_eq!(ask(&mut desk, text), [], "{text}");
+    }
 }
 
 #[test]

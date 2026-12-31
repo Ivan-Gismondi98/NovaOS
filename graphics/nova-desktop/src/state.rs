@@ -3,7 +3,7 @@
 use std::mem;
 use std::time::Duration;
 
-use nova_app_protocol::Volume;
+use nova_app_protocol::{FilesPage, Opening, Volume};
 use nova_display_protocol::{
     Copied, Desktops, Destination, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing,
     Shortcut as Call,
@@ -863,11 +863,23 @@ impl State {
 
     /// Come scegliere l'applicazione nel dock, per chi l'ha chiesta altrove. Non cambia una domanda a cui l'utente sta per
     /// rispondere.
-    pub fn open(&mut self, name: &str) {
-        if self.asking.is_none()
-            && let Some(index) = self.find(name)
-        {
-            self.use_application(index);
+    pub fn open(&mut self, opening: Opening<'_>) {
+        let Some(index) = self.find(opening.name).filter(|_| self.asking.is_none()) else {
+            return;
+        };
+        match (opening.name, opening.page) {
+            (SETTINGS, Some(page)) => {
+                if let Some(page) = Page::from_name(page) {
+                    self.open_setting(page);
+                }
+            }
+            (FILES, Some(page)) => {
+                if let Some(FilesPage::Search(text)) = FilesPage::parse(page) {
+                    self.close_menu();
+                    self.open_at(FILES, Command::SearchDocuments(text.into()));
+                }
+            }
+            _ => self.use_application(index),
         }
     }
 

@@ -301,6 +301,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `impostazioni-wifi` | [Pagina Wi-Fi](../apps/impostazioni.md#wi-fi): password sbagliata e giusta, rete lasciata e ritrovata dai Controlli rapidi, un altro utente che non vede le reti conservate |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
 | `intelligenza` | [Intelligenza artificiale locale](../ai/ai-locale.md) accesa dalle Impostazioni: un modello minuscolo rinuncia a file, rete e programmi, risponde con e senza il permesso di leggere documenti e domande precedenti, le dimentica, e lascia la memoria quando si spegne |
+| `assistente` | [NOVA Assistant](../apps/nova-assistant.md): comandi ad AI spenta, ricerca di un documento, accensione dalle Impostazioni, una domanda con i documenti permessi, e lo spegnimento che vale subito nella finestra già aperta |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |

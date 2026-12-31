@@ -12,7 +12,7 @@ Un modello linguistico che risponde sul computer, senza rete. È facoltativa: re
 2. In Impostazioni, Intelligenza artificiale, si sceglie il modello e si accende l'interruttore.
 3. Si scrive una domanda e si preme Chiedi. La prima volta il modello si prepara per qualche secondo.
 
-Ogni utente sceglie per sé. Per togliere un modello: Applicazioni e permessi, Rimuovi.
+Le domande si fanno anche da [NOVA Assistant](../apps/nova-assistant.md), che esegue comandi scritti. Ogni utente sceglie per sé. Per togliere un modello: Applicazioni e permessi, Rimuovi.
 
 ## Che cosa può fare il modello
 
@@ -48,7 +48,7 @@ Con il permesso «Domande precedenti» il computer ne ricorda venti. Si vedono i
 
 ## Memoria
 
-Qwen3 1.7B occupa 2,3 GB mentre risponde, e fino a 2,5 con una domanda molto lunga. Il modello è in memoria solo mentre serve: dalla prima domanda fino a due minuti dopo l'ultima, allo spegnimento o alla chiusura delle Impostazioni. Se la memoria libera non basta, la pagina lo dice e il modello non parte.
+Qwen3 1.7B occupa 2,3 GB mentre risponde, e fino a 2,5 con una domanda molto lunga. Il modello è in memoria solo mentre serve: dalla prima domanda fino a due minuti dopo l'ultima, allo spegnimento o alla chiusura dell'ultima finestra che lo usa. Se la memoria libera non basta, la pagina lo dice e il modello non parte.
 
 ## Provare un modello vero
 
@@ -65,11 +65,11 @@ Il primo comando scarica Qwen3 1.7B da Hugging Face, 1,1 GB, ne controlla l'impr
 |---|---|
 | `intelligence/nova-intelligence` | Servizio: accensione, scelta, domande, permessi e dati letti |
 | `intelligence/nova-model-runner` | Programma isolato che esegue il modello, con un workspace proprio |
-| `intelligence/nova-intelligence-protocol` | Messaggi tra Impostazioni, servizio e programma |
+| `intelligence/nova-intelligence-protocol` | Messaggi tra finestre, servizio e programma |
 
 ## Limiti
 
-- Una domanda alla volta.
+- Una domanda alla volta, tra tutte le finestre.
 - Di un documento si legge l'inizio, 1400 byte. Documenti PDF e immagini no.
 - Solo modelli Qwen3 in formato GGUF.
 - Lo scenario automatico usa un modello minuscolo. Quello vero ha risposto in QEMU in una prova a mano, e la velocità è misurata solo su Linux.

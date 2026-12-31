@@ -18,10 +18,10 @@ pub mod memories;
 mod system;
 
 pub use access::Permits;
-pub use assistant::{Assistant, Engine, IDLE, News, Passage, System};
+pub use assistant::{Assistant, Engine, IDLE, News, Passage, System, Window};
 pub use choice::Choice;
 #[cfg(target_os = "nova")]
-pub use client::{Intelligence, Started, start};
+pub use client::{Hub, Intelligence, Started, start};
 pub use measures::{Measures, describe};
 #[cfg(target_os = "nova")]
 pub use system::Computer;

@@ -18,7 +18,7 @@ use crate::{Error, cargo, image, volume};
 /// Comandi per i file della shell.
 const COMMANDS_DIRECTORY: &str = "terminal/nova-commands";
 
-const PROGRAMS: [(&str, &str, &str); 59] = [
+const PROGRAMS: [(&str, &str, &str); 60] = [
     ("browser/nova-browser", "nova-browser", "nova-browser"),
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
@@ -142,6 +142,11 @@ const PROGRAMS: [(&str, &str, &str); 59] = [
         "graphics/nova-file-chooser",
         "nova-file-chooser",
         "scelta-file",
+    ),
+    (
+        "graphics/nova-assistant",
+        "nova-assistant",
+        "nova-assistant",
     ),
     ("graphics/rusty-disks", "rusty-disks", "rustydisks"),
     ("graphics/rusty-files", "rusty-files", "rustyfiles"),

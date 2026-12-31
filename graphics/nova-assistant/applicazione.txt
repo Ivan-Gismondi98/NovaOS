@@ -1,0 +1,5 @@
+identificativo = nova-assistant
+nome = NOVA Assistant
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Domande e comandi in italiano, senza rete
