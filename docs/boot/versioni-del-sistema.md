@@ -2,6 +2,8 @@
 
 Il disco contiene due posti per il sistema, A e B. Una nuova versione va nel posto che non si usa: se non riesce ad avviarsi, il computer torna da solo a quella precedente. Le scelte e i motivi sono nelle decisioni [0065](../decisions/0065-versioni-del-sistema.md), [0066](../decisions/0066-installazione-delle-versioni.md) e [0119](../decisions/0119-ricerca-delle-versioni.md).
 
+Vale per x86-64 e per [ARM64](../kernel/arm64.md#installazione-e-versioni).
+
 **Per ora funziona solo nei dischi preparati per QEMU:** NOVA OS non si installa ancora su un computer.
 
 | Parte | Compito |
@@ -80,10 +82,11 @@ Le nuove versioni stanno in una cartella pubblicata da un server HTTP qualsiasi:
 |---|---|
 | `versione.nova` | Annuncio: numero della versione più recente, scadenza, byte dell'immagine e firma |
 | `sistema-1.2.3.nova` | Immagine della versione annunciata |
+| `versione-arm64.nova`, `sistema-1.2.3-arm64.nova` | Le stesse cose per i processori ARM64 |
 
 1. Il programma scarica l'annuncio e ne controlla la firma, con la stessa chiave delle immagini. Se è scaduto non lo usa.
 2. Se la versione è successiva a quella attiva, la propone.
-3. Dell'immagine legge prima l'intestazione: firma, versione e lunghezza devono corrispondere all'annuncio.
+3. Dell'immagine legge prima l'intestazione: firma, versione, processore e lunghezza devono corrispondere all'annuncio.
 4. Consegna il resto al servizio `aggiornamenti` man mano che arriva, senza conservarne una copia.
 5. Se la connessione si interrompe ne apre un'altra e chiede solo il resto: quattro tentativi, dopo 1, 2, 4 e 8 secondi, contati da capo ogni volta che arriva almeno 1 MiB. Poi annulla.
 
@@ -120,7 +123,7 @@ Alcune librerie non contengono il testo della propria licenza: il comando le ele
 ## Installazione
 
 1. Un amministratore ripete la password e ottiene un biglietto monouso, che dà cinque minuti per cominciare.
-2. Il servizio controlla la firma dell'intestazione. Rifiuta le versioni non successive a quella attiva e quelle che non entrano nelle partizioni.
+2. Il servizio controlla la firma dell'intestazione. Rifiuta le immagini per un altro processore, le versioni non successive a quella attiva e quelle che non entrano nelle partizioni.
 3. Il posto libero diventa vuoto: da qui in poi non si può avviare finché l'installazione non è completa.
 4. Ogni blocco da 1 MiB viene confrontato con la sua impronta, scritto e riletto. Quelli vuoti non fanno parte dell'immagine.
 5. Alla fine la versione risulta in prova. Entra in uso dal riavvio successivo.
@@ -158,4 +161,5 @@ Alla fine Linux controlla stato, volumi e registro.
 - Fuori dalle prove `avvio-protetto` e `rustysecurity-protetto` Secure Boot è spento: chi può scrivere sul disco può sostituire il sistema, impronte comprese. Mancano la chiave definitiva e la firma delle versioni pubblicate.
 - Gli aggiornamenti non sostituiscono il programma di scelta.
 - Un errore che compare dopo la conferma non fa tornare indietro.
+- `cargo nova release` prepara solo versioni per x86-64.
 - Sono previsti solo dischi con settori da 512 byte.

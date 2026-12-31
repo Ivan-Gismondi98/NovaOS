@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nova_package::SecretKey;
-use nova_system_image::{Announcement, Image, PREFIX, head_length};
+use nova_system_image::{Announcement, Image, PREFIX, Processor, head_length};
 
 use crate::cli::ReleaseOptions;
 use crate::package::read_key;
@@ -30,6 +30,7 @@ pub(crate) fn create(options: &ReleaseOptions) -> Result<(), Error> {
     let folder = &options.folder;
     fs::create_dir_all(folder)?;
     let mut announcement = Announcement {
+        processor: Processor::X86_64,
         version: options.version,
         expires: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
             + u64::from(options.days) * DAY,
@@ -46,7 +47,10 @@ pub(crate) fn create(options: &ReleaseOptions) -> Result<(), Error> {
     }
     announcement.length = check(&path, options.version, &key)?;
     // Per ultimo: finché manca, nessuno cerca l'immagine.
-    write(&folder.join(Announcement::FILE), &announcement.build(&key))?;
+    write(
+        &folder.join(Announcement::file(Processor::X86_64)),
+        &announcement.build(&key),
+    )?;
     println!(
         "{}: {} byte, annuncio valido {} giorni\nChiave pubblica: {}",
         path.display(),
@@ -84,7 +88,7 @@ fn build(version: [u32; 3], key: &SecretKey) -> Result<Vec<u8>, Error> {
     image::seal(&boot_image, &system, &boot)?;
     let parts = [fs::read(boot)?, fs::read(system)?];
     fs::remove_dir_all(&work)?;
-    nova_system_image::build(version, [&parts[0], &parts[1]], key)
+    nova_system_image::build(version, Processor::X86_64, [&parts[0], &parts[1]], key)
         .map_err(|error| format!("immagine non creata: {error:?}").into())
 }
 
@@ -224,14 +228,20 @@ mod tests {
             days: 1,
         };
         let image = |version, key: &SecretKey| {
-            nova_system_image::build(version, [&[1; 1000][..], &[2; 2000]], key).unwrap()
+            nova_system_image::build(
+                version,
+                Processor::X86_64,
+                [&[1; 1000][..], &[2; 2000]],
+                key,
+            )
+            .unwrap()
         };
         let path = folder.join("sistema-1.2.3.nova");
         let key = volume::system_key();
         let whole = image([1, 2, 3], &key);
         fs::write(&path, &whole).unwrap();
         create(&options).unwrap();
-        let data = fs::read(folder.join(Announcement::FILE)).unwrap();
+        let data = fs::read(folder.join(Announcement::file(Processor::X86_64))).unwrap();
         let data = data.first_chunk().unwrap();
         let announcement = Announcement::parse(data, &key.public(), 0).unwrap();
         assert_eq!(announcement.version, [1, 2, 3]);

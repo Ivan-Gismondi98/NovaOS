@@ -106,19 +106,20 @@ pub(crate) fn create(
     boot_image: &Path,
     programs: &[(&str, PathBuf)],
     second: Second,
+    architecture: Architecture,
     finish: impl Fn(&Path) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let [system, data] = match second {
         Second::Chosen => {
-            volume::separate_desktop(directory, programs, Script::Updates, Architecture::X86_64)?
+            volume::separate_desktop(directory, programs, Script::Updates, architecture)?
         }
         Second::Announced => {
-            volume::separate_desktop(directory, programs, Script::Search, Architecture::X86_64)?
+            volume::separate_desktop(directory, programs, Script::Search, architecture)?
         }
         Second::Unused => {
-            volume::separate_desktop(directory, programs, Script::Protected, Architecture::X86_64)?
+            volume::separate_desktop(directory, programs, Script::Protected, architecture)?
         }
-        _ => volume::separate_contents(directory, programs, Architecture::X86_64)?,
+        _ => volume::separate_contents(directory, programs, architecture)?,
     };
     let format = |index: usize, content: &Path| {
         volume::format(content, &file(directory, index), LAYOUT[index].1 * MIB)
@@ -171,12 +172,17 @@ pub(crate) fn create(
     if second.is_installed() {
         let [boot, volume] = SYSTEMS[1].map(|index| fs::read(file(directory, index)));
         let parts = [boot?, volume?];
-        let image = nova_system_image::build(SECOND, [&parts[0], &parts[1]], &volume::system_key())
-            .map_err(|error| format!("immagine non creata: {error:?}"))?;
+        let image = nova_system_image::build(
+            SECOND,
+            architecture.processor(),
+            [&parts[0], &parts[1]],
+            &volume::system_key(),
+        )
+        .map_err(|error| format!("immagine non creata: {error:?}"))?;
         // Le finestre mostrano quanto è grande: serve alle immagini attese.
         fs::write(directory.join("grandezza.txt"), image.len().to_string())?;
         if matches!(second, Second::Published | Second::Announced) {
-            publish(&volume::repository_path(directory), &image)?;
+            publish(&volume::repository_path(directory), &image, architecture)?;
         } else if second == Second::Chosen {
             choose(&data, &image)?;
         } else {
@@ -282,9 +288,10 @@ fn choose(data: &Path, image: &[u8]) -> Result<(), Error> {
 }
 
 /// Prepara la cartella da cui si scarica una nuova versione. La prima connessione che la chiede si interrompe.
-fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
+fn publish(folder: &Path, image: &[u8], architecture: Architecture) -> Result<(), Error> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let announcement = Announcement {
+        processor: architecture.processor(),
         version: SECOND,
         expires: now + 24 * 60 * 60,
         length: image.len() as u64,
@@ -292,7 +299,10 @@ fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
     fs::create_dir_all(folder)?;
     fs::write(folder.join(announcement.image()), image)?;
     let data = announcement.build(&volume::system_key());
-    fs::write(folder.join(Announcement::FILE), data)?;
+    fs::write(
+        folder.join(Announcement::file(announcement.processor)),
+        data,
+    )?;
     fs::write(folder.join(repository::CUT), announcement.image())?;
     Ok(())
 }

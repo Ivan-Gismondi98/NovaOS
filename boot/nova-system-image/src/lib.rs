@@ -2,7 +2,7 @@
 //!
 //! | Byte | Contenuto |
 //! |---|---|
-//! | 8 | [`MAGIC`], che comprende la versione del formato |
+//! | 8 | Inizio diverso per ogni processore, che comprende la versione del formato |
 //! | 12 | Versione del sistema |
 //! | 4 + 4 | Blocchi della partizione di avvio e di quella dei programmi |
 //! | 32 per blocco | Impronta SHA-256, zero se il blocco è vuoto |
@@ -22,11 +22,27 @@ use alloc::vec::Vec;
 use nova_boot_slots::Version;
 use nova_package::{Fingerprint, PublicKey, SIGNATURE, SecretKey};
 
+pub use nova_app_manifest::Processor;
+
 pub use announcement::{Announcement, AnnouncementError};
 pub use updater::{Error, Refusal, Target, Updater};
 
-/// Inizio di ogni immagine. L'ultimo byte è la versione del formato.
-pub const MAGIC: [u8; 8] = *b"NOVASYS\x01";
+/// Inizio di ogni immagine. L'ultimo byte è la versione del formato. Le versioni precedenti di NOVA OS non riconoscono
+/// quello di un altro processore, e la rifiutano.
+const fn magic(processor: Processor) -> [u8; 8] {
+    match processor {
+        Processor::X86_64 => *b"NOVASYS\x01",
+        Processor::Arm64 => *b"NOVASYA\x01",
+    }
+}
+
+/// Distingue i processori in base all'inizio di un file.
+fn split_magic(data: &[u8], magic: impl Fn(Processor) -> [u8; 8]) -> Option<(Processor, &[u8])> {
+    [Processor::X86_64, Processor::Arm64]
+        .into_iter()
+        .find_map(|processor| Some((processor, data.strip_prefix(&magic(processor))?)))
+}
+
 /// Byte di un blocco, controllato e scritto per intero.
 pub const BLOCK: usize = 1 << 20;
 /// Blocchi delle due partizioni insieme.
@@ -50,6 +66,8 @@ pub enum ImageError {
 /// Intestazione già controllata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
+    /// Processore per cui sono compilati i programmi.
+    pub processor: Processor,
     pub version: Version,
     /// Blocchi della partizione di avvio e di quella dei programmi.
     pub parts: [u32; 2],
@@ -58,7 +76,7 @@ pub struct Image {
 
 /// Byte dell'intestazione che inizia con `prefix`.
 pub fn head_length(prefix: &[u8; PREFIX]) -> Result<usize, ImageError> {
-    let (_, parts) = read_prefix(prefix).ok_or(ImageError::Format)?;
+    let (_, _, parts) = read_prefix(prefix).ok_or(ImageError::Format)?;
     let blocks = parts.iter().map(|count| *count as usize).sum::<usize>();
     if parts.contains(&0) || blocks > MAX_BLOCKS {
         return Err(ImageError::Format);
@@ -69,17 +87,19 @@ pub fn head_length(prefix: &[u8; PREFIX]) -> Result<usize, ImageError> {
 /// Versione dichiarata dall'intestazione che inizia con `prefix`, prima di controllarne la firma.
 pub fn declared_version(prefix: &[u8; PREFIX]) -> Result<Version, ImageError> {
     read_prefix(prefix)
-        .map(|(version, _)| version)
+        .map(|(_, version, _)| version)
         .ok_or(ImageError::Format)
 }
 
-fn read_prefix(prefix: &[u8; PREFIX]) -> Option<(Version, [u32; 2])> {
-    let numbers = prefix.strip_prefix(&MAGIC)?.as_chunks().0;
+fn read_prefix(prefix: &[u8; PREFIX]) -> Option<(Processor, Version, [u32; 2])> {
+    let (processor, numbers) = split_magic(prefix, magic)?;
+    let numbers = numbers.as_chunks().0;
     let [major, minor, patch, boot, volume] = *numbers else {
         return None;
     };
     let read = u32::from_le_bytes;
     Some((
+        processor,
         [read(major), read(minor), read(patch)],
         [read(boot), read(volume)],
     ))
@@ -92,12 +112,13 @@ impl Image {
         if head.len() != head_length(prefix)? {
             return Err(ImageError::Format);
         }
-        let (version, parts) = read_prefix(prefix).ok_or(ImageError::Format)?;
+        let (processor, version, parts) = read_prefix(prefix).ok_or(ImageError::Format)?;
         let (content, signature) = head.split_last_chunk().ok_or(ImageError::Format)?;
         if !key.verify(content, signature) {
             return Err(ImageError::Signature);
         }
         Ok(Self {
+            processor,
             version,
             parts,
             fingerprints: content[PREFIX..].as_chunks().0.to_vec(),
@@ -128,12 +149,17 @@ impl Image {
 }
 
 /// Crea un'immagine dal contenuto delle due partizioni, che si completano con zeri.
-pub fn build(version: Version, parts: [&[u8]; 2], key: &SecretKey) -> Result<Vec<u8>, ImageError> {
+pub fn build(
+    version: Version,
+    processor: Processor,
+    parts: [&[u8]; 2],
+    key: &SecretKey,
+) -> Result<Vec<u8>, ImageError> {
     let blocks = || parts.iter().flat_map(|part| part.chunks(BLOCK));
     if parts.iter().any(|part| part.is_empty()) || blocks().count() > MAX_BLOCKS {
         return Err(ImageError::Format);
     }
-    let mut data = Vec::from(MAGIC);
+    let mut data = Vec::from(magic(processor));
     let counts = parts.map(|part| part.len().div_ceil(BLOCK) as u32);
     for number in version.into_iter().chain(counts) {
         data.extend(number.to_le_bytes());

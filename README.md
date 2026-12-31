@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 366 voci, 8 sono complete, 301 funzionano solo in QEMU e 57 sono da fare.
+Su 366 voci, 8 sono complete, 302 funzionano solo in QEMU e 56 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -55,7 +55,7 @@ Su 366 voci, 8 sono complete, 301 funzionano solo in QEMU e 57 sono da fare.
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 44% | 0 | 15 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 18 | 4 | 8 | in corso |
 | 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
-| 18 | ARM64 | `███░░░░░░░` 36% | 0 | 8 | 3 | 4 | non iniziata |
+| 18 | ARM64 | `████░░░░░░` 40% | 0 | 9 | 2 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -108,7 +108,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; mancano l'installazione e la sospensione.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; manca la sospensione. L'installazione, gli aggiornamenti del sistema e l'avvio protetto funzionano su dischi virtuali, con chiavi di prova.
 
 ![Il desktop di NOVA OS su un computer ARM64 simulato: il menu dell'utente e una finestra Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-arm64.jpg)
 

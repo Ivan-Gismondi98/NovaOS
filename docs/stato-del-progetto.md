@@ -29,7 +29,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 15 | Installazione, riparazione e copie | 44% |
 | 16 | Browser e password | 40% |
 | 17 | AI facoltativa | 38% |
-| 18 | ARM64 | 36% |
+| 18 | ARM64 | 40% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
 
 Il 50% di una fase vuol dire che tutto funziona in QEMU e niente è ancora stato provato su un computer vero.
@@ -49,7 +49,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione che si può cambiare |
 | Installazione | Su disco, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
 | AI | NOVA Assistant apre applicazioni e impostazioni, cerca tra i documenti, propone di riordinare una cartella e passa le domande a un modello locale. Il modello risponde senza rete, e legge solo ciò che l'utente permette. Le applicazioni possono fargli domande, con un permesso. Spenta finché non la si accende. Consigli su risorse e sicurezza con regole fisse, senza modello |
-| ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi, programmi per Linux, pacchetti e kit per più processori |
+| ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi, programmi per Linux, pacchetti e kit per più processori, installazione, aggiornamenti e Secure Boot di prova |
 
 ## Lavoro non ancora in `main`
 
@@ -80,7 +80,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | Voce | Fase | Punti |
 |---|---|---:|
 | AI nel cloud | 17 | 0,46 |
-| ARM64: installazione, sospensione | 18 | 0,31 ciascuna |
+| ARM64: sospensione | 18 | 0,31 |
 | Gli altri permessi per sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |

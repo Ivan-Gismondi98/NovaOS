@@ -18,10 +18,6 @@ const INSTALLED_BYTES: u64 = 64 * 1024 * 1024;
 /// Volume con il solo programma che sceglie la versione.
 const SELECTOR_BYTES: u64 = 16 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
-/// Percorso che il firmware x86-64 cerca su un supporto senza voci di avvio registrate.
-const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
-/// Come sopra, per ARM64.
-const ARM64_BOOT_FILE: &str = "::/EFI/BOOT/BOOTAA64.EFI";
 /// Caricatore di una delle due versioni installate. Lo stesso percorso è in boot/nova-boot-selector.
 const SLOT_BOOT_FILE: &str = "::/nova/avvio.efi";
 /// Configurazione del caricatore. Lo stesso percorso è in boot/nova-boot-loader.
@@ -230,6 +226,7 @@ impl Builder {
                 Program::Uefi => builder.build(cargo::BUILD_UEFI)?,
                 Program::Arm64Kernel => {
                     builder.build(cargo::BUILD_ARM64)?;
+                    builder.build(cargo::BUILD_ARM64_UEFI)?;
                     limine::arm64_program(&builder.output_dir)?;
                 }
             }
@@ -254,7 +251,9 @@ impl Builder {
 
     /// Alcuni scenari provano proprio il caricatore di NOVA OS.
     fn loader(&self, scenario: &Scenario) -> Loader {
-        if scenario.devices.needs_nova_loader() {
+        if scenario.program == Program::Arm64Kernel {
+            Loader::Limine
+        } else if scenario.devices.needs_nova_loader() {
             Loader::Nova
         } else if scenario.devices.is_old() {
             Loader::Limine
@@ -300,55 +299,25 @@ impl Builder {
                 let program = self
                     .target_dir
                     .join("x86_64-unknown-uefi/debug/nova-uefi-app.efi");
-                write_image(&image, IMAGE_BYTES, &[(&program, BOOT_FILE)])?;
+                write_image(
+                    &image,
+                    IMAGE_BYTES,
+                    &[(&program, Architecture::X86_64.boot_file())],
+                )?;
             }
-            Program::Arm64Kernel => {
-                let programs = self
-                    .target_dir
-                    .join(Architecture::Arm64.system_target())
-                    .join("debug");
-                let kernel = programs.join("nova-kernel");
-                let program = programs.join("nova-test-program");
-                let manager = programs.join("nova-service-manager");
-                let loader = limine::arm64_program(&self.output_dir)?;
-                let config = image.with_extension("conf");
-                fs::write(&config, limine::config(&loader_config(scenario), None))?;
-                let module = image.with_extension("txt");
-                let mut files = vec![
-                    (loader.as_path(), ARM64_BOOT_FILE),
-                    (config.as_path(), LIMINE_FILE),
-                    (kernel.as_path(), KERNEL_FILE),
-                ];
-                if scenario.optional_data {
-                    fs::write(&module, MODULE)?;
-                    files.push((&module, MODULE_FILE));
-                }
-                if scenario.programs {
-                    files.push((&program, PROGRAM_FILE));
-                }
-                if uses_manager(scenario) {
-                    files.push((&manager, MANAGER_FILE));
-                }
-                let device_programs = device_files(scenario, &programs);
-                let system = programs.join("nova-system");
-                let mut size = INSTALLED_BYTES;
-                if scenario.devices != Devices::None {
-                    let files_to_add = device_programs.iter();
-                    files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
-                    size = IMAGE_BYTES;
-                }
-                if scenario.devices.has_system() {
-                    files.push((&system, SYSTEM_FILE));
-                }
-                write_smaller(&image, size, &files)?;
-            }
-            Program::Kernel => {
-                let programs = self.target_dir.join("x86_64-unknown-none/debug");
+            Program::Kernel | Program::Arm64Kernel => {
+                let architecture = scenario.program.architecture();
+                let boot_path = architecture.boot_file();
+                let programs = self.target_dir.join(architecture.system_target());
+                let programs = programs.join("debug");
                 let kernel = programs.join("nova-kernel");
                 let program = programs.join("nova-test-program");
                 let manager = programs.join("nova-service-manager");
                 let system = programs.join("nova-system");
-                let loader = self.loader_program(self.loader(scenario))?;
+                let loader = match architecture {
+                    Architecture::X86_64 => self.loader_program(self.loader(scenario))?,
+                    Architecture::Arm64 => limine::arm64_program(&self.output_dir)?,
+                };
                 let config = image.with_extension("conf");
                 let mut content = loader_config(scenario);
                 if self.is_for_debugger {
@@ -359,12 +328,13 @@ impl Builder {
                 let (boot_file, limine_file) = if is_installed {
                     let selector = self
                         .target_dir
-                        .join("x86_64-unknown-uefi/debug/nova-boot-selector.efi");
-                    let files = [(selector.as_path(), BOOT_FILE)];
+                        .join(architecture.uefi_target())
+                        .join("debug/nova-boot-selector.efi");
+                    let files = [(selector.as_path(), boot_path)];
                     write_image(&selector_path(&image), SELECTOR_BYTES, &files)?;
                     (SLOT_BOOT_FILE, SLOT_LIMINE_FILE)
                 } else {
-                    (BOOT_FILE, LIMINE_FILE)
+                    (boot_path, LIMINE_FILE)
                 };
                 let config_file = self.write_config(scenario, &config, &content, limine_file)?;
                 let mut files = vec![
@@ -414,7 +384,7 @@ impl Builder {
                     let config_file =
                         self.write_config(scenario, &config, &content, LIMINE_FILE)?;
                     let mut files = vec![
-                        (loader.as_path(), BOOT_FILE),
+                        (loader.as_path(), boot_path),
                         (config.as_path(), config_file),
                         (kernel.as_path(), KERNEL_FILE),
                     ];
@@ -426,7 +396,9 @@ impl Builder {
                     files.extend(medium.map(|(source, path, _)| (source.as_path(), *path)));
                     write_smaller(&medium_path(&image), INSTALLED_BYTES, &files)?;
                 }
-                let size = if is_installed {
+                let is_small = is_installed
+                    || architecture == Architecture::Arm64 && scenario.devices == Devices::None;
+                let size = if is_small {
                     INSTALLED_BYTES
                 } else {
                     IMAGE_BYTES
@@ -566,6 +538,8 @@ fn medium_programs(
 ) -> Result<Vec<(PathBuf, &'static str, &'static str)>, Error> {
     use nova_supervision::rescue::{GRAPHICS, MODULE, READER};
 
+    let architecture = scenario.program.architecture();
+
     let find = |(name, path, module)| (directory.join(name), path, module);
     let mut programs: Vec<_> = MEDIUM_PROGRAMS.map(find).into();
     if !scenario.devices.has_assistant() {
@@ -573,16 +547,20 @@ fn medium_programs(
         return Ok(programs);
     }
     programs.extend(WINDOW_PROGRAMS.map(find));
-    let mut others = std_library::programs(Architecture::X86_64)?.into_iter();
+    let mut others = std_library::programs(architecture)?.into_iter();
     let assistant = others.find(|(name, _)| *name == WINDOW_ASSISTANT);
     let (_, assistant) = assistant.ok_or("assistente non compilato")?;
     programs.push((assistant, ASSISTANT_FILE, MODULE));
     programs.push((
-        std_library::graphics_server(Architecture::X86_64),
+        std_library::graphics_server(architecture),
         GRAPHICS_FILE,
         GRAPHICS,
     ));
-    programs.push((std_library::medium_voice()?, READER_FILE, READER));
+    programs.push((
+        std_library::medium_voice(architecture)?,
+        READER_FILE,
+        READER,
+    ));
     Ok(programs)
 }
 

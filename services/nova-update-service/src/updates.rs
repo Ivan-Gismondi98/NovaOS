@@ -17,7 +17,7 @@ use nova_rt::ipc::{Channel, Handle};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, Rights};
 use nova_service::{Audit, Manager, Resources};
-use nova_system_image::{Error, ImageError, Refusal as Rule, Updater};
+use nova_system_image::{Error, ImageError, Processor, Refusal as Rule, Updater};
 use nova_update_protocol::{ADMINISTRATION, MEMORY, Refusal, Reply, Request, Versions};
 
 use crate::target::Partitions;
@@ -119,7 +119,7 @@ impl UpdateService {
         let key = read_key(Channel(folder))?;
         let partitions = Partitions::open([state, boot, volume])?;
         Ok(Self {
-            updater: Updater::new(partitions, key),
+            updater: Updater::new(partitions, key, Processor::OWN),
             installer: None,
             is_abandoned: false,
             next_id: 0,
@@ -297,6 +297,7 @@ fn refusal<T>(result: Result<T, Error<DiskError>>) -> Result<Result<T, Refusal>,
     Ok(Err(match rule {
         Rule::Image(ImageError::Signature) => Refusal::Signature,
         Rule::Image(ImageError::Format) | Rule::Content => Refusal::Image,
+        Rule::Processor(_) => Refusal::Processor,
         Rule::Older(version) => Refusal::Older(version),
         Rule::Size => Refusal::Size,
         Rule::Trial => Refusal::Trial,
