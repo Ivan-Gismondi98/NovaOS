@@ -16,6 +16,7 @@ mod setup;
 #[cfg(target_os = "nova")]
 mod system;
 mod text;
+mod unlock;
 mod view;
 
 pub use nova_install_plan as plan;

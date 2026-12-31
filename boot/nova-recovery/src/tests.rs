@@ -517,15 +517,17 @@ fn an_interrupted_copy_is_recognizable() {
     }
 }
 
-/// Per chi ripara, dati cifrati e dati rovinati si somigliano: scambiarli cancellerebbe tutto.
-#[test]
-fn encrypted_documents_are_left_alone() {
+const PHRASE: &[u8] = b"una frase abbastanza lunga";
+const RECOVERY: &str = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV";
+const MEMORY: u32 = 64;
+
+fn encrypted() -> Device {
     let mut next = 0_u8;
-    let mut device = installed_with(Some(nova_installer::Encryption {
-        phrase: b"una frase abbastanza lunga",
-        recovery: b"recupero",
+    installed_with(Some(nova_installer::Encryption {
+        phrase: PHRASE,
+        recovery: RECOVERY.as_bytes(),
         cost: Cost {
-            memory: 64,
+            memory: MEMORY,
             passes: 1,
         },
         random: &mut |data| {
@@ -535,7 +537,64 @@ fn encrypted_documents_are_left_alone() {
             }
             Ok(())
         },
-    }));
+    }))
+}
+
+#[test]
+fn the_right_phrase_opens_the_documents_to_repair_them() {
+    let mut device = encrypted();
+    let mut report = inspect(&mut device).unwrap();
+    let before = device.0.clone();
+    for (secret, error) in [
+        (&b"un'altra frase"[..], Error::WrongSecret),
+        (b"", Error::WrongSecret),
+    ] {
+        assert_eq!(unlock(&mut device, &mut report, secret, MEMORY), Err(error));
+    }
+    let refused = unlock(&mut device, &mut report, PHRASE, MEMORY - 1);
+    assert_eq!(refused, Err(Error::Memory));
+    assert!(report.is_locked() && !report.has_data);
+
+    let typed = RECOVERY.replace('-', "").to_lowercase();
+    for secret in [PHRASE, typed.as_bytes()] {
+        let mut report = report.clone();
+        assert_eq!(unlock(&mut device, &mut report, secret, MEMORY), Ok(()));
+        assert!(report.is_encrypted && !report.is_locked() && report.has_data);
+        assert_eq!(check_data(&mut device, &report).unwrap().total(), 0);
+        assert!(!alloc::format!("{report:?}").contains("Zeroizing"));
+    }
+    assert!(device.0 == before);
+
+    // La mappa dei blocchi usati, azzerata: si trova solo decifrando.
+    unlock(&mut device, &mut report, PHRASE, MEMORY).unwrap();
+    let partition = report.parts.data;
+    {
+        let mut area = Area::new(&mut device, partition);
+        let mut data = report.open_data(&mut area).unwrap();
+        let mut descriptors = [0; 4096];
+        data.read(8, &mut descriptors).unwrap();
+        let map = u32::from_le_bytes(*descriptors.first_chunk().unwrap());
+        data.write(u64::from(map) * 8, &[0; 4096]).unwrap();
+    }
+    assert!(check_data(&mut device, &report).unwrap().total() > 0);
+    let outcome = repair_data(&mut device, &report, || 1).unwrap();
+    assert!(outcome.left.is_clean());
+    assert_eq!(check_data(&mut device, &report).unwrap().total(), 0);
+
+    // Dopo una correzione non si chiede di nuovo la frase, e sul disco i dati restano cifrati.
+    let mut again = inspect(&mut device).unwrap();
+    assert!(again.is_locked());
+    again.keep_open(&mut device, &report);
+    assert!(!again.is_locked() && again.has_data);
+    // Un altro disco, con un'altra chiave.
+    device.write(partition.first, &[0; 64 * SECTOR]).unwrap();
+    assert!(check_data(&mut device, &report).is_err());
+}
+
+/// Per chi ripara, dati cifrati e dati rovinati si somigliano: scambiarli cancellerebbe tutto.
+#[test]
+fn encrypted_documents_are_left_alone() {
+    let mut device = encrypted();
     let mut first = [0; SECTOR];
     let data = inspect(&mut device).unwrap().parts.data;
     device.read(data.first, &mut first).unwrap();

@@ -6,10 +6,15 @@ pub(crate) mod vectors;
 use core::arch::{asm, naked_asm};
 
 use nova_rt::Call;
+use nova_rt::process::Outcome;
 
 use crate::behavior::Behavior;
 use crate::start;
 
+/// Dove i programmi per Linux cercano le librerie.
+pub(crate) const LIBRARIES: [&str; 2] = ["/lib64", "/lib/x86_64-linux-gnu"];
+/// Fine di una libreria eseguita come un programma: dove dovrebbe cominciare non ci sono istruzioni.
+pub(crate) const LIBRARY_OUTCOME: Outcome = Outcome::Exited(126);
 /// Numero dell'architettura nei file ELF.
 pub(crate) const MACHINE: u16 = 62;
 /// Istruzioni che escono con il codice 9.

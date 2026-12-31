@@ -8,14 +8,12 @@ use core::time::Duration;
 
 use nova_linux_abi::Errno;
 
+use super::arch::{EVENT, EVENT_DATA};
 use super::{HERE, Linux, MAX_PARTS, duration};
 use crate::files::{BROKEN, ENDED, Files, HUNG_UP, INPUT, MAX_FILES, OUTPUT, Source};
 use crate::polls::{Change, Poll};
 use crate::threads::is_past;
 use crate::timers::Timer;
-
-/// Byte di un evento di `epoll`, senza spazi tra i campi.
-const EVENT: usize = 12;
 
 impl Linux {
     /// Attesa in millisecondi, senza limite se negativa.
@@ -225,8 +223,8 @@ impl Linux {
         }
         let read = || {
             let bytes = self.memory.read(address, EVENT as u64)?;
-            let (options, data) = bytes.split_first_chunk().ok_or(Errno::Fault)?;
-            let data = data.first_chunk().ok_or(Errno::Fault)?;
+            let options = bytes.first_chunk().ok_or(Errno::Fault)?;
+            let data = bytes[EVENT_DATA..].first_chunk().ok_or(Errno::Fault)?;
             Ok((u32::from_le_bytes(*options), u64::from_le_bytes(*data)))
         };
         let change = match operation {
@@ -268,8 +266,10 @@ impl Linux {
         let mut data = Vec::new();
         for (events, value) in &ready {
             const KNOWN: u16 = INPUT | OUTPUT | BROKEN | HUNG_UP | ENDED;
-            data.extend((events & u32::from(KNOWN)).to_le_bytes());
-            data.extend(value.to_le_bytes());
+            let mut event = [0; EVENT];
+            event[..4].copy_from_slice(&(events & u32::from(KNOWN)).to_le_bytes());
+            event[EVENT_DATA..].copy_from_slice(&value.to_le_bytes());
+            data.extend(event);
         }
         self.memory
             .write(target, data.len() as u64)?

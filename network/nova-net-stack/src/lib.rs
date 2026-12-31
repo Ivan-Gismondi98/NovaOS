@@ -13,6 +13,7 @@
 extern crate alloc;
 
 mod link;
+mod pace;
 mod stack;
 #[cfg(test)]
 mod tests;

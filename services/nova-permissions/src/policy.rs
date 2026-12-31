@@ -68,10 +68,12 @@ pub enum Resource {
     Listening,
     /// Raggiungere i dispositivi della rete locale, come router e stampanti. Serve anche [`Self::Network`].
     LocalNetwork,
+    /// Fare domande al modello linguistico scelto dall'utente. Non dà accesso ai dati che il modello può leggere.
+    Intelligence,
 }
 
 impl Resource {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Documents,
         Self::DocumentChanges,
         Self::RemovableStorage,
@@ -88,6 +90,7 @@ impl Resource {
         Self::Background,
         Self::Listening,
         Self::LocalNetwork,
+        Self::Intelligence,
     ];
 
     #[must_use]
@@ -115,6 +118,7 @@ impl Resource {
             Self::Background => "Restare attiva senza finestre",
             Self::Listening => "Ricevere collegamenti da altri computer",
             Self::LocalNetwork => "Raggiungere i dispositivi vicini",
+            Self::Intelligence => "Fare domande all'intelligenza artificiale",
         }
     }
 
@@ -138,6 +142,7 @@ impl Resource {
             Self::Background => "secondo-piano",
             Self::Listening => "connessioni-in-ingresso",
             Self::LocalNetwork => "rete-locale",
+            Self::Intelligence => "intelligenza",
         }
     }
 
@@ -238,7 +243,8 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
             | Resource::Camera
             | Resource::Clipboard
             | Resource::Location
-            | Resource::Listening,
+            | Resource::Listening
+            | Resource::Intelligence,
             Profile::System | Profile::Standard,
         ) => Rule::Ask,
 
@@ -255,7 +261,8 @@ pub fn rule(profile: Profile, resource: Resource) -> Rule {
             | Resource::Clipboard
             | Resource::Location
             | Resource::Listening
-            | Resource::LocalNetwork,
+            | Resource::LocalNetwork
+            | Resource::Intelligence,
             Profile::Restricted,
         ) => Rule::AskEachSession,
 
@@ -327,7 +334,7 @@ mod tests {
             assert_eq!(Resource::from_byte(index as u8), Some(resource));
             assert_eq!(Resource::from_name(resource.name()), Some(resource));
         }
-        assert_eq!(Resource::from_byte(16), None);
+        assert_eq!(Resource::from_byte(17), None);
         assert_eq!(Resource::from_name("Rete"), None);
         for profile in Profile::ALL {
             assert_eq!(Profile::from_byte(profile as u8), Some(profile));
@@ -340,8 +347,8 @@ mod tests {
     fn sets_refuse_unknown_resources() {
         let all: Resources = Resource::ALL.into_iter().collect();
         assert_eq!(Resources::from_bits(all.bits()), Some(all));
-        assert_eq!(all.iter().count(), 16);
-        assert_eq!(Resources::from_bits(1 << 16), None);
+        assert_eq!(all.iter().count(), 17);
+        assert_eq!(Resources::from_bits(1 << 17), None);
         assert_eq!(Resources::from_bits(u32::MAX), None);
         assert!(Resources::default().is_empty());
     }

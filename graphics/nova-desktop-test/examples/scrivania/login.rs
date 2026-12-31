@@ -41,7 +41,7 @@ impl Accounts for Fake {
 
         let mut world = self.0.borrow_mut();
         let refusal = match request {
-            Request::OpenData { .. } => Refusal::Phrase,
+            Request::OpenData { .. } | Request::ChangePhrase { .. } => Refusal::Phrase,
             _ => Refusal::Wrong,
         };
         let is_right = match request {
@@ -57,6 +57,10 @@ impl Accounts for Fake {
             Request::OpenData { phrase } => {
                 let user = world.user.as_ref();
                 user.is_some_and(|user| user.1 == phrase)
+            }
+            Request::ChangePhrase { current, new } => {
+                let user = world.user.as_mut().filter(|user| user.1 == current);
+                user.map(|user| user.1 = new.into()).is_some()
             }
         };
         world.answer = Some(if is_right { Ok(()) } else { Err(refusal) });

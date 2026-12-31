@@ -13,7 +13,7 @@ use nova_fat::FatFileSystem;
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem};
 use nova_install_medium::MEDIUM_PARTITION;
 use nova_install_plan::{Content, EFI_SYSTEM, Mode, Plan, Sizes};
-use nova_installer::{Area, Data, Source};
+use nova_installer::{Area, Data, Encryption, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_vfs::{FileSystem, Kind, Name, Position};
 
@@ -50,7 +50,9 @@ const RESCUED: [&str; 2] = ["prova del recupero", "lettera.txt"];
 /// File di cui si perde il contenuto.
 const DAMAGED: &str = "rovinato.txt";
 const VERSION: [u32; 3] = [1, 0, 0];
-/// Chiave di recupero e utente dello scenario `installazione-cifrata`: gli stessi di `graphics/nova-desktop-test`.
+/// Frasi, prima e dopo il cambio, chiave di recupero e utente dello scenario `installazione-cifrata`: gli stessi di `graphics/nova-desktop-test`.
+const OLD_PHRASE: &str = "otto gatti sul tetto";
+const NEW_PHRASE: &str = "nove cani al sole";
 const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
 const USER: &str = "mario";
 
@@ -126,16 +128,29 @@ impl Release {
     }
 
     /// Esegue un piano già controllato.
-    pub(crate) fn install(&self, disk: &mut Image, plan: &Plan) -> Result<(), Error> {
+    /// Con `is_encrypted` i dati si aprono con le frasi delle prove.
+    pub(crate) fn install(
+        &self,
+        disk: &mut Image,
+        plan: &Plan,
+        is_encrypted: bool,
+    ) -> Result<(), Error> {
         let source = Source {
             efi: &self.selector,
             head: &self.head,
             key: &volume::system_key().public(),
         };
         let content = reader(&self.content);
+        let mut source_of_noise = File::open("/dev/urandom")?;
+        let mut random = |data: &mut [u8]| source_of_noise.read_exact(data).map_err(|_| DiskError);
         let data = Data {
             folders: &self.folders(),
-            encryption: None,
+            encryption: is_encrypted.then_some(Encryption {
+                phrase: OLD_PHRASE.as_bytes(),
+                recovery: RECOVERY.as_bytes(),
+                cost: encrypted::COST,
+                random: &mut random,
+            }),
         };
         nova_installer::install(disk, plan, &source, data, content, now, |_, _| ())
             .map_err(|error| format!("installazione non riuscita: {error:?}"))?;
@@ -214,7 +229,8 @@ pub(crate) fn create(
     if plan.steps().iter().any(|step| step.is_destructive()) {
         return Err("il piano cancella dei dati".into());
     }
-    release.install(&mut disk, &plan)?;
+    let is_encrypted = devices == Devices::Damaged(Medium::Encrypted);
+    release.install(&mut disk, &plan, is_encrypted)?;
     match devices {
         Devices::Repaired => repair(&mut disk, &release)?,
         Devices::Damaged(medium) => {
@@ -223,10 +239,10 @@ pub(crate) fn create(
             if medium == Medium::Disk {
                 add_files(&mut disk)?;
             } else {
-                add_letter(&mut disk)?;
+                change_data(&mut disk, is_encrypted, add_letter)?;
                 external::create_stick(directory, 0, (STICK_NAME, STICK), NOTE)?;
             }
-            damage_data(&mut disk)?;
+            change_data(&mut disk, is_encrypted, damage_data)?;
             damage(&mut disk)?;
         }
         _ => {}
@@ -322,15 +338,25 @@ const NOTE: (&str, &str) = ("nota.txt", "di qualcun altro\n");
 const STICK_NAME: &str = "COPIE";
 const STICK: u64 = 64 * MIB;
 
-fn add_letter(disk: &mut Image) -> Result<(), Error> {
-    let failed = |error| format!("documento non aggiunto: {error:?}");
+/// Una partizione dei dati, o ciò che contiene se è cifrata.
+fn change_data(
+    disk: &mut Image,
+    is_encrypted: bool,
+    change: impl FnOnce(&mut dyn Disk) -> Result<(), Error>,
+) -> Result<(), Error> {
     let report = nova_recovery::inspect(disk);
-    let data = report
-        .map_err(|error| format!("disco non riconosciuto: {error:?}"))?
-        .parts
-        .data;
-    let mut area = Area::new(disk, data);
-    let mut files = Ext4FileSystem::mount(&mut area, now).map_err(failed)?;
+    let report = report.map_err(|error| format!("disco non riconosciuto: {error:?}"))?;
+    let mut area = Area::new(disk, report.parts.data);
+    if is_encrypted {
+        change(&mut encrypted::decrypt(&mut area, OLD_PHRASE)?)
+    } else {
+        change(&mut &mut area)
+    }
+}
+
+fn add_letter(disk: &mut dyn Disk) -> Result<(), Error> {
+    let failed = |error| format!("documento non aggiunto: {error:?}");
+    let mut files = Ext4FileSystem::mount(Borrowed(disk), now).map_err(failed)?;
     let name = |name: &'static str| Name::new(name.as_bytes()).map_err(failed);
     let root = files.root();
     let homes = files.find(root, name(nova_recovery::HOMES)?);
@@ -464,20 +490,44 @@ pub(crate) fn check_rescued(directory: &Path) -> Result<(), Error> {
 }
 
 /// Cancella le mappe dello spazio libero dei dati: usandoli così, i file nuovi coprirebbero quelli esistenti.
-fn damage_data(disk: &mut Image) -> Result<(), Error> {
+fn damage_data(disk: &mut dyn Disk) -> Result<(), Error> {
     const BLOCK: usize = 4096;
-    let report = nova_recovery::inspect(disk);
-    let data = report
-        .map_err(|error| format!("disco non riconosciuto: {error:?}"))?
-        .parts
-        .data;
+    const SECTORS: u64 = (BLOCK / SECTOR) as u64;
     // Le posizioni delle due mappe stanno all'inizio del secondo blocco.
-    let content = content(disk, &data)?;
-    for map in content[BLOCK..BLOCK + 8].as_chunks().0 {
-        let sector = u64::from(u32::from_le_bytes(*map)) * (BLOCK / SECTOR) as u64;
-        write(disk, data.first + sector, &[0; BLOCK])?;
+    let mut block = [0; BLOCK];
+    disk.read(SECTORS, &mut block)
+        .map_err(|_| "dati non letti")?;
+    for map in block[..8].as_chunks().0 {
+        let sector = u64::from(u32::from_le_bytes(*map)) * SECTORS;
+        disk.write(sector, &[0; BLOCK])
+            .map_err(|_| "dati non scritti")?;
     }
     Ok(())
+}
+
+/// Un disco di qualunque tipo.
+struct Borrowed<'a>(&'a mut dyn Disk);
+
+impl Disk for Borrowed<'_> {
+    fn sectors(&self) -> u64 {
+        self.0.sectors()
+    }
+
+    fn is_read_only(&self) -> bool {
+        self.0.is_read_only()
+    }
+
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
+        self.0.read(sector, target)
+    }
+
+    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
+        self.0.write(sector, source)
+    }
+
+    fn flush(&mut self) -> Result<(), DiskError> {
+        self.0.flush()
+    }
 }
 
 /// Danneggia il disco e poi lo ricostruisce. I dati non devono cambiare.
@@ -561,6 +611,11 @@ pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
 /// ha fatto.
 pub(crate) fn check_encrypted(directory: &Path) -> Result<(), Error> {
     let data = check_system(directory, false)?;
+    for (phrase, is_valid) in [(OLD_PHRASE, false), (NEW_PHRASE, true)] {
+        if encrypted::is_opened_by(&data, phrase)? != is_valid {
+            return Err(format!("la frase «{phrase}» doveva essere valida: {is_valid}").into());
+        }
+    }
     encrypted::reveal(
         &data,
         RECOVERY,
@@ -568,6 +623,13 @@ pub(crate) fn check_encrypted(directory: &Path) -> Result<(), Error> {
     )?;
     volume::check_filesystem(&data)?;
     installed::check_operations(&data, &["NOVA sessione-terminata mario riuscita"])
+}
+
+/// Dopo la riparazione guidata i documenti sono ancora cifrati, a posto e con la stessa frase.
+pub(crate) fn check_mended(directory: &Path) -> Result<(), Error> {
+    let data = check_system(directory, true)?;
+    encrypted::reveal(&data, OLD_PHRASE, &[LETTER[1], "lost+found"])?;
+    volume::check_filesystem(&data)
 }
 
 /// Controlla tutto tranne i dati, di cui restituisce una copia.

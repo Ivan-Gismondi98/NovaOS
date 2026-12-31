@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `████░░░░░░` 40% fatto, 60% da fare.**
+**Totale: `████░░░░░░` 41% fatto, 59% da fare.**
 
-Su 365 voci, 8 sono complete, 294 funzionano solo in QEMU e 63 sono da fare.
+Su 364 voci, 8 sono complete, 296 funzionano solo in QEMU e 60 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 365 voci, 8 sono complete, 294 funzionano solo in QEMU e 63 sono da fare.
 | 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 44% | 0 | 16 | 2 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 47% | 0 | 17 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
@@ -53,9 +53,9 @@ Su 365 voci, 8 sono complete, 294 funzionano solo in QEMU e 63 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 18 | 4 | 8 | in corso |
-| 17 | AI facoltativa | `███░░░░░░░` 33% | 0 | 6 | 3 | 6 | non iniziata |
-| 18 | ARM64 | `██░░░░░░░░` 27% | 0 | 6 | 5 | 4 | non iniziata |
+| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
+| 17 | AI facoltativa | `███░░░░░░░` 38% | 0 | 7 | 2 | 6 | non iniziata |
+| 18 | ARM64 | `███░░░░░░░` 31% | 0 | 7 | 4 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -108,7 +108,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Nessun computer ARM64 vero è stato provato; mancano l'installazione, la sospensione e i programmi per Linux.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, ciascuno limitato alla memoria che gli serve, e il sistema completo si avvia fino al desktop, con impostazioni, file, terminale e rete. Si eseguono anche programmi per Linux ARM64 da riga di comando, come `bash` e `nano` di Ubuntu, senza modificarli. Nessun computer ARM64 vero è stato provato; mancano l'installazione e la sospensione.
 
 ![Il desktop di NOVA OS su un computer ARM64 simulato: il menu dell'utente e una finestra Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-arm64.jpg)
 
@@ -182,6 +182,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate, con server simulati.*
 
 - Con i nomi cifrati accesi, NOVA Browser [nasconde anche il nome del sito](docs/network/connessioni-cifrate.md#nome-del-sito-nascosto) che ogni connessione direbbe all'inizio. Vale solo per i siti che lo permettono, e l'indirizzo del server resta visibile. Provato in QEMU con siti simulati, cercando il nome in ogni pacchetto uscito.
+- Le connessioni con [computer lontani](docs/decisions/0402-connessioni-con-computer-lontani.md) si velocizzano da sole. In una rete simulata, 5 MB da un server a 100 millisecondi arrivano in 1,5 secondi invece di 16. Con siti veri non è ancora misurato.
 - Riconosce il cavo scollegato e ricollegato.
 - Può far passare il traffico da una [VPN WireGuard](docs/network/vpn-wireguard.md), cifrato da un programma separato. Se la VPN cade la rete si ferma e nessun dato esce in chiaro, nemmeno se un servizio si interrompe. Le chiavi restano cifrate con la password dell'utente, e ogni VPN va confermata da un amministratore. Provato in QEMU con un server simulato.
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
@@ -703,10 +704,15 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 - Si può installare anche senza vedere lo schermo: Ctrl+Sistema+Invio accende una voce italiana, che legge tutto ciò che verrà cancellato prima della conferma. Bastano i tasti.
 - Se vuoi, cifra documenti e applicazioni: a ogni accensione serve una frase, e una chiave di recupero si conserva su carta. È [sperimentale](docs/storage/volumi-cifrati.md) e all'inizio è spento.
+- La frase si cambia all'accensione. Se l'hai dimenticata basta la chiave di recupero. Anche il supporto di riparazione apre i documenti cifrati, per copiarli o correggerli.
 
 ![Installazione con i documenti cifrati: la chiave di recupero da copiare e la frase chiesta all'accensione](docs/design/prototipo/nova-os-cifratura.jpg)
 
 *Schermate reali in QEMU, affiancate. La chiave è di prova.*
+
+![Frase cambiata all'accensione e documenti cifrati aperti dal supporto di riparazione](docs/design/prototipo/nova-os-cifratura-cambio.jpg)
+
+*Cambio della frase e riparazione di un disco danneggiato, in QEMU.*
 
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.
@@ -746,7 +752,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Schermate reali in QEMU, affiancate. A sinistra Secure Boot è attivo, con chiavi di prova. Le operazioni dei giorni precedenti sono di prova.*
 
-- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca. Del disco spiega come capire se è cifrato: non lo riconosce ancora da sola. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
+- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca. Riconosce un disco cifrato. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
 
 - Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sette errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
@@ -829,6 +835,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - Il programma che esegue il modello rinuncia a file, rete e avvio di altri programmi prima della prima risposta. Poi controlla che ogni tentativo fallisca, altrimenti non risponde.
 - **NOVA Assistant** esegue comandi scritti in italiano: apre applicazioni e impostazioni e cerca tra i documenti, anche ad AI spenta. Le domande le passa al modello. Dalle risposte del modello non parte mai nulla: al massimo compare un pulsante.
 - «Riordina la cartella Viaggi» mostra **l'elenco esatto** degli spostamenti, per tipo o per mese. I file si spostano solo dopo la conferma, nulla si elimina, e «Annulla» li riporta dov'erano.
+- Un'applicazione creata con il [kit](docs/development/kit-applicazioni.md) può fare domande al modello, se l'utente lo permette. Non riceve i dati dell'utente, e le sue domande non si ricordano.
 - Quando si spegne, la memoria torna libera. Lo fa anche da solo, dopo due minuti senza domande.
 
 ![Impostazioni di NOVA OS: l'intelligenza artificiale accesa risponde a una domanda](docs/design/prototipo/nova-os-intelligenza.jpg)
@@ -842,6 +849,10 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 ![RustyFiles in NOVA OS: l'elenco di un riordino da confermare](docs/design/prototipo/nova-os-riordino.jpg)
 
 *Schermata reale in QEMU.*
+
+![Finestra «Domande» su NOVA OS, prima senza il permesso e poi con la risposta del modello](docs/development/kit-domande.jpg)
+
+*Schermata reale in QEMU: il modello `domanda` del kit, con il modello linguistico minuscolo delle prove.*
 
 **Consigli, anche con l'AI spenta:** RustyMonitor e RustySecurity dicono che cosa conviene fare quando la memoria manca, un'applicazione lavora senza sosta o qualcuno sbaglia molte password. Sono regole fisse, mostrano i numeri da cui vengono e non cambiano nulla da sole.
 

@@ -1,6 +1,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::mem;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
@@ -18,10 +19,9 @@ use smoltcp::wire::{
 
 use crate::Link;
 use crate::link::{Adapter, Buffers, ask_owner};
+use crate::pace::{MOST, Pace, START};
 use crate::tunnel::{Gate, Tunnel};
 
-/// Byte in attesa per direzione, per ogni connessione TCP.
-const TCP_BUFFER: usize = 32 * 1024;
 /// Byte e messaggi in attesa per direzione, per ogni porta UDP.
 const UDP_BUFFER: usize = 16 * 1024;
 const UDP_MESSAGES: usize = 16;
@@ -95,7 +95,20 @@ pub enum Refusal {
 
 /// Connessione TCP. Va restituita con [`Stack::close`] o [`Stack::abort`].
 #[derive(Debug)]
-pub struct Connection(SocketHandle);
+pub struct Connection {
+    handle: SocketHandle,
+    /// In arrivo e in uscita.
+    paces: [Cell<Pace>; 2],
+}
+
+impl Connection {
+    fn new(handle: SocketHandle) -> Self {
+        Self {
+            handle,
+            paces: Default::default(),
+        }
+    }
+}
 
 /// Porta TCP in ascolto. Va restituita con [`Stack::stop`].
 #[derive(Debug)]
@@ -142,6 +155,8 @@ pub struct Stack {
     /// Porte TCP in ascolto.
     listening: Vec<u16>,
     buffers: Box<Buffers>,
+    /// Byte che tutte le connessioni insieme possono occupare in più: vedere [`Self::share`].
+    shared: usize,
     /// Indirizzo della scheda.
     address: EthernetAddress,
     next_port: u16,
@@ -206,10 +221,17 @@ impl Stack {
             now,
             listening: Vec::new(),
             buffers,
+            shared: 0,
             address: EthernetAddress(address.0),
             next_port: FIRST_LOCAL_PORT
                 + u16::from_le_bytes([seed[0], seed[1]]) % (u16::MAX - FIRST_LOCAL_PORT),
         }
+    }
+
+    /// Dà `bytes` di memoria alle connessioni che ne hanno bisogno: con un computer lontano 32 KiB per direzione le
+    /// rendono lente. Senza, restano tutte così. Mentre una cresce ne serve per un momento un altro MiB.
+    pub fn share(&mut self, bytes: usize) {
+        self.shared = bytes;
     }
 
     /// Riceve, elabora e invia ciò che è pronto. `now` non torna mai indietro. Vero se è arrivato qualcosa,
@@ -769,7 +791,7 @@ impl Stack {
         socket
             .connect(self.interface.context(), IpEndpoint::from(remote), port)
             .map_err(|_| Refusal::Address)?;
-        Ok(Connection(self.sockets.add(socket)))
+        Ok(Connection::new(self.sockets.add(socket)))
     }
 
     /// Accetta connessioni alla porta indicata; con zero la sceglie il sistema. L'indirizzo dice soltanto da
@@ -824,9 +846,9 @@ impl Stack {
             self.check_room(1).ok()?;
             listener.waiting[index] = self.add_listening(listener.local);
             if is_accepted(listener.local.ip(), remote.ip()) {
-                return Some((Connection(handle), remote));
+                return Some((Connection::new(handle), remote));
             }
-            self.abort(Connection(handle));
+            self.abort(Connection::new(handle));
         }
         None
     }
@@ -835,19 +857,21 @@ impl Stack {
     pub fn stop(&mut self, listener: Listener) {
         self.listening.retain(|port| *port != listener.local.port());
         for handle in listener.waiting {
-            self.abort(Connection(handle));
+            self.abort(Connection::new(handle));
         }
     }
 
     #[must_use]
     pub fn state(&self, connection: &Connection) -> State {
-        self.sockets.get::<tcp::Socket<'_>>(connection.0).state()
+        self.sockets
+            .get::<tcp::Socket<'_>>(connection.handle)
+            .state()
     }
 
     /// Indirizzo locale e remoto, finché la connessione esiste.
     #[must_use]
     pub fn addresses(&self, connection: &Connection) -> Option<[SocketAddr; 2]> {
-        let socket = self.sockets.get::<tcp::Socket<'_>>(connection.0);
+        let socket = self.sockets.get::<tcp::Socket<'_>>(connection.handle);
         let local = socket.local_endpoint()?;
         let remote = socket.remote_endpoint()?;
         Some([local.into(), remote.into()])
@@ -855,11 +879,36 @@ impl Stack {
 
     /// Accoda dati da inviare e ne restituisce la quantità accettata, zero se non c'è posto.
     pub fn send(&mut self, connection: &Connection, data: &[u8]) -> Result<usize, Refusal> {
-        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.0);
-        match socket.state() {
-            State::SynSent | State::SynReceived => Ok(0),
-            _ => socket.send_slice(data).map_err(|_| Refusal::Closed),
+        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.handle);
+        if matches!(socket.state(), State::SynSent | State::SynReceived) {
+            return Ok(0);
         }
+        let count = socket.send_slice(data).map_err(|_| Refusal::Closed)?;
+        let trip = socket.round_trip().unwrap_or_default();
+        let old = socket.send_capacity();
+        let mut pace = connection.paces[1].get();
+        let wanted = pace.pass(count, self.now, trip.into(), old);
+        connection.paces[1].set(pace);
+        if let Some(wanted) = wanted
+            && self.can_grow(wanted - old)
+        {
+            self.sockets
+                .get_mut::<tcp::Socket<'_>>(connection.handle)
+                .grow_send_buffer(wanted);
+        }
+        Ok(count)
+    }
+
+    /// Vero se resta posto per questi altri byte. Finito il posto le connessioni restano come sono: nessuna si ferma.
+    fn can_grow(&self, more: usize) -> bool {
+        let sockets = self.sockets.iter();
+        let grown = sockets.map(|(_, socket)| match socket {
+            smoltcp::socket::Socket::Tcp(socket) => {
+                socket.send_capacity() + socket.recv_capacity() - 2 * START
+            }
+            _ => 0,
+        });
+        grown.sum::<usize>() + more <= self.shared
     }
 
     /// Copia i dati ricevuti e ne restituisce la quantità, zero se non ce ne sono ancora.
@@ -870,44 +919,57 @@ impl Stack {
         connection: &Connection,
         target: &mut [u8],
     ) -> Result<usize, Refusal> {
-        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.0);
-        match socket.state() {
-            State::SynSent | State::SynReceived => Ok(0),
-            _ => socket.recv_slice(target).map_err(|error| match error {
-                tcp::RecvError::Finished => Refusal::Ended,
-                tcp::RecvError::InvalidState => Refusal::Closed,
-            }),
+        let socket = self.sockets.get_mut::<tcp::Socket<'_>>(connection.handle);
+        if matches!(socket.state(), State::SynSent | State::SynReceived) {
+            return Ok(0);
         }
+        let count = socket.recv_slice(target).map_err(|error| match error {
+            tcp::RecvError::Finished => Refusal::Ended,
+            tcp::RecvError::InvalidState => Refusal::Closed,
+        })?;
+        let trip = socket.round_trip().unwrap_or_default();
+        let old = socket.recv_capacity();
+        let mut pace = connection.paces[0].get();
+        let wanted = pace.pass(count, self.now, trip.into(), old);
+        connection.paces[0].set(pace);
+        if let Some(wanted) = wanted
+            && self.can_grow(wanted - old)
+        {
+            self.sockets
+                .get_mut::<tcp::Socket<'_>>(connection.handle)
+                .grow_recv_buffer(wanted);
+        }
+        Ok(count)
     }
 
     /// Con `true` i dati partono subito, anche se pochi. Altrimenti, finché i precedenti non sono
     /// confermati, si attende di riempire un pacchetto.
     pub fn set_prompt(&mut self, connection: &Connection, is_prompt: bool) {
         self.sockets
-            .get_mut::<tcp::Socket<'_>>(connection.0)
+            .get_mut::<tcp::Socket<'_>>(connection.handle)
             .set_nagle_enabled(!is_prompt);
     }
 
     /// Conclude l'invio: l'altra parte riceve i dati rimasti e poi la fine. Si può ancora ricevere.
     pub fn finish(&mut self, connection: &Connection) {
         self.sockets
-            .get_mut::<tcp::Socket<'_>>(connection.0)
+            .get_mut::<tcp::Socket<'_>>(connection.handle)
             .close();
     }
 
     /// Chiude la connessione dopo aver inviato i dati rimasti.
     pub fn close(&mut self, connection: Connection) {
         self.finish(&connection);
-        self.closing.push((connection.0, self.now + CLOSING));
+        self.closing.push((connection.handle, self.now + CLOSING));
     }
 
     /// Interrompe la connessione e lo comunica all'altra parte.
     pub fn abort(&mut self, connection: Connection) {
         self.sockets
-            .get_mut::<tcp::Socket<'_>>(connection.0)
+            .get_mut::<tcp::Socket<'_>>(connection.handle)
             .abort();
         // Resta fino alla prossima chiamata a `poll`, che invia l'avviso.
-        self.closing.push((connection.0, self.now + CLOSING));
+        self.closing.push((connection.handle, self.now + CLOSING));
     }
 
     /// Apre una porta UDP; con zero la sceglie il sistema. L'indirizzo ha lo stesso significato che in
@@ -1100,8 +1162,9 @@ fn is_destination(address: IpAddr) -> bool {
 }
 
 fn new_tcp() -> tcp::Socket<'static> {
-    let buffer = || tcp::SocketBuffer::new(vec![0; TCP_BUFFER]);
+    let buffer = || tcp::SocketBuffer::new(vec![0; START]);
     let mut socket = tcp::Socket::new(buffer(), buffer());
+    socket.set_recv_limit(MOST);
     socket.set_congestion_control(CongestionControl::Reno);
     socket.set_timeout(Some(SILENCE));
     socket

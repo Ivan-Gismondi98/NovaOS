@@ -141,7 +141,7 @@ Peso 3, conclusa.
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - QEMU, `installazione-cifrata`: documenti cifrati, aperti con una frase a ogni accensione
-- da fare: cambio della frase e riparazione dei documenti cifrati
+- QEMU, `riparazione-cifrata`: cambio della frase e riparazione dei documenti cifrati (il cambio in `installazione-cifrata`)
 - da fare: revisione esperta della cifratura del disco
 - QEMU, `recupero`: controllo completo di un filesystem ext4 danneggiato e riparazione che non elimina nulla
 - QEMU, `recupero`: elenco dei file che un disco danneggiato farebbe perdere
@@ -455,7 +455,7 @@ Peso 6, non iniziata.
 - QEMU, `intelligenza`: permessi e riservatezza dell'AI
 - QEMU, `riordino`: automazioni
 - da fare: AI nel cloud, facoltativa
-- da fare: strumenti per sviluppatori
+- QEMU, `kit`: strumenti per sviluppatori
 - da fare: edizione AI Integrated
 
 ## Fase 18: ARM64
@@ -468,7 +468,7 @@ Peso 4, non iniziata.
 - da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
 - QEMU, `arm64-driver`: driver
 - QEMU, `arm64-iommu`: isolamento dei dispositivi con SMMU
-- da fare: programmi per Linux su ARM64
+- QEMU, `arm64-linux-pacchetti`: programmi per Linux su ARM64
 - QEMU, `arm64-sistema`: sistema completo in emulazione
 - da fare: installazione, aggiornamenti e Secure Boot su ARM64
 - da fare: applicazioni e kit di sviluppo per più architetture

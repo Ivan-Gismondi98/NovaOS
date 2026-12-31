@@ -40,11 +40,12 @@ Lo schermo è sempre bloccato: il servizio grafico mostra soltanto l'assistente.
 Dalla stessa finestra si rimette in funzione un'installazione che non si avvia, con le correzioni descritte in [Riparazione](riparazione.md):
 
 1. **Scelta del disco.** Si possono scegliere solo quelli su cui si riconosce NOVA OS.
-2. **Situazione.** Quale versione si avvia e se i documenti si aprono. Sotto ci sono soltanto le operazioni possibili in quel momento: se la tabella delle partizioni è danneggiata si corregge prima quella. I documenti si possono copiare in ogni caso.
+2. **Situazione.** Quale versione si avvia e se i documenti si aprono. Sotto ci sono soltanto le operazioni possibili in quel momento: se la tabella delle partizioni è danneggiata si corregge prima quella. I documenti si possono copiare in ogni caso, dopo aver scritto la frase se sono cifrati.
 3. **Conferma.** Ogni correzione dice che cosa cambia e che cosa resta. Parte solo dopo la conferma, una alla volta, e poi il disco viene esaminato di nuovo.
 
 | Operazione | Che cosa scrive |
 |---|---|
+| Apri i documenti cifrati | Nulla. Serve la frase, o la chiave di recupero, e poi si possono copiare e controllare |
 | Copia i documenti | Nulla su questo disco. Li [copia su un disco USB](#copiare-i-documenti) |
 | Correggi la tabella delle partizioni | La prima copia, dalla seconda |
 | Controlla i documenti | Nulla. Se i problemi si correggono senza perdite, propone di farlo |
@@ -64,7 +65,7 @@ Conviene farlo prima di riparare: il disco si legge soltanto, e non importa quan
 - Se il disco USB viene tolto prima, la cartella si chiama ancora «Documenti di NOVA OS (incompleto)». La copia si può ripetere, e la nuova cartella ha un numero.
 - Applicazioni e impostazioni del computer non si copiano. I file che hanno perso il nome sì, qualunque cosa siano.
 - Se manca lo spazio si copia ciò che ci sta, e il programma lo dice.
-- **I documenti copiati non sono protetti da una password,** come non lo sono sul disco del computer.
+- **I documenti copiati non sono protetti da una password,** nemmeno se sul disco del computer erano cifrati.
 
 ## Lettore dello schermo
 
@@ -107,8 +108,9 @@ In QEMU, con il disco prima del supporto nell'ordine di avvio:
 - `supporto`: il disco è vuoto, quindi parte il supporto. L'assistente installa NOVA OS e il computer si riavvia, questa volta dal disco.
 - `installazione-guidata`: una persona usa mouse e tastiera. Un disco è troppo piccolo, l'altro contiene un'altra partizione: prima sceglie di conservarla, poi torna indietro e la cancella. Prima della conferma il servizio grafico si interrompe e riparte. Il computer si riavvia dal disco, e l'altro disco è ancora vuoto.
 - `installazione-voce`: come sopra, con la sola tastiera e il lettore dello schermo. La scheda audio registra le frasi, che si confrontano con quelle attese.
-- `installazione-cifrata`: una persona cifra i documenti, sbaglia una volta la frase e la chiave di recupero, installa e riavvia. Il computer chiede la frase, ne rifiuta una sbagliata e lascia creare il primo utente. Sul disco non si legge nulla dei dati, che si aprono con la chiave di recupero.
+- `installazione-cifrata`: una persona cifra i documenti, sbaglia una volta la frase e la chiave di recupero, installa e riavvia. Il computer chiede la frase, ne rifiuta una sbagliata, la cambia e lascia creare il primo utente. Sul disco non si legge nulla dei dati, che si aprono con la frase nuova e con la chiave di recupero, non più con la frase vecchia.
 - `riparazione-guidata`: il disco ha perso tabella, stato, programma di scelta, sistema e la mappa dello spazio libero dei dati. Una persona copia i documenti su una chiavetta, corregge la tabella, controlla e corregge i documenti, poi reinstalla. Il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto, e l'altro disco è ancora vuoto. Sulla chiavetta ci sono il documento, il rapporto e il file che c'era prima.
+- `riparazione-cifrata`: come `riparazione-guidata`, con i documenti cifrati. Una persona sbaglia la frase, poi scrive la chiave di recupero. Alla fine i documenti sono corretti, ancora cifrati e con la stessa frase.
 - `supporto-usb`: come `supporto`, da una chiavetta. Un'altra chiavetta collegata non viene usata.
 - `recupero`: il disco ha perso tabella, stato, programma di scelta e sistema, e le mappe dello spazio libero dei dati. L'assistente lo ripara e il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto.
 
@@ -116,7 +118,6 @@ In QEMU, con il disco prima del supporto nell'ordine di avvio:
 
 - Il lettore dello schermo va acceso con la sua scorciatoia: nessun suono avvisa che il computer è pronto. Una schermata con moltissime partizioni si legge solo in parte. Non è mai stato provato da chi ne ha bisogno, né su un computer fisico.
 - I documenti si copiano tutti insieme e soltanto su un disco USB. Una copia iniziata non si può fermare, se non togliendo il disco USB. Le date dei file non si conservano.
-- I documenti cifrati non si controllano né si copiano da qui: si può solo reinstallare il sistema, che li conserva.
 - Con uno schermo più piccolo di 800x600 punti il pannello non entra.
 - Il supporto è stato usato solo come disco simulato: su una chiavetta vera non è mai stato scritto.
 - NOVA OS non si installa su un disco USB.

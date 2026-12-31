@@ -14,6 +14,11 @@ use super::{Context, disable_interrupts, read_register};
 
 /// Numero dell'istruzione `svc` con cui un programma chiama il kernel. Lo indica anche `nova-abi`.
 pub(super) const SYSTEM_CALL: u16 = 0x80;
+/// Numero dell'istruzione `svc` che riprende un programma da un punto qualsiasi, vedere [`resumption`]. Lo indica anche
+/// `nova-abi`.
+pub(super) const RESUME: u16 = 0x81;
+/// Numero dell'istruzione `svc` con cui i programmi per Linux chiamano il loro kernel.
+pub(super) const FOREIGN_CALL: u16 = 0;
 
 /// Chiamata di un programma: numero e argomenti, tutti da verificare.
 #[derive(Clone, Copy, Debug)]
@@ -22,10 +27,11 @@ pub struct SystemCall {
     pub arguments: [u64; 3],
 }
 
-/// Istruzione `svc #0`, con cui i programmi per Linux chiamano il loro kernel.
-pub const FAST_CALL: [u8; 4] = [0x01, 0x00, 0x00, 0xd4];
+/// Come riconoscere tra le istruzioni non valide quella con cui i programmi per Linux chiamano il loro kernel. Non serve:
+/// `svc` ha un numero, che il processore comunica.
+pub const FOREIGN_CALL_BYTES: Option<[u8; 2]> = None;
 
-/// Dove prosegue un programma dopo un'istruzione [`FAST_CALL`].
+/// Dove prosegue un programma che ha chiamato il kernel di un altro sistema.
 #[derive(Clone, Copy, Debug)]
 pub struct Redirection {
     pub entry: u64,
@@ -33,11 +39,10 @@ pub struct Redirection {
 }
 
 impl Redirection {
-    /// Sempre `None`: proseguire altrove senza perdere alcun registro richiede su ARM64 un meccanismo diverso da quello
-    /// di x86-64, che manca ancora. Un programma che esegue [`FAST_CALL`] viene chiuso.
+    /// `None` se gli indirizzi non appartengono ai programmi.
     #[must_use]
-    pub fn new(_entry: u64, _stack: u64) -> Option<Self> {
-        None
+    pub fn new(entry: u64, stack: u64) -> Option<Self> {
+        (entry < USER_END && stack < USER_END).then_some(Self { entry, stack })
     }
 }
 
@@ -59,21 +64,31 @@ impl Position {
 }
 
 type OnReturn = fn(Option<Position>) -> Option<Redirection>;
+type OnForeign = fn(Position) -> Option<Redirection>;
+type OnResume = fn(u64) -> Option<Position>;
 
 static ON_CALL: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 static ON_RETURN: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+static ON_FOREIGN: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+static ON_RESUME: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
 /// Registra le funzioni del kernel.
 ///
 /// `on_call` riceve ogni chiamata, con gli interrupt disabilitati, e ne restituisce il risultato.
 /// `on_return` viene chiamata prima di tornare a un programma. Dopo un interrupt riceve anche il punto in cui
-/// riprende.
-/// La terza funzione riguarda [`FAST_CALL`] e non serve finché non esiste alcuna [`Redirection`].
+/// riprende, e può farlo proseguire altrove senza cambiare gli altri registri.
+/// `on_foreign` riceve la posizione da cui riprenderebbe un programma dopo una chiamata per Linux, e può farlo proseguire
+/// altrove.
+/// `on_resume` legge dall'indirizzo indicato la posizione da cui un programma vuole riprendere. `None` se non si può
+/// leggere.
 pub fn set_user_handlers(
     on_call: fn(SystemCall) -> u64,
     on_return: OnReturn,
-    _on_invalid: fn(u64) -> Option<Redirection>,
+    on_foreign: OnForeign,
+    on_resume: OnResume,
 ) {
+    ON_FOREIGN.store(on_foreign as *mut (), Ordering::Relaxed);
+    ON_RESUME.store(on_resume as *mut (), Ordering::Relaxed);
     ON_CALL.store(on_call as *mut (), Ordering::Relaxed);
     ON_RETURN.store(on_return as *mut (), Ordering::Relaxed);
 }
@@ -86,19 +101,47 @@ pub(super) fn system_call(number: u64, arguments: [u64; 3]) -> u64 {
     let result = handler(SystemCall { number, arguments });
     // Il ritorno ripristina i registri: un interrupt nel mezzo non deve trovarli a metà.
     let _ = disable_interrupts();
-    before_return(None);
+    let _ = before_return(None);
     result
 }
 
-pub(super) fn before_return(position: Option<Position>) {
+/// Dove prosegue un programma che ha chiamato il kernel di Linux.
+pub(super) fn redirection(position: Position) -> Option<Redirection> {
+    let handler = ON_FOREIGN.load(Ordering::Relaxed);
+    if handler.is_null() {
+        return None;
+    }
+    // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
+    let handler = unsafe { mem::transmute::<*mut (), OnForeign>(handler) };
+    handler(position)
+}
+
+/// Dove prosegue un programma che ha eseguito `svc` con il numero [`RESUME`]: lo indicano tre parole in cima al suo
+/// stack. Tutti gli altri registri restano come sono.
+///
+/// Su x86-64 un programma può farlo da sé. Su ARM64 ogni salto occupa un registro.
+pub(super) fn resumption(stack: u64) -> Option<Position> {
+    /// Risultati dei confronti: il resto dello stato del processore non riguarda i programmi.
+    const CONDITIONS: u64 = 0xf << 28;
+    let handler = ON_RESUME.load(Ordering::Relaxed);
+    if handler.is_null() {
+        return None;
+    }
+    // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
+    let handler = unsafe { mem::transmute::<*mut (), OnResume>(handler) };
+    let mut position = handler(stack)?;
+    position.flags &= CONDITIONS;
+    Some(position)
+}
+
+pub(super) fn before_return(position: Option<Position>) -> Option<Redirection> {
     let handler = ON_RETURN.load(Ordering::Relaxed);
     if handler.is_null() {
-        return;
+        return None;
     }
     // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
     let handler = unsafe { mem::transmute::<*mut (), OnReturn>(handler) };
-    let redirection = handler(position);
-    assert!(redirection.is_none(), "destinazione non prevista");
+    handler(position)
 }
 
 /// Prepara il processore corrente a eseguire il programma del thread che sta per riprendere. `thread_pointer` è
@@ -111,7 +154,15 @@ pub(super) fn before_return(position: Option<Position>) {
 /// `saved` deve venire dalla chiamata a [`run_user`] di quel thread, ancora in corso. Gli interrupt
 /// devono essere disabilitati.
 pub unsafe fn set_user_stack(_saved: &Context, thread_pointer: u64) {
-    set_thread_pointer(thread_pointer);
+    // SAFETY: vedere `set_thread_pointer`. Un programma può averci scritto qualunque valore, che riguarda solo lui.
+    unsafe { asm!("msr tpidr_el0, {}", in(reg) thread_pointer, options(nostack, preserves_flags)) };
+}
+
+/// L'indirizzo dei dati del thread il cui programma è in esecuzione su questo processore. `known` è l'ultimo stabilito
+/// dal kernel: qui il programma lo può cambiare da sé.
+#[must_use]
+pub fn thread_pointer(_known: u64) -> u64 {
+    read_register!("tpidr_el0")
 }
 
 /// Primo indirizzo che un programma non può usare.

@@ -55,6 +55,7 @@ mod sound;
 mod std_library;
 mod suspension;
 mod timing;
+mod ubuntu;
 mod usb;
 mod vm;
 mod volume;

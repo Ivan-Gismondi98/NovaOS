@@ -171,10 +171,12 @@ fn vendor(kit: &Kit) -> Result<(), Error> {
 pub(crate) const COUNTER: &str = "contatore";
 pub(crate) const RECORDER: &str = "registratore";
 const COLORS: &str = "colori";
-const EXAMPLES: [(&str, &str); 3] = [
+const QUESTIONS: &str = "domande";
+const EXAMPLES: [(&str, &str); 4] = [
     (COUNTER, "finestra"),
     (RECORDER, "suono"),
     (COLORS, "schermo"),
+    (QUESTIONS, "domanda"),
 ];
 
 /// Fa ciò che farebbe chi riceve il kit: crea dei progetti dai modelli, ne esegue le prove e li impacchetta in `output`,
@@ -275,7 +277,22 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
         }
         thread::sleep(Duration::from_millis(50));
     }
-    close(&mut user, 6)
+    close(&mut user, 6)?;
+    // Le domande, prima senza il permesso. La prima parte della finestra è il campo.
+    for (number, result) in [
+        (
+            7,
+            "Consenti di usare l'intelligenza artificiale nelle Impostazioni",
+        ),
+        (8, "Risposta completa. Può contenere errori"),
+    ] {
+        open(&mut user, number)?;
+        change(&mut user, "c")?;
+        change(&mut user, "ret")?;
+        user.wait(result)?;
+        close(&mut user, number)?;
+    }
+    Ok(())
 }
 
 /// Attende una finestra e ne sceglie il primo pulsante.
@@ -303,7 +320,7 @@ fn close(user: &mut User<'_>, number: usize) -> Result<(), Error> {
     save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
     let closed = user.keys(&["alt", "f4"]);
     // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
-    if number < 6 {
+    if number < 8 {
         closed?;
     }
     user.wait_count("Applicazione del kit chiusa", number)

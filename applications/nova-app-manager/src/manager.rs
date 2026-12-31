@@ -186,7 +186,10 @@ impl Asker {
             Self::Files => {
                 matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
             }
-            Self::Security => matches!(request, Request::GetNetwork | Request::GetSecureBoot),
+            Self::Security => matches!(
+                request,
+                Request::GetNetwork | Request::GetSecureBoot | Request::GetEncryption
+            ),
             Self::Intelligence => matches!(
                 request,
                 Request::GetRunning(_)
@@ -756,6 +759,7 @@ impl Manager {
                 let device = controls::sound_device(&self.channels, index);
                 Ok(Reply::SoundDevice(device))
             }
+            Request::GetEncryption => Ok(Reply::Encryption(self.channels.has_encrypted_data())),
             Request::GetSecureBoot => Ok(Reply::SecureBoot(self.channels.secure_boot())),
             Request::CanSuspend if self.channels.can_suspend() => Ok(Reply::Done),
             Request::CanSuspend => Err(Refusal::Unavailable),
@@ -900,8 +904,17 @@ impl Manager {
         if let Some(packages) = self.channels.packages.as_ref().filter(|_| uses_fonts) {
             self.fonts.refresh(packages);
         }
+        // Un programma per Linux, o la shell, non saprebbe usarla.
+        let can_ask_model = allowed.contains(Resource::Intelligence)
+            && !is_linux
+            && !manifest.uses_terminal
+            && !is_settings
+            && !is_assistant;
         let mut requests = None;
         let command = command.and_then(|mut command| {
+            if can_ask_model {
+                self.give_intelligence(&mut command, Client::Application);
+            }
             if uses_fonts {
                 self.fonts.give(&mut command);
             }
@@ -968,7 +981,7 @@ impl Manager {
             has_documents,
             requests,
             is_single,
-            uses_intelligence: is_settings || is_assistant,
+            uses_intelligence: is_settings || is_assistant || can_ask_model,
             is_stopped: false,
         });
         Ok(id)

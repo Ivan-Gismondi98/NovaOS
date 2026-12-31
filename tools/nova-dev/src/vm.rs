@@ -89,12 +89,12 @@ pub(crate) fn boot(
         Devices::EncryptedVolume => encrypted::create(&work_dir.0)?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs(architecture)?)?,
         Devices::Shell => volume::create_shell(&work_dir.0, &std_library::programs(architecture)?)?,
-        Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
+        Devices::Linux => volume::create(&work_dir.0, &linux::programs(architecture)?)?,
         Devices::LinuxTerminal => {
-            volume::create(&work_dir.0, &linux::terminal_programs()?)?;
+            volume::create(&work_dir.0, &linux::terminal_programs(architecture)?)?;
         }
         Devices::LinuxNetwork => {
-            volume::create(&work_dir.0, &linux::programs()?)?;
+            volume::create(&work_dir.0, &linux::programs(architecture)?)?;
             network::start(&work_dir.0, true)?;
         }
         Devices::Graphics => {
@@ -353,6 +353,9 @@ pub(crate) fn boot(
                 Devices::Damaged(Medium::Window) => {
                     desktop::prepare(&work_dir.0, Script::Repair)?;
                 }
+                Devices::Damaged(Medium::Encrypted) => {
+                    desktop::prepare(&work_dir.0, Script::EncryptedRepair)?;
+                }
                 _ => {}
             }
         }
@@ -376,7 +379,7 @@ pub(crate) fn boot(
             volume::create_linux_applications(
                 &work_dir.0,
                 &std_library::programs(architecture)?,
-                &linux::programs()?,
+                &linux::programs(architecture)?,
                 architecture,
             )?;
             network::start(&work_dir.0, true)?;
@@ -385,7 +388,7 @@ pub(crate) fn boot(
             volume::create_linux_tools(
                 &work_dir.0,
                 &std_library::programs(architecture)?,
-                &linux::programs()?,
+                &linux::programs(architecture)?,
                 script,
                 has_sound(scenario.devices),
                 architecture,
@@ -497,6 +500,7 @@ pub(crate) fn boot(
         Devices::Blank(Medium::Voice) => Some(desktop::check_spoken_setup),
         Devices::Blank(Medium::Encrypted) => Some(desktop::check_encrypted_setup),
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
+        Devices::Damaged(Medium::Encrypted) => Some(desktop::check_encrypted_repair),
         Devices::Preferences => Some(preferences::check),
         Devices::Kit => Some(sdk::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
@@ -536,6 +540,7 @@ pub(crate) fn boot(
         Devices::Blank(Medium::Voice) => 120,
         // Ogni frase si prova con un calcolo reso lento apposta, e qui lo è ancora di più.
         Devices::Blank(Medium::Encrypted) => 240,
+        Devices::Damaged(Medium::Encrypted) => 60,
         _ => 0,
     };
     // Lo stesso lavoro dura di più nell'emulazione di ARM64.
@@ -698,8 +703,12 @@ pub(crate) fn boot(
         Devices::Slots(second) => installed::check(&work_dir.0, second)?,
         Devices::Installed(_) | Devices::Repaired => installation::check(&work_dir.0, true)?,
         Devices::Damaged(medium) => {
-            installation::check(&work_dir.0, true)?;
-            if medium == Medium::Window {
+            if medium == Medium::Encrypted {
+                installation::check_mended(&work_dir.0)?;
+            } else {
+                installation::check(&work_dir.0, true)?;
+            }
+            if scenario.devices.has_assistant() {
                 installation::check_untouched(&work_dir.0)?;
                 installation::check_saved(&work_dir.0)?;
             } else {
@@ -1687,7 +1696,9 @@ fn device_args(
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
-            | Devices::Damaged(Medium::Window) => &["keyboard", "mouse", "multitouch"],
+            | Devices::Damaged(Medium::Window | Medium::Encrypted) => {
+                &["keyboard", "mouse", "multitouch"]
+            }
             _ => &["keyboard", "mouse"],
         };
         if devices == Devices::UsbInteraction {
@@ -1722,7 +1733,10 @@ fn device_args(
             let devices = [external::DEVICES[0], external::UNREADABLE];
             add_usb(&mut add, port(13), 13, &devices);
         }
-        if devices == Devices::Damaged(Medium::Window) {
+        if matches!(
+            devices,
+            Devices::Damaged(Medium::Window | Medium::Encrypted)
+        ) {
             add_external_disks(&mut add, directory, 1)?;
             add_usb(&mut add, port(13), 13, &external::DEVICES);
         }

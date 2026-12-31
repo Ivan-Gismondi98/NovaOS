@@ -366,7 +366,7 @@ impl Devices {
         matches!(
             self,
             Self::Blank(Medium::Window | Medium::Voice | Medium::Encrypted)
-                | Self::Damaged(Medium::Window)
+                | Self::Damaged(Medium::Window | Medium::Encrypted)
         )
     }
 }
@@ -2239,6 +2239,13 @@ pub(crate) const ALL: &[Scenario] = &[
             "Applicazione del kit chiusa",
             "Applicazione del kit avviata",
             "Applicazione del kit chiusa",
+            "Applicazione del kit avviata",
+            "Consenti di usare l'intelligenza artificiale nelle Impostazioni",
+            "Applicazione del kit chiusa",
+            "Applicazione del kit avviata",
+            "Modello linguistico: file, rete e altri programmi negati",
+            "Risposta completa. Può contenere errori",
+            "Applicazione del kit chiusa",
             "Scrivania terminata: exit code: 0",
             "Sistema chiuso",
             KERNEL_FINISHED,
@@ -2497,7 +2504,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "installazione-cifrata",
-        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase",
+        description: "installazione con i documenti cifrati, che all'accensione si aprono solo con la frase, e la frase si cambia",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2513,6 +2520,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Dati cifrati: in attesa della frase",
             "Frase non accettata",
+            "Frase dei dati cambiata",
             "Dati cifrati aperti",
             "Schermata di accesso pronta",
             "Sistema chiuso",
@@ -2590,6 +2598,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
             "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "riparazione-cifrata",
+        description: "riparazione dal supporto di un disco con i documenti cifrati, aperti con la frase per copiarli e correggerli",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Damaged(Medium::Encrypted),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Dischi esaminati: 2",
+            "Riparazione non riuscita: WrongSecret",
+            "Documenti cifrati aperti",
+            "Dischi USB trovati: 1",
+            "Documenti copiati: 1 file",
+            "Correzione riuscita: Table",
+            "Documenti controllati: ",
+            "Correzione riuscita: Documents",
+            "Correzione riuscita: System",
             KERNEL_FINISHED,
         ],
     },
@@ -2979,6 +3011,166 @@ pub(crate) const ALL: &[Scenario] = &[
             "Thread provati",
             KERNEL_FINISHED,
         ],
+    },
+    Scenario {
+        name: "arm64-linux",
+        description: "ARM64: programmi per Linux, le cui chiamate sono tradotte fuori dal kernel",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Argomenti e variabili ricevuti",
+            "Libreria standard di Linux utilizzabile",
+            "Tempo e attese provati",
+            "Computer descritto: 2 processori",
+            "Memoria provata",
+            "File provati",
+            "Terminale provato",
+            "Processo senza permessi provato",
+            // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
+            "Chiamata di Linux non supportata: io_uring_setup (425)",
+            "Chiamata di Linux non supportata: sconosciuta (5000)",
+            "Richieste errate rifiutate",
+            "Programma Linux provato",
+            // Lo stesso programma, a indirizzi fissi.
+            "Programma Linux provato",
+            "nova-linux: programma non trovato",
+            "nova-linux: non è un programma per Linux ARM64",
+            "nova-linux: memoria insufficiente",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "arm64-linux-dinamico",
+        description: "ARM64: programma per Linux con librerie dinamiche",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Programma Linux provato", KERNEL_FINISHED],
+    },
+    Scenario {
+        name: "arm64-linux-pacchetti",
+        description: "ARM64: applicazioni per Linux da pacchetti firmati, con i soli permessi concessi",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::LinuxApplications,
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Applicazioni per Linux riconosciute",
+            "Shell avviata: primo avvio",
+            "Rete negata",
+            "Shell avviata: secondo avvio",
+            "Nomi tradotti",
+            "Attese su molti file provate",
+            "Applicazione per Linux fermata",
+            "Scrivania terminata: exit code: 0",
+            "Nessun altro accesso",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "arm64-linux-rete",
+        description: "ARM64: programmi per Linux che usano la rete",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::LinuxNetwork,
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Rete negata",
+            "Rete esterna provata",
+            "Nomi tradotti",
+            "Connessioni locali provate",
+            "Attese su molti file provate",
+            // Lo stesso programma, con le librerie dinamiche di Ubuntu.
+            "Nomi tradotti",
+            "Attese su molti file provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "arm64-linux-segnali",
+        description: "ARM64: segnali tra programmi per Linux e nei loro thread",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Registri vettoriali e ordinari conservati",
+            "Segnali provati",
+            "Registri vettoriali e ordinari conservati",
+            "Segnali provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "arm64-linux-shell",
+        description: "ARM64: shell e comandi di Ubuntu",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "RIGA 1",
+            "RIGA 3",
+            "somma 55",
+            "righe 3",
+            "esito 7",
+            "segnale preso",
+            "sottoshell 143",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "arm64-linux-terminale",
+        description: "ARM64: shell ed editor di Ubuntu usati da un terminale, con Ctrl+C e Ctrl+Z",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::LinuxTerminal,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Shell interattiva provata",
+            "Programmi interrotti con Ctrl+C",
+            "Programmi sospesi e ripresi",
+            "Programmi a tutto schermo provati",
+            "Terminale chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "arm64-linux-thread",
+        description: "ARM64: programma per Linux con più thread",
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Linux,
+        processor: Processor::Modern,
+        processors: 3,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Thread provati", KERNEL_FINISHED],
     },
     Scenario {
         name: "grafica",
@@ -5826,7 +6018,11 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     let builder = image::Builder::prepare(&programs, loader)?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs(Architecture::X86_64)?;
-    linux::programs()?;
+    linux::programs(Architecture::X86_64)?;
+    let has_arm64_linux = has_arm64 && linux::has_arm64_linker();
+    if has_arm64_linux {
+        linux::programs(Architecture::Arm64)?;
+    }
     natural_voice::build()?;
     std_library::model_runner()?;
     volume::reference_program(&["build"])?;
@@ -5879,6 +6075,18 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
             if scenario.program == Program::Arm64Kernel && !has_arm64 {
                 println!(
                     "Scenario {}: tralasciato, manca il pacchetto qemu-system-arm.",
+                    scenario.name
+                );
+                continue;
+            }
+            let needs_linker = scenario.program == Program::Arm64Kernel
+                && matches!(
+                    scenario.devices,
+                    Devices::Linux | Devices::LinuxNetwork | Devices::LinuxTerminal
+                );
+            if needs_linker && !has_arm64_linux {
+                println!(
+                    "Scenario {}: tralasciato, manca il pacchetto gcc-aarch64-linux-gnu.",
                     scenario.name
                 );
                 continue;

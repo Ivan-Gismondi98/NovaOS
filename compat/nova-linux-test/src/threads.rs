@@ -9,7 +9,7 @@ use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use std::{cell, env, io, process, ptr, thread};
 
-use crate::syscall;
+use crate::{by_machine, syscall};
 
 const THREADS: usize = 6;
 
@@ -50,7 +50,7 @@ pub(crate) fn check() -> io::Result<()> {
 
 /// Una sola chiamata modifica un numero e sveglia chi lo attende, come fanno le librerie Qt.
 fn wake_and_change() -> io::Result<()> {
-    const FUTEX: c_long = 202;
+    const FUTEX: c_long = by_machine(202, 98);
     const WAIT: c_int = 128;
     const WAKE_AND_CHANGE: c_int = 128 | 5;
     /// Scrive 7, e sveglia se prima c'era 1.
@@ -246,7 +246,7 @@ fn use_files_together() -> io::Result<()> {
 
 /// Mentre un thread attende il disco gli altri proseguono.
 fn go_on_while_writing() -> io::Result<()> {
-    const PARENT: c_long = 110;
+    const PARENT: c_long = by_machine(110, 173);
     const STEPS: usize = 40;
     let state = Arc::new([const { AtomicUsize::new(0) }; 2]);
     let shared = Arc::clone(&state);

@@ -5325,7 +5325,11 @@ fn main() -> Outcome {
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("riparazione-guidata") => {
-            let actions = setup::repair(&output)?;
+            let actions = setup::repair(&output, false)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("riparazione-cifrata") => {
+            let actions = setup::repair(&output, true)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("lettore") => {

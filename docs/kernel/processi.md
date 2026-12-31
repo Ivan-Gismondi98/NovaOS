@@ -105,9 +105,11 @@ Un processo avviato con l'opzione `CAN_PLACE` può eseguire un programma scritto
 | `PlacePages` | Aggiunge una parte di [pagine da condividere](memoria-condivisa.md#pagine-da-condividere) con altri processi |
 | `SealPages` | Rende definitivo il contenuto di quelle pagine, che da allora si può eseguire |
 | `ProtectMemory` | Ne cambia i permessi, fino a renderla irraggiungibile, e ne conserva il contenuto |
-| `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread in una funzione dello stesso programma, su un altro stack |
+| `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread, o `svc #0` su ARM64, in una funzione dello stesso programma, su un altro stack |
 | `InterruptProgram` | Porta il thread a una funzione, sullo stesso stack, quando è segnalato un evento o arriva un istante mentre esegue quest'area. Vedere la decisione [0162](../decisions/0162-interruzione-dei-programmi.md) |
-| `GetInterrupted` | Indica dove si trovava: istruzione, stack e flag. Gli altri registri sono rimasti com'erano |
+| `GetInterrupted` | Indica dove si trovava: istruzione, stack e flag. Gli altri registri sono rimasti com'erano. Su ARM64 vale anche per `RedirectCalls` |
+
+Su ARM64 il programma riprende con `svc #0x81`: istruzione, stack e flag si leggono in cima allo stack, e tutti gli altri registri restano com'erano.
 
 Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme scrivibile ed eseguibile, conta tra le pagine del processo e si restituisce con `Unmap`. 
 
@@ -115,7 +117,7 @@ Una pagina non ancora usata è solo prenotata: la tabella ne conserva i permessi
 
 Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica, e quelle da condividere per sempre. La copia avviene a gruppi di 64 pagine: se nel frattempo altri thread la modificano può contenerne solo una parte.
 
-Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
+Senza l'opzione i permessi del codice restano quelli del file, e queste istruzioni terminano il programma come ogni istruzione non valida.
 
 ## Rinuncia ai permessi
 

@@ -12,7 +12,7 @@ use std::{env, fs, process, ptr};
 
 use crate::processes::{fork, wait_for};
 use crate::window::{Message, Part, recvmsg, sendmsg};
-use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code, done, memfd_create, syscall};
+use crate::{EXECUTE, PAGE, Pages, READ, WRITE, by_machine, code, done, memfd_create, syscall};
 
 const SHARED: c_int = 1;
 const SHARED_ANONYMOUS: c_int = 0x21;
@@ -449,7 +449,7 @@ fn check_names() -> io::Result<()> {
     Ok(())
 }
 
-const FUTEX: c_long = 202;
+const FUTEX: c_long = by_machine(202, 98);
 const WAKE: c_int = 1;
 
 fn wait_while(value: &AtomicU32, old: u32, limit: Option<Duration>) -> i32 {

@@ -1,6 +1,8 @@
 # Unico programma che usa la scheda di rete, e quella offerta dal servizio Wi-Fi. Le pagine bastano a 48 connessioni in uso e ad altre 80 che si stanno
 # chiudendo.
 pagine = 3600
+# Altri 8 MB per le connessioni con i server lontani, che con poca memoria sarebbero lente.
+pagine-facoltative = 2560
 risposta = 5000
 dispositivo = rete
 dipendenze = permessi wifi?

@@ -6,12 +6,12 @@
 
 use alloc::vec::Vec;
 
+use crate::Machine;
+
 /// Istruzioni di un filtro, come su Linux.
 pub const MAX_FILTER: usize = 4096;
 /// Byte di un'istruzione.
 pub const INSTRUCTION: usize = 8;
-/// x86-64, nel formato di Linux.
-const MACHINE: u32 = 0xc000_003e;
 /// Parole esaminate: numero, macchina, posizione e sei argomenti.
 const WORDS: usize = 16;
 /// Memoria del filtro.
@@ -20,8 +20,10 @@ const PLACES: usize = 16;
 /// Una chiamata del programma.
 #[derive(Clone, Copy, Debug)]
 pub struct FilteredCall {
+    pub machine: Machine,
+    /// Quello di questo processore.
     pub number: u64,
-    /// L'istruzione che segue `syscall`.
+    /// L'istruzione che segue la chiamata.
     pub instruction: u64,
     pub arguments: [u64; 6],
 }
@@ -29,7 +31,7 @@ pub struct FilteredCall {
 impl FilteredCall {
     fn words(&self) -> [u32; WORDS] {
         let mut words = [0; WORDS];
-        words[..2].copy_from_slice(&[self.number as u32, MACHINE]);
+        words[..2].copy_from_slice(&[self.number as u32, self.machine.audit()]);
         let long = [self.instruction].into_iter().chain(self.arguments);
         for (pair, value) in words[2..].as_chunks_mut::<2>().0.iter_mut().zip(long) {
             *pair = [value as u32, (value >> 32) as u32];
@@ -254,6 +256,7 @@ mod tests {
 
     fn call(number: u64, first: u64) -> FilteredCall {
         FilteredCall {
+            machine: Machine::X86_64,
             number,
             instruction: 0x1234_5678_9abc,
             arguments: [first, 0, 0, 0, 0, u64::MAX],
@@ -264,7 +267,7 @@ mod tests {
     fn example() -> Filter {
         let steps = [
             (0x20, 0, 0, 4),
-            (0x15, 1, 0, MACHINE),
+            (0x15, 1, 0, Machine::X86_64.audit()),
             (0x06, 0, 0, 0x8000_0000),
             (0x20, 0, 0, 0),
             (0x15, 0, 1, 257),
@@ -284,6 +287,11 @@ mod tests {
         assert_eq!(verdict(62), Verdict::Trap(7));
         assert_eq!(verdict(0), Verdict::Allow);
         assert_eq!(judge([], &call(257, 0)), Verdict::Allow);
+        let foreign = FilteredCall {
+            machine: Machine::Arm64,
+            ..call(0, 0)
+        };
+        assert_eq!(judge([&filter], &foreign), Verdict::End);
     }
 
     #[test]

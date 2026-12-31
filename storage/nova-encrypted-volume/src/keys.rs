@@ -3,6 +3,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 use core::time::Duration;
 
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
@@ -104,7 +105,15 @@ fn combine_block(block: &mut [u8; 16], tweak: u128) {
 }
 
 /// La chiave dei dati. Non si salva mai: sul disco è sempre cifrata.
+#[derive(Clone, PartialEq, Eq)]
 pub struct VolumeKey(pub(crate) Zeroizing<[u8; KEY]>);
+
+impl fmt::Debug for VolumeKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Un registro non deve contenerla.
+        formatter.write_str("VolumeKey")
+    }
+}
 
 impl VolumeKey {
     /// Per consegnarla a un altro processo. Chi la riceve la controlla con [`crate::Header::accepts`].

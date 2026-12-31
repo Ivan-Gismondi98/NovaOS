@@ -11,6 +11,7 @@ use nova_terminal::Size;
 use nova_terminal_client::SERVICE;
 use nova_terminal_host::Host;
 
+use crate::arch::LIBRARIES;
 use crate::files::Service;
 use crate::ipc::ok;
 use crate::programs::{DYNAMIC_PAGES, TIMEOUT, load, with_files};
@@ -18,8 +19,8 @@ use crate::programs::{DYNAMIC_PAGES, TIMEOUT, load, with_files};
 /// Dove i programmi trovano ciò che si aspettano: librerie e descrizione del terminale.
 const PROGRAMS: [&str; 4] = [
     "/programmi",
-    "/lib64",
-    "/lib/x86_64-linux-gnu",
+    LIBRARIES[0],
+    LIBRARIES[1],
     "/usr/share/terminfo/x",
 ];
 const VARIABLES: [&str; 4] = [

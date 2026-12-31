@@ -12,6 +12,7 @@ use nova_identity_client::{
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::system;
+use zeroize::Zeroizing;
 
 use crate::{Accounts, BORDER, End, Login, Purpose, Refusal, Request};
 
@@ -82,6 +83,17 @@ impl System {
         }
     }
 
+    fn ask_system(&mut self, kind: u32, data: &[u8]) {
+        let mut message = Message {
+            protocol: system::PROTOCOL,
+            kind,
+            data,
+            ..Message::default()
+        };
+        let is_sent = self.system.send(&mut message, TIMEOUT).is_ok();
+        self.failure = (!is_sent).then_some(Refusal::Unavailable);
+    }
+
     /// Esito della frase. Se è giusta chi avvia il sistema chiude questo programma.
     fn phrase_answer(&self) -> Option<Result<(), Refusal>> {
         let mut result = [0];
@@ -91,7 +103,8 @@ impl System {
                 Some(match (result[0], Locked::from_byte(result[0])) {
                     (0, _) => Ok(()),
                     (_, Some(Locked::Secret)) => Err(Refusal::Phrase),
-                    (_, Some(Locked::Damaged | Locked::Unsupported)) => Err(Refusal::Damaged),
+                    (_, Some(Locked::Damaged)) => Err(Refusal::Damaged),
+                    (_, Some(Locked::Unsupported)) => Err(Refusal::Unsupported),
                     (_, Some(Locked::Memory)) => Err(Refusal::Memory),
                     _ => Err(Refusal::Unavailable),
                 })
@@ -118,15 +131,15 @@ impl Accounts for System {
         (self.asked)(request);
         let question = match request {
             Request::OpenData { phrase } => {
-                let mut message = Message {
-                    protocol: system::PROTOCOL,
-                    kind: system::PHRASE,
-                    data: phrase.as_bytes(),
-                    ..Message::default()
-                };
-                let is_sent = self.system.send(&mut message, TIMEOUT).is_ok();
-                self.failure = (!is_sent).then_some(Refusal::Unavailable);
-                return;
+                return self.ask_system(system::PHRASE, phrase.as_bytes());
+            }
+            Request::ChangePhrase { current, new } => {
+                let mut data = Zeroizing::new(Vec::with_capacity(system::MAX_PHRASE));
+                // I campi non accettano testi più lunghi.
+                data.push(u8::try_from(current.len()).unwrap_or_default());
+                data.extend_from_slice(current.as_bytes());
+                data.extend_from_slice(new.as_bytes());
+                return self.ask_system(system::CHANGE_PHRASE, &data);
             }
             Request::SetUp { name, password } => Question::SetUp { name, password },
             Request::LogIn { name, password } => Question::LogIn { name, password },
