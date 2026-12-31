@@ -283,6 +283,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "brave"
         | "terminale-strumenti"
         | "linux-finestre"
+        | "trascinamento"
         | "primo-avvio"
         | "scorciatoie"
         | "fuso-orario"

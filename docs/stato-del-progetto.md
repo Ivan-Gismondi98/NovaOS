@@ -83,7 +83,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | ARM64: sospensione | 18 | 0,31 |
 | Aggiornamenti nei computer senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
-| Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
+| Estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
 | Testi cinesi, giapponesi e coreani in titoli, scrivania e terminale, e la loro scrittura | 13 | 0,06 ciascuna |
 
 ### Serve un computer fisico

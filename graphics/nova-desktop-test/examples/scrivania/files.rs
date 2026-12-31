@@ -25,6 +25,13 @@ const DOCUMENTS: [(&str, &str); 5] = [
         "Gentile Anna,\n\nti scrivo per raccontarti del viaggio a Lisbona.\n\nA presto,\nMario\n",
     ),
 ];
+
+/// Contenuto di un documento, dal suo percorso.
+pub(crate) fn read(path: &str) -> &'static str {
+    let document = DOCUMENTS.iter().find(|(name, _)| *name == path);
+    document.map_or("", |(_, content)| content)
+}
+
 const PHOTO: (&str, &[u8]) = (
     "Viaggi/Lisbona/panorama.jpg",
     include_bytes!("../../../nova-pictures/tests/immagini/panorama.jpg"),

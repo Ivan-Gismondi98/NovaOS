@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::time::Duration;
 
-use nova_display_protocol::{Cursor, Scale, Size, Title, WindowId};
+use nova_display_protocol::{Cargo, Cursor, Load, Scale, Size, Title, WindowId};
 
 use crate::clipboard::{Copied, is_text};
 use crate::drag::Drag;
@@ -40,6 +40,15 @@ pub enum Action {
         source: u32,
         is_secret: bool,
     },
+    /// Ciò che l'utente trascina può uscire dalla finestra, o non più.
+    Carry(WindowId, Option<Cargo>),
+    /// La finestra riceverebbe, o no, ciò che l'utente le trascina sopra.
+    Accept(WindowId, bool),
+    /// L'utente ha lasciato su un'altra applicazione il testo di questa sorgente, da chiedere con [`Server::collect`].
+    /// Poi serve [`Server::finish_give`].
+    Give(u32),
+    /// L'utente ha lasciato qui qualcosa di un'altra applicazione, da scrivere nei file di [`Server::take_drop`].
+    Receive(Load),
 }
 
 /// Legge la memoria del programma: file, posizione e destinazione. Falso se non è possibile.
@@ -93,6 +102,10 @@ pub struct Server<F> {
     /// Attese di chi disegna senza essere visibile, con il momento in cui finiscono.
     late: VecDeque<(Duration, u32)>,
     pub(crate) drag: Option<Drag>,
+    pub(crate) takes_files: bool,
+    /// File in cui il programma attende ciò che gli passa sopra, e se l'utente glielo ha lasciato.
+    pub(crate) drops: VecDeque<F>,
+    pub(crate) has_landed: bool,
 }
 
 impl Failure {
@@ -137,6 +150,9 @@ impl<F> Default for Server<F> {
             pastes: VecDeque::new(),
             late: VecDeque::new(),
             drag: None,
+            takes_files: false,
+            drops: VecDeque::new(),
+            has_landed: false,
         }
     }
 }

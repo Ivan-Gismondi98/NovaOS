@@ -522,6 +522,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0382](0382-riordino-delle-cartelle.md) | Un riordino sposta solo ciò che l'utente ha visto e confermato | Da rivedere |
 | [0383](0383-ai-per-le-applicazioni.md) | Le applicazioni possono fare domande al modello locale, con un permesso | Da rivedere |
 | [0384](0384-porte-usb-1-intel.md) | Porte USB 1.1 con controller UHCI: il kernel usa le porte al posto del driver | Da rivedere |
+| [0385](0385-trascinamento-tra-applicazioni.md) | Testi e documenti trascinati tra applicazioni diverse, consegnati solo dopo il rilascio | Da rivedere |
 | [0390](0390-pacchetti-per-piu-processori.md) | Pacchetti per più processori | Da rivedere |
 | [0391](0391-installazione-su-arm64.md) | Installazione, versioni e avvio protetto su ARM64 | Da rivedere |
 | [0400](0400-cambio-della-frase-e-riparazione.md) | Cambio della frase del disco e riparazione dei documenti cifrati | Piano approvato, dettagli da rivedere |

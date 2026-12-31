@@ -91,6 +91,7 @@ impl WindowManager {
     /// Nasconde le finestre fino a [`Self::unlock`].
     pub fn lock(&mut self) {
         self.set_locked(true);
+        self.forget_handover(None);
         for client in self.sharing.take_captures() {
             let denied = EventKind::Denied(Operation::Capture, Denial::Locked);
             self.answer_later(client, denied);

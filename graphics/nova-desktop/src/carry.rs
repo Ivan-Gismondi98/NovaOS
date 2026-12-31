@@ -48,7 +48,10 @@ impl What {
 
     /// Può finire nel Cestino. Una cartella del dock no: se ne toglie solo l'icona.
     pub(crate) fn is_disposable(self) -> bool {
-        matches!(self, Self::Foreign(Load::Folder | Load::Items))
+        matches!(
+            self,
+            Self::Foreign(Load::Folder | Load::Items | Load::Files)
+        )
     }
 }
 
@@ -203,7 +206,7 @@ impl State {
                     self.notice("Il nome di questa cartella è troppo lungo per il dock.");
                 }
             },
-            Load::Items => {}
+            Load::Items | Load::Files | Load::Text | Load::Private => {}
         }
     }
 
@@ -352,7 +355,8 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
         What::Folder(index) => generic("folder", state.folder_name(index)),
         What::Foreign(Load::Application) => generic("application", "Applicazione"),
         What::Foreign(Load::Folder) => generic("folder", "Cartella"),
-        What::Foreign(Load::Items) => generic("file", "Documenti"),
+        What::Foreign(Load::Items | Load::Files) => generic("file", "Documenti"),
+        What::Foreign(Load::Text | Load::Private) => generic("file-text", "Testo"),
     };
     let text = state.carried_text().map(|text| {
         Node::row([Node::text(text, TextRole::Caption)])

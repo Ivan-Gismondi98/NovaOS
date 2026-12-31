@@ -73,6 +73,15 @@ impl Drawing {
         self.text.push_str(text);
     }
 
+    /// Lo stesso, da un'altra applicazione: di un documento si vede l'inizio, che il programma legge da sé.
+    pub(crate) fn receive(&mut self, place: (i32, i32), text: &str, is_document: bool) {
+        /// Caratteri di un documento.
+        const SHOWN: usize = 8;
+        let count = if is_document { SHOWN } else { usize::MAX };
+        let text: String = text.chars().take(count).collect();
+        self.drop_text(place, &text);
+    }
+
     /// La metà inferiore del menu cancella tutto.
     pub(crate) fn choose(&mut self, y: i32) {
         if y >= MENU.1 / 2 {

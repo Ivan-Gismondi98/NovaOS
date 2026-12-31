@@ -10,10 +10,34 @@ pub enum Load {
     Folder,
     /// Altri elementi, che hanno un significato solo per la finestra da cui partono.
     Items,
+    /// Un testo, che la finestra di un altro programma può ricevere.
+    Text,
+    /// Documenti, che la finestra di un altro programma può ricevere. Come [`Self::Items`], possono anche finire nel
+    /// Cestino. Il contenuto è un percorso per riga, a partire dalla cartella dei documenti.
+    Files,
+    /// Qualcosa che capiscono solo le altre finestre dello stesso programma.
+    Private,
 }
 
 impl Load {
-    const ALL: [Self; 3] = [Self::Application, Self::Folder, Self::Items];
+    const ALL: [Self; 6] = [
+        Self::Application,
+        Self::Folder,
+        Self::Items,
+        Self::Text,
+        Self::Files,
+        Self::Private,
+    ];
+
+    /// La finestra di un altro programma lo può ricevere, vedere [`crate::EventKind::CargoOver`].
+    #[must_use]
+    pub fn is_for_windows(self) -> bool {
+        matches!(self, Self::Text | Self::Files)
+    }
+
+    fn has_name(self) -> bool {
+        matches!(self, Self::Application | Self::Folder)
+    }
 
     pub(crate) fn decode(code: u8) -> Option<Self> {
         Self::ALL.into_iter().find(|load| *load as u8 == code)
@@ -32,8 +56,29 @@ impl Cargo {
     /// Elementi che si possono solo buttare: il nome resta alla finestra.
     #[must_use]
     pub fn items() -> Self {
+        Self::unnamed(Load::Items)
+    }
+
+    /// Un testo, che si chiede solo dopo che l'utente lo ha lasciato, con [`crate::EventKind::CargoWanted`].
+    #[must_use]
+    pub fn text() -> Self {
+        Self::unnamed(Load::Text)
+    }
+
+    /// Come [`Self::text`], per dei documenti.
+    #[must_use]
+    pub fn files() -> Self {
+        Self::unnamed(Load::Files)
+    }
+
+    #[must_use]
+    pub fn private() -> Self {
+        Self::unnamed(Load::Private)
+    }
+
+    fn unnamed(load: Load) -> Self {
         Self {
-            load: Load::Items,
+            load,
             name: Title::new(""),
         }
     }
@@ -55,7 +100,7 @@ impl Cargo {
         let (load, name) = data.split_first()?;
         let load = Load::decode(*load)?;
         let name = Title::decode(name)?;
-        let is_valid = (load == Load::Items) == name.as_str().is_empty();
+        let is_valid = load.has_name() != name.as_str().is_empty();
         is_valid.then_some(Self { load, name })
     }
 }
@@ -86,6 +131,10 @@ mod tests {
         assert_eq!(Cargo::decode(&[1]), None);
         assert_eq!(Cargo::decode(&[0]), None);
         assert_eq!(Cargo::decode(&[4, b'a']), None);
+        assert_eq!(Cargo::decode(&[4]), Some(Cargo::text()));
+        assert_eq!(Cargo::decode(&[5]), Some(Cargo::files()));
+        assert_eq!(Cargo::decode(&[6]), Some(Cargo::private()));
+        assert_eq!(Cargo::decode(&[7]), None);
         assert_eq!(Cargo::decode(&[]), None);
     }
 }

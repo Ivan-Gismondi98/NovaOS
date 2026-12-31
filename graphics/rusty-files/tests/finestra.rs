@@ -16,7 +16,7 @@ use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Phase, Point, Scale, Size,
 };
 use nova_ui::core::{Role, SemanticNode};
-use nova_ui::{Application as _, Cargo, Load, View};
+use nova_ui::{Application as _, Cargo, ClipboardRequest, Load, View};
 use rusty_files::{Content, Disk, Disks, Files, Label, Place};
 
 const DELETE: u16 = 0x4c;
@@ -1206,7 +1206,7 @@ fn what_leaves_the_window_can_reach_the_dock_and_the_trash() {
     // Il Cestino della scrivania. Si elimina ciò che è stato lasciato, anche se la scelta è cambiata.
     window.item("lettera.txt");
     window.drag("lettera.txt", Role::ListItem, "Ricette");
-    assert_eq!(cargo(&window), Some(Cargo::items()));
+    assert_eq!(cargo(&window), Some(Cargo::files()));
     window.send(EventKind::CargoOut(Some(Load::Items)));
     window.release();
     window.item("Ricette");
@@ -1218,6 +1218,16 @@ fn what_leaves_the_window_can_reach_the_dock_and_the_trash() {
     // Senza qualcosa lasciato fuori non si elimina nulla.
     window.item("lettera.txt");
     window.send(EventKind::CargoDiscarded);
+    assert_eq!(window.read("lettera.txt"), "Gentile");
+
+    // A un programma che lo riceve arriva il percorso dentro ai documenti, e il documento resta dov'è.
+    window.drag("lettera.txt", Role::ListItem, "Ricette");
+    window.send(EventKind::CargoOut(Some(Load::Files)));
+    // La richiesta precede il rilascio.
+    window.send(EventKind::CargoWanted);
+    window.release();
+    let given = ClipboardRequest::Give("lettera.txt\n".into());
+    assert_eq!(window.view.take_clipboard_request(), Some(given));
     assert_eq!(window.read("lettera.txt"), "Gentile");
 
     // Rientrato, vale di nuovo ciò che c'è nella finestra.
@@ -1232,6 +1242,7 @@ fn what_leaves_the_window_can_reach_the_dock_and_the_trash() {
     window.go(STICK);
     window.item("foto.jpg");
     window.drag("foto.jpg", Role::NavigationItem, "Documenti");
+    assert_eq!(cargo(&window), Some(Cargo::items()));
     window.send(EventKind::CargoOut(Some(Load::Items)));
     window.release();
     window.send(EventKind::CargoDiscarded);

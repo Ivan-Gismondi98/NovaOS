@@ -204,7 +204,7 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Tastiera | Il carattere scritto è quello della disposizione scelta dall'utente. La descrizione consegnata al programma parte dalla tastiera americana e impara i caratteri dai tasti premuti: fino ad allora le scorciatoie seguono quella americana ([decisione 0338](../decisions/0338-brave.md)) |
 | Puntatore e tocco | Pulsanti, rotellina e dita. Chi non conosce il tocco riceve i movimenti del puntatore |
 | Appunti | Testi fino a 1 MiB, copiati e incollati con Ctrl+V. «Incolla» da un menu richiede il permesso di leggere gli appunti. Lo stesso vale per chi usa `ext_data_control_v1` ([decisione 0318](../decisions/0318-incollare-nei-programmi-linux-e-nel-terminale.md)) |
-| Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)) |
+| Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)). Un testo si copia da e verso le altre applicazioni; un documento arriva da RustyFiles come `file:///documenti/…`, se il programma può già leggere i documenti ([decisione 0385](../decisions/0385-trascinamento-tra-applicazioni.md)) |
 | Aprire e salvare | Chi usa `zenity` o il portale di Linux apre la finestra di sistema e riceve il percorso di un file nei Documenti. Serve il permesso di leggerli (decisioni [0321](../decisions/0321-scegliere-un-file-nei-programmi-linux.md) e [0322](../decisions/0322-portale-per-scegliere-un-file.md)) |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 
@@ -213,7 +213,7 @@ Se può modificare i documenti, un programma con finestre comincia dalla cartell
 Limiti:
 
 - niente X11, OpenGL e blocco del puntatore. Vulkan funziona solo se il pacchetto contiene un componente che disegna con il processore, come per [WordCraft](../apps/artcraft.md);
-- non si trascina tra finestre diverse, né verso le applicazioni di NOVA OS o da queste;
+- verso le altre applicazioni si trascinano solo testi. Immagini e testi con formattazione passano solo tra finestre dello stesso programma;
 - dalla finestra per i file se ne sceglie uno alla volta; i messaggi affidati a `zenity` non si mostrano;
 - immagini e testi con formattazione si copiano solo dentro lo stesso programma;
 - un menu non può uscire dalla finestra: si sposta o si accorcia;
@@ -232,6 +232,7 @@ Limiti:
 - `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, trascinamento, e mille connessioni con richieste a caso, che non devono interrompere nulla;
 - `cargo test --package nova-linux-pulse`: riproduzione, ritardi, pausa, fine, posizioni, microfono negato, e duemila connessioni con richieste a caso;
 - `cargo test --package nova-linux-bus`: scelta, rinuncia, filtri, nomi proposti, richieste errate, e ventimila messaggi alterati a caso;
+- `cargo nova run --scenario trascinamento`: un testo e un documento passano tra un programma per Linux e RustyFiles, affiancati; prima un tentativo annullato con Esc e uno lasciato dove non si scrive;
 - `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, trascinamento, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario wordcraft`: il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`;
 - `cargo nova run --scenario gridcraft`, `deckcraft` e `pdfcraft`: un foglio e una presentazione salvati dalla finestra di sistema e riletti, e un PDF aperto. Serve prima `cargo nova craft <nome> --test`;

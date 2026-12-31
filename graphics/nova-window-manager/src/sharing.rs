@@ -340,7 +340,7 @@ impl WindowManager {
         self.send(outside(client), event);
     }
 
-    fn answer(&mut self, client: ClientId, event: EventKind) -> Result<(), Violation> {
+    pub(crate) fn answer(&mut self, client: ClientId, event: EventKind) -> Result<(), Violation> {
         self.send(outside(client), event);
         self.check_backlog(client)
     }
