@@ -394,6 +394,15 @@ impl Manager {
         if channel.is_some() {
             command.max_memory(nova_launcher::DISPLAY_MEMORY);
         }
+        if let Some(packages) = self
+            .channels
+            .packages
+            .as_ref()
+            .filter(|_| channel.is_some())
+        {
+            self.fonts.refresh(packages);
+            self.fonts.give(&mut command);
+        }
         let mut given = Vec::new();
         let relays = self.relays.iter_mut();
         for relay in relays.filter(|relay| !WITHOUT_DESKTOP.contains(&relay.name())) {
@@ -670,8 +679,13 @@ impl Manager {
                 if self.chooser.is_some() {
                     return Err(DisplayError::Full);
                 }
-                let (chooser, channel) =
-                    FileChooser::open(owner, has_documents, is_saving, &mut self.relays)?;
+                let (chooser, channel) = FileChooser::open(
+                    owner,
+                    has_documents,
+                    is_saving,
+                    &mut self.relays,
+                    &self.fonts,
+                )?;
                 self.chooser = Some(chooser);
                 Ok(channel)
             };
@@ -1016,9 +1030,9 @@ impl Manager {
             sounds.as_ref(),
             channel,
         );
-        // I programmi per Linux e RustyTerminal usano i caratteri che portano con sé.
         let manifest = &application.manifest;
-        let uses_fonts = manifest.has_window() && !is_linux && !manifest.uses_terminal;
+        // Una finestra di un programma per Linux usa i caratteri che porta con sé. Il terminale invece è di NOVA OS.
+        let uses_fonts = manifest.uses_terminal || (manifest.has_window() && !is_linux);
         if let Some(packages) = self.channels.packages.as_ref().filter(|_| uses_fonts) {
             self.fonts.refresh(packages);
         }

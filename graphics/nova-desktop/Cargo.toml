@@ -23,6 +23,7 @@ nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 nova-wifi-protocol = { path = "../../network/nova-wifi-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-fonts = { path = "../../applications/nova-app-fonts" }
 nova-app-client = { path = "../../applications/nova-app-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }

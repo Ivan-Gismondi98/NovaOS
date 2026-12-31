@@ -245,6 +245,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustyvault"
         | "rustyvault-copia"
         | "shell-dal-vivo"
+        | "scritture-scrivania"
         | "appunti-condivisi"
         | "cronologia-appunti"
         | "terminale"

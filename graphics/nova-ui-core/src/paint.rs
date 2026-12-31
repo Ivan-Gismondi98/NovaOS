@@ -7,6 +7,7 @@ use crate::frame::{
 };
 use crate::grid::whole;
 use crate::node::Kind;
+use crate::text::Writing;
 use crate::{
     Availability, Bitmap, ButtonStyle, Cell, Command, Frame, Grid, GridCursorShape, Interaction,
     LayerColor, Paint, Rect, Scene, Surface, TextRole,
@@ -731,6 +732,7 @@ impl Painter<'_> {
             }
         }
         for (row, runs) in grid.rows.iter().enumerate() {
+            let writing = Writing::of(runs.iter().flat_map(|run| run.text.chars()));
             for run in runs {
                 let rect = place(row, run.column, run.cells);
                 let line = |share: f32| Rect {
@@ -750,6 +752,7 @@ impl Painter<'_> {
                         rect,
                         cell,
                         is_bold: run.is_bold,
+                        wide: run.is_wide.then_some(writing),
                         color: run.color,
                     });
                 }

@@ -1495,6 +1495,7 @@ name = "nova-desktop"
 version = "0.0.0"
 dependencies = [
  "nova-app-client",
+ "nova-app-fonts",
  "nova-app-manifest",
  "nova-app-protocol",
  "nova-device-access-client",
