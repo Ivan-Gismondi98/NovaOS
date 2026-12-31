@@ -97,6 +97,7 @@ pub(crate) const BROWSER: &str = "nova-browser";
 const BROWSER_DESCRIPTION: &str = "Pagine web con un motore isolato";
 /// Finestra di sistema per scegliere un file, che non è un'applicazione.
 const CHOOSER: &str = "scelta-file";
+const PASSWORD_CHOOSER: &str = "scelta-password";
 /// Programmi per Linux, con la loro shell.
 pub(crate) const TOOLS: &str = "strumenti";
 /// La shell di NOVA OS.
@@ -1088,7 +1089,7 @@ impl Session {
             let has_answer = match &*running.name {
                 SETTINGS => self.services.has_chosen() || self.services.are_cards_new(),
                 SHOT => self.services.has_saved(),
-                BROWSER => self.services.has_saved(),
+                BROWSER => self.services.has_saved() || self.services.has_credentials(),
                 VAULT => self.services.has_saved() || self.services.has_chosen(),
                 _ => false,
             };
@@ -1128,11 +1129,45 @@ impl Session {
             if running.name == CHOOSER {
                 self.services
                     .finish_choice(running.title == nova_file_chooser::SAVE_TITLE);
+            } else if running.name == PASSWORD_CHOOSER {
+                self.services.finish_password();
             } else {
                 self.state.ended(running.number, false);
             }
         }
+        self.open_password_chooser()?;
         self.open_chooser()
+    }
+
+    /// Come `applications/nova-app-manager`, quando NOVA Browser chiede una password.
+    fn open_password_chooser(&mut self) -> Outcome {
+        let Some(site) = self.services.take_password_site() else {
+            return Ok(());
+        };
+        let archives = Box::new(vault::Archives(Rc::clone(&self.vault)));
+        let asker = Box::new(self.services.clone());
+        let app = nova_password_chooser::Chooser::new(archives, nova_browser::TITLE, &site, asker);
+        let app = app.ok_or("la pagina non è di un sito")?;
+        let client = self.desk.windows.connect(Program::new("Password"));
+        let client = client.ok_or("programmi")?;
+        let size = |(width, height)| Size::new(width, height).ok_or("dimensioni");
+        let request = Request::Open {
+            window: comune::WINDOW,
+            size: size(nova_password_chooser::SIZE)?,
+            minimum: size(nova_password_chooser::MINIMUM)?,
+            title: Title::new(nova_password_chooser::TITLE),
+        };
+        self.desk.request(client, &request)?;
+        self.applications.push(Running {
+            number: 0,
+            client,
+            picture: Picture::new(comune::WINDOW, View::new(true)?),
+            app: Box::new(app),
+            name: PASSWORD_CHOOSER.into(),
+            title: nova_password_chooser::TITLE.into(),
+            screen: None,
+        });
+        Ok(())
     }
 
     /// Come `applications/nova-app-manager`, quando un'applicazione chiede un file.

@@ -3,6 +3,7 @@
 use std::net::IpAddr;
 
 use nova_browser_network::Server;
+use nova_passwords::Origin;
 
 use crate::pages::SITE;
 
@@ -140,6 +141,17 @@ pub(crate) fn site_of(host: &str) -> &str {
     }
     let host = host.trim_end_matches('.');
     psl::domain_str(host).unwrap_or(host)
+}
+
+/// Il sito a cui appartiene una password scritta in questa pagina.
+pub(crate) fn origin(address: &str) -> Option<Origin> {
+    if address.starts_with(SITE) {
+        return None;
+    }
+    let (scheme, rest) = split(address)?;
+    let rest = &rest[host_start(rest)..];
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    Origin::parse(&format!("{scheme}{}", &rest[..end]))
 }
 
 /// Indirizzo del motore, come lo vede l'utente. Il nome dell'utente non si mostra: `https://banca.it@altro.it/` sembrerebbe

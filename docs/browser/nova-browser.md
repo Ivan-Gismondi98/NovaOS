@@ -67,6 +67,14 @@ Il browser avvisa anche se il nome di un sito somiglia a quello di uno che conos
 
 **Non riconosce ogni tracciatore né ogni truffa.** Decide tutto il computer: nessun indirizzo si invia. Scelte e limiti: [decisione 0370](../decisions/0370-web-shield.md).
 
+### Password di RustyVault
+
+![Una pagina di accesso con la password scelta in RustyVault, e il riquadro per metterla nel campo](../design/prototipo/nova-os-browser-password.jpg)
+
+*Schermate reali in QEMU, affiancate. Sito e password sono di prova.*
+
+La chiave accanto all'indirizzo apre una finestra di sistema con le voci di [RustyVault](../apps/rustyvault.md#usare-una-password-in-nova-browser) per il sito della pagina, dopo la password principale. Il browser riceve solo quella scelta, e la mette nel campo che clicchi tu. Scelte e limiti: [decisione 0359](../decisions/0359-password-di-rustyvault-nel-browser.md).
+
 ### Scaricare un file
 
 ![Un sito dà un file, e la finestra di sistema chiede dove salvarlo](../design/prototipo/nova-os-browser-file.jpg)
@@ -149,6 +157,7 @@ cargo nova engine --test
 cargo nova run --scenario browser --timeout 420
 cargo nova run --scenario browser-siti --timeout 420
 cargo nova run --scenario browser-video --timeout 420
+cargo nova run --scenario browser-password --timeout 420
 ```
 
 Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Preparare il pacchetto](motore.md#preparare-il-pacchetto).
@@ -160,6 +169,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Permesso di usare la rete negato, poi un sito, delle parole e un collegamento esterno: un avviso lo spiega, e nei pacchetti usciti dalla scheda di rete non c'è alcun loro nome | Scenario `browser` |
 | Cronologia: ricerca, chiusura e riapertura, eliminazione, scelta spenta, un altro utente, nessun indirizzo leggibile sul disco | Scenario `browser-cronologia` |
 | Nome di un sito nascosto a chi osserva il cavo, sito che non lo permette e sito che ha smesso, con il motore finto | Scenario `browser-nome-nascosto` |
+| Password di RustyVault: messa nei campi di una pagina, non proposta a un altro sito, illeggibile sul disco | Scenario `browser-password` |
 | Siti cifrati, anche con TLS 1.2, con immagini, stili, programmi e reindirizzamenti; sito in chiaro | Scenario `browser-siti` |
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |

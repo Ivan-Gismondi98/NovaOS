@@ -81,6 +81,8 @@ pub(crate) enum Script {
     Browser,
     /// NOVA Browser con il motore vero e siti simulati.
     BrowserSites,
+    /// Una password di RustyVault in una pagina.
+    BrowserPasswords,
     /// NOVA Browser con un video e il suo suono.
     BrowserVideo,
     /// NOVA Browser con un motore che si comporta male.
@@ -214,6 +216,7 @@ impl Script {
             Self::FullMemory => "memoria-piena",
             Self::Browser => "browser",
             Self::BrowserSites => "browser-siti",
+            Self::BrowserPasswords => "browser-password",
             Self::BrowserVideo => "browser-video",
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserHistory => "browser-cronologia",
@@ -282,7 +285,10 @@ pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
     let path = path.to_str().ok_or("percorso temporaneo non valido")?;
     let arguments = ["run", "--", path, script.name()];
     match script {
-        Script::Browser | Script::BrowserSites | Script::BrowserVideo => {
+        Script::Browser
+        | Script::BrowserSites
+        | Script::BrowserPasswords
+        | Script::BrowserVideo => {
             let (motor, fonts) = engine::reference(&directory.join("caratteri.xml"))?;
             volume::reference_browser(&arguments, &motor, Some(&fonts))
         }
@@ -607,6 +613,14 @@ pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_browser_sites(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::BrowserSites, directory, log, end)
+}
+
+pub(crate) fn check_browser_passwords(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::BrowserPasswords, directory, log, end)
 }
 
 pub(crate) fn check_browser_video(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

@@ -4358,6 +4358,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "browser-password",
+        description: "Una password di RustyVault in una pagina di NOVA Browser: solo quella del suo sito, scelta dall'utente; serve prima `cargo nova engine --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::BrowserPasswords),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Motore pronto in",
+            "Prima pagina in",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "browser-video",
         description: "NOVA Browser con un video: parte dopo un clic, e il suono esce intero dalla scheda audio; serve prima `cargo nova engine --test`",
         program: Program::Kernel,
@@ -6414,7 +6434,10 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 scenario.devices,
                 Devices::Engine { is_real: true }
                     | Devices::Desktop(
-                        Script::Browser | Script::BrowserSites | Script::BrowserVideo
+                        Script::Browser
+                            | Script::BrowserSites
+                            | Script::BrowserPasswords
+                            | Script::BrowserVideo
                     )
             );
             if needs_servo && engine::folder().is_err() {

@@ -5,9 +5,10 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_browser::{KEY, Keeper, Safe};
+use nova_browser::{KEY, Keeper, Safe, Secret, Vault};
 use nova_display_client::{Door, Error};
 use nova_file_choice::Pending;
+use nova_password_choice::Pending as PendingPassword;
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::{Error as SecretError, Refusal, Request, Secrets};
 use zeroize::Zeroizing;
@@ -48,6 +49,44 @@ impl Keeper for Places {
 
     fn handle(&self) -> Option<&Handle> {
         self.pending.as_ref().map(Pending::handle)
+    }
+}
+
+const NO_PASSWORDS: &str = "La finestra per scegliere una password non si è aperta. Riprova.";
+
+/// La finestra di sistema che apre l'archivio di `RustyVault`: qui arriva solo la voce scelta.
+pub(crate) struct Passwords {
+    door: Rc<Door>,
+    pending: Option<PendingPassword>,
+}
+
+impl Passwords {
+    pub(crate) fn new(door: Rc<Door>) -> Self {
+        Self {
+            door,
+            pending: None,
+        }
+    }
+}
+
+impl Vault for Passwords {
+    fn ask(&mut self, origin: &str) -> Result<(), &'static str> {
+        let channel = self.door.choose_password().map_err(|error| match error {
+            Error::Full => "C'è già una finestra che aspetta una tua scelta: rispondi prima a lei.",
+            _ => NO_PASSWORDS,
+        })?;
+        self.pending = Some(PendingPassword::new(channel, origin).map_err(|_| NO_PASSWORDS)?);
+        Ok(())
+    }
+
+    fn answer(&mut self) -> Option<Option<(Secret, Secret)>> {
+        let answer = self.pending.as_ref()?.take()?;
+        self.pending = None;
+        Some(answer.map(|chosen| (chosen.user, chosen.password)))
+    }
+
+    fn handle(&self) -> Option<&Handle> {
+        self.pending.as_ref().map(PendingPassword::handle)
     }
 }
 
