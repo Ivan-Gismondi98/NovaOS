@@ -2,10 +2,10 @@
 //!
 //! Un disco può far attendere anche secondi, e il blocco di [`crate::threads`] appartiene a tutto il processo. Perciò una
 //! chiamata del programma che usa i file, invece di attendere la risposta, si interrompe, lascia il blocco e poi riprova da
-//! capo. Ricorda i propri passi in un [`Turn`]: quelli già fatti danno subito la risposta di allora.
+//! capo. Ricorda le proprie richieste in un [`Turn`]: quelle già fatte danno subito la risposta di allora.
 //!
-//! Vale solo per le chiamate che cambiano lo stato del processo dopo l'ultima risposta, o che ricordano ciò che hanno
-//! cambiato con [`Turn::remember`]. Le altre attendono con il blocco.
+//! Vale solo per le chiamate che cambiano lo stato del processo dopo l'ultima risposta. Fa eccezione la posizione di un
+//! file, che torna quella iniziale a ogni ripetizione, vedere [`Held`]. Le altre attendono con il blocco.
 
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
@@ -19,12 +19,12 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle};
 use nova_rt::memory::Mapping;
 
-use crate::files::Open;
+use crate::files::{Held, Open};
 
 /// Memoria per i contenuti di chi attende con il blocco, quindi uno solo.
 const LARGE: usize = 256 * 1024;
 /// Quella di ognuno degli altri.
-const SMALL: usize = 128 * 1024;
+pub(crate) const SMALL: usize = 128 * 1024;
 const SEATS: usize = 2;
 /// Memoria condivisa per ogni cartella concessa.
 pub(crate) const TRANSFER: usize = LARGE + SEATS * SMALL;
@@ -91,15 +91,11 @@ pub(crate) struct Client {
     turn: Rc<RefCell<Turn>>,
 }
 
-/// Un passo di una chiamata.
-enum Step {
-    /// Un valore che va calcolato una volta sola.
-    Value(u64),
-    Request {
-        channel: Rc<Channel>,
-        request: Vec<u8>,
-        state: State,
-    },
+/// Una richiesta fatta da una chiamata.
+struct Step {
+    channel: Rc<Channel>,
+    request: Vec<u8>,
+    state: State,
 }
 
 enum State {
@@ -123,6 +119,8 @@ pub(crate) struct Turn {
     waker: Option<Rc<Event>>,
     /// File già tolto dalla tabella e non ancora chiuso.
     pub(crate) closing: Option<Rc<Open>>,
+    /// File che la chiamata sta usando.
+    pub(crate) held: Option<Held>,
 }
 
 /// Che cosa può far riprendere una chiamata che attende il disco.
@@ -159,7 +157,7 @@ impl Turn {
 
     /// Una parte della chiamata è già fatta, e ora va ripetuta.
     pub(crate) fn has_begun(&self) -> bool {
-        !self.steps.is_empty() || self.closing.is_some()
+        !self.steps.is_empty() || self.closing.is_some() || self.held.is_some()
     }
 
     /// Nessun'altra richiesta avrà risposta prima di ripetere la chiamata: chi la esegue deve finire senza cambiare nulla.
@@ -167,26 +165,11 @@ impl Turn {
         self.is_waiting
     }
 
-    /// Il risultato di `compute`, che si calcola solo la prima volta. Se la chiamata deve attendere non si calcola: non
-    /// sarebbe ricordato, e ripetendola cambierebbe lo stato una seconda volta. Il valore restituito allora non conta.
-    pub(crate) fn remember(&mut self, compute: impl FnOnce() -> u64) -> u64 {
-        if self.is_waiting {
-            return 0;
-        }
-        if !self.is_active {
-            return compute();
-        }
-        let value = match self.steps.get(self.next) {
-            Some(Step::Value(value)) => *value,
-            _ => {
-                let value = compute();
-                self.steps.truncate(self.next);
-                self.steps.push(Step::Value(value));
-                value
-            }
-        };
-        self.next += 1;
-        value
+    /// La chiamata deve attendere un altro thread, che la risveglia con l'evento restituito. `None` se attende le risposte
+    /// con il blocco.
+    pub(crate) fn wait_for_another(&mut self) -> Option<Rc<Event>> {
+        self.is_waiting = self.is_active;
+        self.waker.clone().filter(|_| self.is_active)
     }
 
     fn wait(&mut self, channel: &Rc<Channel>) -> Answer {
@@ -273,14 +256,11 @@ impl Client {
 
     /// Ripete il passo di una chiamata, se è lo stesso.
     fn repeat(&self, turn: &mut Turn, request: &[u8], target: &mut [u8]) -> Option<Answer> {
-        let Some(Step::Request {
+        let Step {
             channel,
             request: old,
             state,
-        }) = turn.steps.get_mut(turn.next)
-        else {
-            return None;
-        };
+        } = turn.steps.get_mut(turn.next)?;
         if !Rc::ptr_eq(channel, &self.channel) || old != request {
             return None;
         }
@@ -364,7 +344,7 @@ impl Line for Client {
             return turn.wait(&self.channel);
         }
         let ticket = self.submit(request, source, seat, turn.waker.clone())?;
-        turn.steps.push(Step::Request {
+        turn.steps.push(Step {
             channel: Rc::clone(&self.channel),
             request: key,
             state: State::Sent(ticket),
