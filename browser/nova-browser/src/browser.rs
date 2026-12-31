@@ -1,13 +1,13 @@
 //! Stato della finestra, e ciò che passa tra l'utente e il motore.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::mem;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_browser_network::{Reason, Report, Server};
+use nova_browser_network::{Reason, Report};
 use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor as PageCursor, Event, FIRST_TAB, Key, MAX_CLIPBOARD,
     MAX_PART, MAX_SIDE, MAX_TABS, OWN_TABS, Point, Question, SCALES, Site, Size, Step, Traces,
@@ -24,11 +24,12 @@ use nova_web_shield::Suspicion;
 
 use crate::address::{
     HISTORY as HISTORY_ADDRESS, SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse,
-    server, shown,
+    server, shown, site,
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
 use crate::cookies::Cookies;
 use crate::downloads::{self, Downloads, Keeper, Reception};
+use crate::engines::{Duty, Running, View};
 use crate::find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS, Find};
 use crate::history::{
     FORGET_PERIOD, FORGET_VISIT, FORGET_VISITS, HISTORY_LIST, HISTORY_SEARCH, History,
@@ -36,11 +37,10 @@ use crate::history::{
 };
 use crate::keys;
 use crate::pages;
-use crate::programs::Programs;
 use crate::safe::Safe;
 use crate::settings::{
-    ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
-    SMALLER, TRACE,
+    ASK_AGAIN, FORGET, FORGET_SITE, ISOLATE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH,
+    SETTINGS_LIST, SMALLER, TRACE,
 };
 use crate::shield::{
     Blocked, KIND, KIND_COUNT, MODE, MODE_COUNT, OPEN_ANYWAY, PLAIN_PASSWORD, PROTECT, SHIELD,
@@ -174,15 +174,25 @@ pub(crate) struct Page {
     pub(crate) address: String,
     pub(crate) title: String,
     pub(crate) picture: Option<Bitmap>,
-    has_back: bool,
-    has_forward: bool,
+    pub(crate) has_back: bool,
+    pub(crate) has_forward: bool,
 }
 
 /// Una scheda, e ciò che si vede sotto alla barra quando la si sceglie.
 pub(crate) struct Tab {
     pub(crate) number: u32,
+    /// Il motore con la sua pagina, e come la chiama. Assente se non ne ha ancora uno, o se si è chiuso.
+    pub(crate) engine: Option<u32>,
+    pub(crate) inner: u32,
+    /// Pagine lasciate in altri motori, prima e dopo questa. L'ultima di ogni elenco è la più vicina.
+    pub(crate) behind: Vec<View>,
+    pub(crate) ahead: Vec<View>,
+    /// Il motore si è chiuso per fare posto a un altro: la pagina si ricarica quando si sceglie la scheda.
+    pub(crate) is_asleep: bool,
     /// Pagina da aprire appena il motore è pronto.
     pub(crate) waiting: Option<String>,
+    /// A quella pagina porta un collegamento di un altro sito.
+    is_linked: bool,
     pub(crate) shown: Shown,
     /// Che cosa si vedeva prima di un avviso.
     before: Shown,
@@ -192,25 +202,25 @@ pub(crate) struct Tab {
     pub(crate) page: Page,
     pub(crate) is_loading: bool,
     /// Quando il motore ha ricevuto l'ultima richiesta di una pagina, se non ne ha ancora mostrata una.
-    opened: Option<Instant>,
+    pub(crate) opened: Option<Instant>,
     /// Pagina di un sito in arrivo, e da quando.
-    visit: Option<(String, Instant)>,
+    pub(crate) visit: Option<(String, Instant)>,
     /// Pagina di cui è appena arrivato l'indirizzo. Il motore può dire dopo che non è riuscito a caricarla.
-    arrived: Option<(String, Instant)>,
+    pub(crate) arrived: Option<(String, Instant)>,
     /// Pagina aggiunta per ultima alla cronologia, finché l'indirizzo non cambia.
-    remembered: Option<String>,
+    pub(crate) remembered: Option<String>,
     /// L'utente ha interrotto la pagina in arrivo.
     is_stopped: bool,
     cursor: PageCursor,
-    questions: VecDeque<Asked>,
+    pub(crate) questions: VecDeque<Asked>,
     /// Domande di questa pagina finora.
-    asked: u32,
-    is_muted: bool,
+    pub(crate) asked: u32,
+    pub(crate) is_muted: bool,
     /// Ingrandimento scelto per questa scheda, e quello che il motore usa. Assente finché il motore non parla della scheda.
     zoom: Option<u16>,
-    told_zoom: Option<u16>,
+    pub(crate) told_zoom: Option<u16>,
     /// Il motore ha una sua pagina, a cui si può tornare.
-    is_drawn: bool,
+    pub(crate) is_drawn: bool,
     /// Scheda con la pagina che ha aperto questa.
     opener: Option<u32>,
     find: Option<Find>,
@@ -220,10 +230,16 @@ pub(crate) struct Tab {
 }
 
 impl Tab {
-    fn new(number: u32) -> Self {
+    pub(crate) fn new(number: u32) -> Self {
         Self {
             number,
+            engine: Some(0),
+            inner: number,
+            behind: Vec::new(),
+            ahead: Vec::new(),
+            is_asleep: false,
             waiting: None,
+            is_linked: false,
             shown: Shown::Start,
             before: Shown::Start,
             address: TextEdit::default(),
@@ -281,31 +297,19 @@ pub struct Browser {
     pub(crate) visible: u32,
     /// Numero dell'ultima scheda aperta dal browser.
     last: u32,
-    /// Scheda a cui il motore riferisce i comandi.
-    target: u32,
-    /// Scheda di cui parla il motore. Assente se nel frattempo è stata chiusa.
-    heard: Option<u32>,
     start: Start,
-    motor: Option<Box<dyn Motor>>,
-    /// Il motore ha detto di essere pronto.
-    pub(crate) is_ready: bool,
-    /// Restano messaggi da leggere, e nessuno avviserà di nuovo.
-    has_more: bool,
-    /// Perché il motore non c'è. Non se ne avvia un altro finché l'utente non vuole una pagina.
-    failure: Option<&'static str>,
+    /// Il motore della scheda corrente, oppure quello di cui si legge un messaggio. Vedere [`Browser::board`].
+    pub(crate) engine: Running,
+    /// Gli altri, in un ordine qualsiasi.
+    pub(crate) engines: Vec<Running>,
+    /// Quanti possono esserci. Con uno solo, tutte le pagine sono insieme.
+    pub(crate) most_engines: usize,
+    /// La memoria basta per separarli.
+    pub(crate) can_isolate: bool,
+    /// Quante volte un sito ha chiesto un motore.
+    pub(crate) uses: u64,
     longest_load: Duration,
     longest_visit: Duration,
-    /// Server con cui questo motore ha avuto una connessione verificata, e quelli irraggiungibili.
-    verified: HashSet<Server>,
-    failures: HashMap<Server, Reason>,
-    /// Pagina non arrivata di cui il motore non ha ancora detto quale scheda la attende. Le due notizie vengono da thread
-    /// diversi, e questa può arrivare per prima.
-    unclaimed: Option<(String, Instant)>,
-    /// Momenti da scrivere nel registro: l'avvio del motore, finché non mostra una pagina.
-    started: Option<Instant>,
-    opened_first: Option<Instant>,
-    /// Risorse a cui non si è ancora risposto.
-    requests: HashSet<u32>,
     /// Lo schermo più grande: nessuna pagina lo supera. Assente finché non è noto.
     largest: Option<Size>,
     /// Spazio della pagina, e pixel per punto in percentuale.
@@ -320,7 +324,6 @@ pub struct Browser {
     title: String,
     pub(crate) choices: Choices,
     pub(crate) cookies: Cookies,
-    programs: Programs,
     pub(crate) history: History,
     /// Che cosa elimina il pulsante delle impostazioni.
     pub(crate) traces: Traces,
@@ -362,21 +365,14 @@ impl Browser {
             order: vec![FIRST_TAB],
             visible: FIRST_TAB,
             last: FIRST_TAB,
-            target: FIRST_TAB,
-            heard: Some(FIRST_TAB),
             start,
-            motor: None,
-            is_ready: false,
-            has_more: false,
-            failure: None,
+            engine: Running::new(0, Duty::Everything),
+            engines: Vec::new(),
+            most_engines: 1,
+            can_isolate: false,
+            uses: 0,
             longest_load: LONGEST_LOAD,
             longest_visit: LONGEST_VISIT,
-            verified: HashSet::new(),
-            failures: HashMap::new(),
-            unclaimed: None,
-            started: None,
-            opened_first: None,
-            requests: HashSet::new(),
             largest: None,
             space: (GUESSED, 100),
             held: Vec::new(),
@@ -388,7 +384,6 @@ impl Browser {
             title: crate::TITLE.into(),
             choices: Choices::default(),
             cookies: Cookies::default(),
-            programs: Programs::default(),
             history: History::default(),
             traces: Traces {
                 cookies: true,
@@ -425,7 +420,7 @@ impl Browser {
     fn keep_shield(&mut self) {
         let result = self.choices.save();
         self.keep(result);
-        self.send(self.choices.shield.command());
+        self.tell_all(&self.choices.shield.command());
     }
 
     fn switch_protection(&mut self) {
@@ -454,15 +449,50 @@ impl Browser {
         self.choices.shield.suspect(&host.host, &known)
     }
 
-    /// Ferma la pagina di un sito dal nome sospetto, a cui porta un collegamento. Il motore può aver già cominciato a
-    /// chiederla.
-    fn stop_suspect(&mut self, address: &str) {
-        if let Some(suspicion) = self.suspicion(address) {
-            self.tab.is_stopped = true;
-            self.tab.is_loading = false;
-            self.stop_again();
-            self.show(Shown::Notice(Notice::Suspect(address.into(), suspicion)));
+    /// Una pagina di un sito vuole partire, da un collegamento o perché il sito ha detto di andare lì.
+    fn visit(&mut self, request: u32, address: String, can_move: bool) -> Result<(), Broken> {
+        if server(&address).is_none() {
+            return Err(Broken::Format);
         }
+        self.engine.requests.insert(request);
+        if let Some(suspicion) = self.suspicion(&address) {
+            self.refuse(request);
+            self.tab.is_loading = false;
+            (self.tab.waiting, self.tab.opened, self.tab.visit) = (None, None, None);
+            self.show(Shown::Notice(Notice::Suspect(address, suspicion)));
+            return Ok(());
+        }
+        if self.is_isolated() {
+            let site = site(&address);
+            if can_move && self.engine.duty != Duty::Site(site.clone()) {
+                self.refuse(request);
+                self.follow(address);
+                return Ok(());
+            }
+            // Un modulo inviato a un altro sito, o una pagina che parla con chi l'ha aperta: servono anche i suoi cookie.
+            self.grant(site);
+        }
+        // Interrotta prima ancora di cominciare.
+        self.tab.is_stopped &= self.tab.visit.is_none();
+        self.tab.is_loading = !self.tab.is_stopped;
+        // Il motore ha fatto la sua parte: ora si attende il sito.
+        self.tab.opened = None;
+        self.tab.visit = Some((address.clone(), Instant::now()));
+        (self.tab.blocked, self.tab.is_warned) = (Blocked::default(), false);
+        self.engine.requests.remove(&request);
+        self.send(Command::Go(request));
+        self.stop_again();
+        let unclaimed = self.engine.unclaimed.take();
+        if unclaimed.is_some_and(|(missed, start)| missed == address && start.elapsed() < UNCLAIMED)
+        {
+            self.miss(address);
+        }
+        Ok(())
+    }
+
+    fn refuse(&mut self, request: u32) {
+        self.engine.requests.remove(&request);
+        self.send(Command::Refuse(request));
     }
 
     /// Legge le scelte dell'utente da un file, e lì le conserva.
@@ -489,7 +519,7 @@ impl Browser {
     }
 
     pub(crate) fn is_ready(&self) -> bool {
-        self.is_ready
+        self.engine.is_ready
     }
 
     /// Dopo la chiusura della finestra: i cookie arrivati per ultimi possono essere ancora nel motore.
@@ -497,20 +527,29 @@ impl Browser {
         /// Nessuno vede questa attesa, ma un motore bloccato non deve allungarla.
         const LIMIT: Duration = Duration::from_secs(2);
         self.save_history();
-        if !self.is_ready || !self.cookies.can_last() || !self.choices.keeps_cookies() {
+        if !self.cookies.can_last() || !self.choices.keeps_cookies() {
             return;
         }
-        self.send(Command::Finish);
+        self.tell_all(&Command::Finish);
         let start = Instant::now();
-        while let Some(motor) = &mut self.motor
-            && start.elapsed() < LIMIT
+        self.with_each_engine(|browser| browser.hear_last(start, LIMIT));
+    }
+
+    /// Gli ultimi cookie del motore corrente, che sta finendo.
+    fn hear_last(&mut self, start: Instant, limit: Duration) {
+        if !self.engine.is_ready {
+            return;
+        }
+        while let Some(motor) = &mut self.engine.motor
+            && start.elapsed() < limit
         {
             match motor.next() {
                 // Possono essere quelli di un cambiamento precedente: gli ultimi arrivano prima della fine del motore.
-                Ok(Some(Event::Cookies { lasting, passing })) => {
-                    let result = self.cookies.update(lasting, passing, true);
-                    self.check_cookies(result);
-                }
+                Ok(Some(Event::Cookies {
+                    known,
+                    lasting,
+                    passing,
+                })) => self.hear_cookies(known, &lasting, &passing),
                 Ok(Some(_)) => {}
                 Ok(None) => thread::sleep(Duration::from_millis(5)),
                 Err(_) => return,
@@ -538,7 +577,7 @@ impl Browser {
             return Safety::Unknown;
         }
         match server(address) {
-            Some((server, true)) if self.verified.contains(&server) => Safety::Encrypted,
+            Some((server, true)) if self.engine.verified.contains(&server) => Safety::Encrypted,
             Some((_, false)) => Safety::Plain,
             _ => Safety::Unknown,
         }
@@ -591,7 +630,7 @@ impl Browser {
             Shown::Start => {
                 !self.tab.page.address.is_empty() && (self.tab.is_drawn || self.tab.is_loading)
             }
-            Shown::Page => self.tab.page.has_forward,
+            Shown::Page => self.tab.page.has_forward || !self.tab.ahead.is_empty(),
             Shown::Notice(_) | Shown::Settings | Shown::History => false,
         }
     }
@@ -610,19 +649,24 @@ impl Browser {
             return true;
         }
         let other = self.rest.iter_mut().find(|tab| tab.number == number);
-        other.map(|other| mem::swap(other, &mut self.tab)).is_some()
+        let is_found = other.map(|other| mem::swap(other, &mut self.tab)).is_some();
+        self.board_own();
+        is_found
     }
 
     /// Esegue qualcosa che riguarda una scheda, anche se non è quella che si vede.
     fn inside<T>(&mut self, number: u32, work: impl FnOnce(&mut Self) -> T) -> Option<T> {
-        let current = self.tab.number;
-        let result = self.swap(number).then(|| work(self));
+        let (current, engine) = (self.tab.number, self.engine.number);
+        let is_found = self.swap(number);
+        self.board_own();
+        let result = is_found.then(|| work(self));
         self.swap(current);
+        self.board(engine);
         result
     }
 
     /// Lo stesso, in ogni scheda.
-    fn everywhere(&mut self, mut work: impl FnMut(&mut Self)) {
+    pub(crate) fn everywhere(&mut self, mut work: impl FnMut(&mut Self)) {
         for number in self.order.clone() {
             self.inside(number, &mut work);
         }
@@ -632,14 +676,19 @@ impl Browser {
         if number == self.visible || !self.order.contains(&number) {
             return;
         }
+        self.board_own();
         self.release_keys();
         self.is_shield_open = false;
         self.send(Command::Leave);
+        self.conceal();
         // Tornando qui il motore manda un'immagine nuova.
         self.tab.page.picture = None;
         self.swap(number);
         self.visible = number;
-        self.send(Command::Show(number));
+        self.reveal();
+        if mem::take(&mut self.tab.is_asleep) && self.tab.shown == Shown::Page {
+            return self.open_page(self.tab.page.address.clone());
+        }
         self.focus(match self.tab.shown {
             Shown::Start | Shown::Settings | Shown::History => ADDRESS,
             _ => PAGE,
@@ -672,7 +721,7 @@ impl Browser {
         has_room
     }
 
-    fn next_number(&mut self) -> u32 {
+    pub(crate) fn next_number(&mut self) -> u32 {
         self.last = (self.last + 1) % OWN_TABS;
         self.last
     }
@@ -680,7 +729,7 @@ impl Browser {
     fn open_tab(&mut self) {
         if self.has_room() {
             let number = self.next_number();
-            self.rest.push(Tab::new(number));
+            self.rest.push(self.new_tab(number));
             self.order.push(number);
             self.select(number);
         }
@@ -694,7 +743,7 @@ impl Browser {
         // Una scheda c'è sempre.
         if self.order.len() == 1 {
             let number = self.next_number();
-            self.rest.push(Tab::new(number));
+            self.rest.push(self.new_tab(number));
             self.order.push(number);
         }
         let place = self.place(number);
@@ -708,22 +757,30 @@ impl Browser {
             let opener = self.tab.opener.filter(|opener| self.order.contains(opener));
             self.select(opener.unwrap_or(self.order[beside]));
         }
+        self.inside(number, Self::close_views);
         self.order.remove(place);
         self.rest.retain(|tab| tab.number != number);
-        self.heard = self.heard.filter(|heard| *heard != number);
-        self.send(Command::Close(number));
     }
 
     /// Una pagina ne ha aperta un'altra, in una scheda accanto.
     fn add_tab(&mut self, number: u32) -> Result<(), Broken> {
-        if self.order.contains(&number) {
+        if self.owner(number).is_some() {
             return Err(Broken::Format);
         }
         if self.order.len() >= MAX_TABS {
             self.send(Command::Close(number));
             return Ok(());
         }
-        let mut tab = Tab::new(number);
+        let inner = number;
+        // Due motori possono scegliere lo stesso.
+        let number = if self.is_isolated() {
+            self.next_number()
+        } else {
+            number
+        };
+        let mut tab = self.new_tab(number);
+        tab.engine = Some(self.engine.number);
+        tab.inner = inner;
         tab.shown = Shown::Page;
         tab.is_loading = true;
         tab.opener = Some(self.tab.number);
@@ -738,7 +795,11 @@ impl Browser {
             let old = self.order[index];
             if old >= OWN_TABS {
                 let new = self.next_number();
-                self.inside(old, |browser| browser.tab.number = new);
+                for tab in std::iter::once(&mut self.tab).chain(&mut self.rest) {
+                    if tab.number == old {
+                        (tab.number, tab.inner) = (new, new);
+                    }
+                }
                 self.order[index] = new;
                 if self.visible == old {
                     self.visible = new;
@@ -803,7 +864,7 @@ impl Browser {
         };
     }
 
-    fn show(&mut self, shown: Shown) {
+    pub(crate) fn show(&mut self, shown: Shown) {
         self.tab.is_editing = false;
         self.is_shield_open = false;
         if matches!(shown, Shown::Notice(_)) {
@@ -832,25 +893,52 @@ impl Browser {
         }
     }
 
-    fn open_page(&mut self, address: String) {
+    pub(crate) fn open_page(&mut self, address: String) {
         if let Some(suspicion) = self.suspicion(&address) {
             return self.show(Shown::Notice(Notice::Suspect(address, suspicion)));
         }
-        self.forget_questions();
-        self.tab.is_loading = true;
-        self.tab.visit = None;
-        self.tab.is_stopped = false;
-        if self.is_ready {
-            self.load(Command::Open(address.clone()));
-        }
-        // L'utente vuole una pagina: vale la pena di riprovare con un altro motore.
-        self.failure = None;
-        self.tab.waiting = Some(address);
+        self.request_page(address, false);
         self.show(Shown::Page);
     }
 
+    /// Apre nel suo motore la pagina a cui porta un collegamento di un altro sito.
+    fn follow(&mut self, address: String) {
+        self.request_page(address, true);
+        // L'utente può essere nella barra: il focus resta dov'è.
+        self.tab.shown = Shown::Page;
+        self.describe();
+    }
+
+    fn request_page(&mut self, address: String, is_linked: bool) {
+        self.forget_questions();
+        self.forget_ahead();
+        self.move_to(&address);
+        self.tab.is_loading = true;
+        self.tab.visit = None;
+        self.tab.is_stopped = false;
+        self.tab.is_asleep = false;
+        self.tab.is_linked = is_linked;
+        self.tab.waiting = Some(address);
+        if self.engine.is_ready {
+            self.load_waiting();
+        }
+        // L'utente vuole una pagina: vale la pena di riprovare con un altro motore.
+        self.engine.failure = None;
+    }
+
+    /// Chiede al motore, che è pronto, la pagina da aprire.
+    fn load_waiting(&mut self) {
+        if let Some(address) = self.tab.waiting.clone() {
+            self.load(if self.tab.is_linked {
+                Command::Follow(address)
+            } else {
+                Command::Open(address)
+            });
+        }
+    }
+
     /// Risponde a tutte le domande come chi chiude senza scegliere.
-    fn forget_questions(&mut self) {
+    pub(crate) fn forget_questions(&mut self) {
         for asked in mem::take(&mut self.tab.questions) {
             self.send(Command::Answer(asked.number, Answer::Dismiss));
         }
@@ -858,12 +946,15 @@ impl Browser {
     }
 
     fn go_back(&mut self) {
-        match &self.tab.shown {
+        match self.tab.shown {
             Shown::Start => {}
             Shown::Notice(_) => self.leave_notice(),
             Shown::Page if self.tab.page.has_back => {
                 self.forget_questions();
                 self.load(Command::Back);
+            }
+            Shown::Page if !self.tab.behind.is_empty() => {
+                self.change_view(true);
             }
             Shown::Page | Shown::Settings | Shown::History => self.show(Shown::Start),
         }
@@ -873,6 +964,9 @@ impl Browser {
         match self.tab.shown {
             _ if !self.can_go_forward() => {}
             Shown::Start => self.show(Shown::Page),
+            _ if !self.tab.page.has_forward => {
+                self.change_view(false);
+            }
             _ => {
                 self.forget_questions();
                 self.load(Command::Forward);
@@ -900,6 +994,14 @@ impl Browser {
         {
             self.tab.before = Shown::Start;
         }
+        // Non è arrivato nulla dal motore di quel sito: la pagina di prima è in un altro.
+        let is_empty = |lost: &str| ["", lost].contains(&self.tab.page.address.as_str());
+        if matches!(&self.tab.shown, Shown::Notice(Notice::Lost(lost, _)) if is_empty(lost))
+            && self.change_view(true)
+        {
+            self.forget_ahead();
+            return;
+        }
         let before = mem::replace(&mut self.tab.before, Shown::Start);
         // Senza motore la pagina di prima non c'è più.
         self.show(if before == Shown::Page && !self.tab.is_drawn {
@@ -919,10 +1021,10 @@ impl Browser {
             self.tab.is_stopped = self.tab.opened.take().is_some()
                 || self.tab.visit.is_some()
                 || self.tab.waiting.is_some();
-            if let Some(motor) = &mut self.motor {
+            if let Some(motor) = &mut self.engine.motor {
                 motor.stop();
             }
-            for request in mem::take(&mut self.requests) {
+            for request in mem::take(&mut self.engine.requests) {
                 self.send(Command::Refuse(request));
             }
         } else {
@@ -937,9 +1039,9 @@ impl Browser {
         self.rest.clear();
         self.order = vec![self.tab.number];
         self.show(Shown::Start);
-        self.fail("");
-        self.failure = None;
-        self.tab = Tab::new(self.tab.number);
+        self.with_each_engine(|browser| browser.fail(""));
+        self.engine.failure = None;
+        self.tab = self.new_tab(self.tab.number);
         self.sites.clear();
         let result = self.cookies.clear();
         self.describe();
@@ -957,7 +1059,7 @@ impl Browser {
             .take()
             .unwrap_or_else(|| self.tab.page.address.clone());
         if address.is_empty() {
-            self.failure = None;
+            self.engine.failure = None;
             self.show(Shown::Start);
         } else {
             self.open_page(address);
@@ -968,18 +1070,20 @@ impl Browser {
     fn load(&mut self, command: Command) {
         self.tab.opened = Some(Instant::now());
         self.tab.is_stopped = false;
-        self.failures.clear();
-        if self.started.is_some() {
-            self.opened_first = self.tab.opened;
+        self.engine.failures.clear();
+        if self.engine.started.is_some() {
+            self.engine.opened_first = self.tab.opened;
         }
         self.send(command);
     }
 
     /// Manda un comando, se serve dopo aver detto di quale scheda parla. Un motore che non lo accetta è finito.
-    fn send(&mut self, command: Command) {
+    pub(crate) fn send(&mut self, command: Command) {
         let is_common = matches!(
             command,
             Command::Tab(_)
+                | Command::Go(_)
+                | Command::Cookies(..)
                 | Command::Show(_)
                 | Command::Close(_)
                 | Command::Scale(_)
@@ -998,14 +1102,17 @@ impl Browser {
                 | Command::Finish
                 | Command::Download(..)
         );
-        if self.motor.is_some() && !is_common && self.target != self.tab.number {
-            self.target = self.tab.number;
-            self.send(Command::Tab(self.target));
+        if !is_common && !self.has_engine() {
+            return;
         }
-        if matches!(command, Command::Open(_)) {
-            self.programs.open();
+        if self.engine.motor.is_some() && !is_common && self.engine.target != self.tab.inner {
+            self.engine.target = self.tab.inner;
+            self.send(Command::Tab(self.engine.target));
         }
-        if let Some(Err(broken)) = self.motor.as_mut().map(|motor| motor.send(command)) {
+        if matches!(command, Command::Open(_) | Command::Follow(_)) {
+            self.engine.programs.open();
+        }
+        if let Some(Err(broken)) = self.engine.motor.as_mut().map(|motor| motor.send(command)) {
             self.lose(&broken);
         }
     }
@@ -1022,16 +1129,10 @@ impl Browser {
     }
 
     fn fail(&mut self, reason: &'static str) {
-        self.motor = None;
-        self.is_ready = false;
-        self.failure = Some(reason);
-        self.verified.clear();
-        self.failures.clear();
-        self.unclaimed = None;
-        self.requests.clear();
+        // Prima di tutto: ciò che segue non deve scrivere a un motore finito.
+        self.engine.stop(reason);
         self.held.clear();
-        self.downloads.lose();
-        self.everywhere(|browser| {
+        self.leave_engine(|browser| {
             let tab = &mut browser.tab;
             tab.is_loading = false;
             tab.opened = None;
@@ -1054,17 +1155,15 @@ impl Browser {
         let (size, scale) = self.space;
         match (self.start)(limited(size, largest), largest) {
             Ok(motor) => {
-                self.motor = Some(motor);
-                self.started = Some(Instant::now());
-                self.rename_tabs();
+                self.engine.motor = Some(motor);
+                self.engine.started = Some(Instant::now());
                 // Il motore comincia dalla prima, che può essere già stata chiusa.
-                self.target = FIRST_TAB;
-                self.heard = self.order.contains(&FIRST_TAB).then_some(FIRST_TAB);
-                if self.visible != FIRST_TAB {
-                    self.send(Command::Show(self.visible));
+                if !self.is_isolated() {
+                    self.rename_tabs();
                 }
+                self.everywhere_here(Self::reveal);
                 self.send(Command::Scale(scale));
-                for command in self.programs.begin(self.cookies.safe()) {
+                for command in self.engine.programs.begin(self.cookies.safe()) {
                     self.send(command);
                 }
             }
@@ -1080,15 +1179,15 @@ impl Browser {
     }
 
     fn hear(&mut self) {
-        while let Some(report) = self.motor.as_mut().and_then(|motor| motor.report()) {
+        while let Some(report) = self.engine.motor.as_mut().and_then(|motor| motor.report()) {
             match report {
                 Report::Verified(server) => {
-                    self.verified.insert(server);
+                    self.engine.verified.insert(server);
                     self.stop_again();
                 }
                 Report::Failed(server, reason) => {
                     eprintln!("nessuna connessione: {reason:?}");
-                    self.failures.insert(server, reason);
+                    self.engine.failures.insert(server, reason);
                 }
             }
         }
@@ -1098,7 +1197,7 @@ impl Browser {
     fn stop_again(&mut self) {
         if self.tab.is_stopped
             && self.tab.visit.is_some()
-            && let Some(motor) = &mut self.motor
+            && let Some(motor) = &mut self.engine.motor
         {
             motor.stop();
         }
@@ -1120,7 +1219,7 @@ impl Browser {
         self.tab.is_loading = false;
         self.tab.waiting = None;
         self.tab.opened = None;
-        let failure = server(&address).and_then(|(server, _)| self.failures.remove(&server));
+        let failure = server(&address).and_then(|(server, _)| self.engine.failures.remove(&server));
         let cause = match failure {
             _ if mem::take(&mut self.tab.is_stopped) => Cause::Stopped,
             Some(reason) => Cause::Network(reason),
@@ -1134,26 +1233,40 @@ impl Browser {
 
     /// Al posto di una pagina è arrivato un file: si torna a quella di prima.
     fn leave_visit(&mut self, tab: u32) {
-        let is_empty = self.inside(tab, |browser| {
+        let is_only_for_it = self.inside(tab, |browser| {
             let tab = &mut browser.tab;
             (tab.is_loading, tab.is_stopped) = (false, false);
             (tab.waiting, tab.visit, tab.opened) = (None, None, None);
             let is_empty = ["", "about:blank"].contains(&tab.page.address.as_str());
+            // Il file era di un altro sito, e la pagina con il collegamento è nel motore di prima.
+            if is_empty && browser.change_view(true) {
+                browser.forget_ahead();
+                return false;
+            }
+            let tab = &browser.tab;
             if is_empty && tab.shown == Shown::Page {
                 browser.show(Shown::Start);
             }
             browser.describe();
-            is_empty
+            is_empty && browser.tab.opener.is_some()
         });
         // Una scheda aperta solo per il file.
-        if is_empty == Some(true) && tab >= OWN_TABS && self.order.len() > 1 {
+        if is_only_for_it == Some(true) && self.order.len() > 1 {
             self.close_tab(tab);
         }
     }
 
     fn stop_download(&mut self) {
-        if let Some(number) = self.downloads.drop_current() {
-            self.send(Command::Download(number, false));
+        if let Some((engine, number)) = self.downloads.drop_current() {
+            self.tell_engine(engine, Command::Download(number, false));
+        }
+    }
+
+    fn tell_engine(&mut self, engine: u32, command: Command) {
+        let current = self.engine.number;
+        if self.board(engine) {
+            self.send(command);
+            self.board(current);
         }
     }
 
@@ -1165,9 +1278,9 @@ impl Browser {
             return false;
         };
         if let Some((server, _)) = server(&address) {
-            self.failures.insert(server, Reason::Silent);
+            self.engine.failures.insert(server, Reason::Silent);
         }
-        if let Some(motor) = &mut self.motor {
+        if let Some(motor) = &mut self.engine.motor {
             motor.stop();
         }
         self.tab.visit = Some((address.clone(), Instant::now()));
@@ -1177,32 +1290,17 @@ impl Browser {
 
     fn receive(&mut self, event: Event) -> Result<(), Broken> {
         match event {
-            Event::Visit(address) => {
-                if server(&address).is_none() {
-                    return Err(Broken::Format);
-                }
-                // Interrotta prima ancora di cominciare.
-                self.tab.is_stopped &= self.tab.visit.is_none();
-                self.tab.is_loading = !self.tab.is_stopped;
-                // Il motore ha fatto la sua parte: ora si attende il sito.
-                self.tab.opened = None;
-                self.tab.visit = Some((address.clone(), Instant::now()));
-                (self.tab.blocked, self.tab.is_warned) = (Blocked::default(), false);
-                self.stop_again();
-                self.stop_suspect(&address);
-                let unclaimed = self.unclaimed.take();
-                if unclaimed
-                    .is_some_and(|(missed, start)| missed == address && start.elapsed() < UNCLAIMED)
-                {
-                    self.miss(address);
-                }
-            }
+            Event::Visit {
+                request,
+                address,
+                can_move,
+            } => self.visit(request, address, can_move)?,
             Event::Failed(address) => {
                 self.hear();
                 let mut is_awaited = false;
-                self.everywhere(|browser| is_awaited |= browser.miss(address.clone()));
+                self.everywhere_here(|browser| is_awaited |= browser.miss(address.clone()));
                 if !is_awaited {
-                    self.unclaimed = Some((address, Instant::now()));
+                    self.engine.unclaimed = Some((address, Instant::now()));
                 }
             }
             Event::Opened(tab) => self.add_tab(tab)?,
@@ -1215,13 +1313,16 @@ impl Browser {
                     self.remark = Some(PLAIN_PASSWORD);
                 }
             }
-            Event::Sites(sites) => self.sites = sites,
-            Event::Programs(part) => self.programs.receive(&part, self.cookies.safe()),
-            Event::Cookies { lasting, passing } => {
-                let is_wanted = self.choices.keeps_cookies();
-                let result = self.cookies.update(lasting, passing, is_wanted);
-                self.check_cookies(result);
+            Event::Sites(sites) => {
+                self.engine.sites = sites;
+                self.join_sites();
             }
+            Event::Programs(part) => self.engine.programs.receive(&part, self.cookies.safe()),
+            Event::Cookies {
+                known,
+                lasting,
+                passing,
+            } => self.hear_cookies(known, &lasting, &passing),
             Event::Notify { title, text } => self.notify(&title, &text),
             Event::Download {
                 number,
@@ -1230,8 +1331,11 @@ impl Browser {
                 name,
                 length,
             } => {
-                self.leave_visit(tab);
-                match self.downloads.receive(number, &host, &name, length) {
+                if let Some(tab) = self.owner(tab) {
+                    self.leave_visit(tab);
+                }
+                let place = (self.engine.number, number);
+                match self.downloads.receive(place, &host, &name, length) {
                     // Invio può essere già in arrivo, da chi scriveva altrove: non deve accettare.
                     Reception::Asked => self.focus = (self.focus.0.wrapping_add(1), CANCEL),
                     Reception::Ignored => self.send(Command::Download(number, false)),
@@ -1242,39 +1346,39 @@ impl Browser {
                 }
             }
             Event::Piece(number, piece) => {
-                if !self.downloads.add(number, &piece) {
+                if !self.downloads.add((self.engine.number, number), &piece) {
                     self.stop_download();
                     self.remark = Some(downloads::TOO_LONG);
                 }
             }
-            Event::Downloaded(number, is_complete) => self.downloads.finish(number, is_complete),
+            Event::Downloaded(number, is_complete) => {
+                self.downloads
+                    .finish((self.engine.number, number), is_complete);
+            }
             // Restano a chi legge i messaggi.
             Event::Tab(_) | Event::Closed => {}
             // Restano a chi ha la rete e a chi riproduce i suoni.
             Event::Link(..) | Event::Sound(..) | Event::Hush(_) => {}
             Event::Ready => {
-                self.is_ready = true;
-                if let Some(start) = self.started {
+                self.engine.is_ready = true;
+                if let Some(start) = self.engine.started {
                     println!("Motore pronto in {:?}", start.elapsed());
                 }
-                for group in self.cookies.groups().collect::<Vec<_>>() {
-                    self.send(Command::Restore(group));
-                }
+                self.give_all_cookies();
                 self.send(self.choices.shield.command());
                 let trusted = self.choices.trusted();
                 if !trusted.is_empty() {
                     self.send(Command::Trust(trusted));
                 }
-                self.everywhere(|browser| {
-                    let is_lost = matches!(browser.tab.shown, Shown::Notice(_));
-                    if let Some(address) = browser.tab.waiting.clone().filter(|_| !is_lost) {
-                        browser.load(Command::Open(address));
+                self.everywhere_here(|browser| {
+                    if !matches!(browser.tab.shown, Shown::Notice(_)) {
+                        browser.load_waiting();
                     }
                 });
             }
             Event::Image(size) => {
                 let mut pixels = Vec::new();
-                if let Some(motor) = &mut self.motor {
+                if let Some(motor) = &mut self.engine.motor {
                     motor.take_image(size, &mut pixels)?;
                 }
                 // Una pagina non è trasparente, e i componenti contano su valori coerenti.
@@ -1285,8 +1389,8 @@ impl Browser {
                 if self.is_visible() && !self.tab.page.address.is_empty() {
                     // Le prime immagini possono essere ancora vuote: il titolo arriva quando la pagina ha un contenuto.
                     if !self.tab.page.title.is_empty()
-                        && self.started.take().is_some()
-                        && let Some(start) = self.opened_first
+                        && self.engine.started.take().is_some()
+                        && let Some(start) = self.engine.opened_first
                     {
                         println!("Prima pagina in {:?}", start.elapsed());
                     }
@@ -1312,6 +1416,14 @@ impl Browser {
                 if !is_possible(&address) {
                     return Err(Broken::Format);
                 }
+                // Il motore parla ancora della pagina di prima, e quella chiesta dall'utente deve ancora cominciare.
+                let is_old = address == self.tab.page.address
+                    && self.tab.visit.is_none()
+                    && self.tab.waiting.as_ref().is_some_and(|one| *one != address);
+                if is_old {
+                    (self.tab.page.has_back, self.tab.page.has_forward) = (has_back, has_forward);
+                    return Ok(());
+                }
                 if address != self.tab.page.address {
                     // Il motore manda subito dopo quello della nuova pagina.
                     self.tab.page.title.clear();
@@ -1329,7 +1441,8 @@ impl Browser {
                 self.tab.arrived = arrived.map(|(address, _)| (address, Instant::now()));
                 self.tab.is_stopped &= self.tab.visit.is_some();
                 let current = server(&address).map(|(server, _)| server);
-                self.failures
+                self.engine
+                    .failures
                     .retain(|server, _| Some(server) == current.as_ref());
                 // Una pagina tornata dalla memoria del motore non fa altre richieste.
                 if address != self.tab.page.address && self.tab.arrived.is_none() {
@@ -1366,7 +1479,7 @@ impl Browser {
                 }
             }
             Event::Ask(number, question) => self.ask(number, question),
-            Event::Withdraw(number) => self.everywhere(|browser| {
+            Event::Withdraw(number) => self.everywhere_here(|browser| {
                 browser.tab.questions.retain(|asked| asked.number != number);
             }),
             Event::Request {
@@ -1377,7 +1490,7 @@ impl Browser {
                 ..
             } => self.answer(request, is_page, &method, address),
             Event::Cancel(request) => {
-                self.requests.remove(&request);
+                self.engine.requests.remove(&request);
             }
             Event::Crashed(reason) => {
                 eprintln!("pagina interrotta: {reason}");
@@ -1393,10 +1506,10 @@ impl Browser {
         Ok(())
     }
 
-    /// Un messaggio, nella scheda di cui parla.
+    /// Un messaggio del motore corrente, nella scheda di cui parla.
     fn hear_event(&mut self, event: Event) -> Result<(), Broken> {
         if let Event::Tab(tab) = event {
-            self.heard = self.order.contains(&tab).then_some(tab);
+            self.engine.heard = tab;
             return Ok(());
         }
         let common = matches!(
@@ -1412,16 +1525,22 @@ impl Browser {
                 | Event::Piece(..)
                 | Event::Downloaded(..)
         );
-        let Some(heard) = self.heard.or(common.then_some(self.visible)) else {
-            // La scheda è appena stata chiusa. L'immagine va comunque tolta di mezzo, e le risposte sono attese.
+        if common {
+            return self.receive(event);
+        }
+        let Some(heard) = self.owner(self.engine.heard) else {
+            // La scheda è appena stata chiusa, o è passata a un altro motore. L'immagine va comunque tolta di mezzo, e le
+            // risposte sono attese.
             match event {
                 Event::Image(size) => {
-                    if let Some(motor) = &mut self.motor {
+                    if let Some(motor) = &mut self.engine.motor {
                         motor.take_image(size, &mut Vec::new())?;
                     }
                 }
                 Event::Ask(number, _) => self.send(Command::Answer(number, Answer::Dismiss)),
-                Event::Request { request, .. } => self.send(Command::Refuse(request)),
+                Event::Request { request, .. } | Event::Visit { request, .. } => {
+                    self.send(Command::Refuse(request));
+                }
                 Event::Opened(tab) => self.send(Command::Close(tab)),
                 _ => {}
             }
@@ -1431,18 +1550,12 @@ impl Browser {
             self.close_tab(heard);
             return Ok(());
         }
-        let opened = match event {
-            Event::Opened(tab) if heard == self.visible => Some(tab),
-            _ => None,
-        };
-        // I file non appartengono alla scheda che parla, e uno può farne chiudere un'altra.
-        let heard = match event {
-            Event::Download { .. } | Event::Piece(..) | Event::Downloaded(..) => self.visible,
-            _ => heard,
-        };
+        let count = self.order.len();
+        let is_opened = matches!(event, Event::Opened(_)) && heard == self.visible;
         let result = self.inside(heard, |browser| browser.receive(event));
-        if let Some(opened) = opened {
-            self.select(opened);
+        // Sta subito dopo quella che l'ha aperta.
+        if is_opened && self.order.len() > count {
+            self.select(self.order[self.place(heard) + 1]);
         }
         result.unwrap_or(Ok(()))
     }
@@ -1579,7 +1692,13 @@ impl Browser {
         self.settings_scroll = 0.0;
         self.open_own(Shown::Settings);
         self.outcome = "";
-        self.send(Command::Sites);
+        self.list_sites();
+    }
+
+    /// Chiede ai motori chi ha lasciato qualcosa. Quello di un sito chiuso ricorda solo i cookie, che sono qui.
+    fn list_sites(&mut self) {
+        self.tell_all(&Command::Sites);
+        self.join_sites();
     }
 
     /// Mostra una pagina del browser, nella scheda che ce l'ha già o in una libera. Falso se non c'è posto.
@@ -1601,13 +1720,25 @@ impl Browser {
     }
 
     fn forget(&mut self, site: Option<String>, traces: Traces) {
-        // Quelli di un sito solo li toglie il prossimo elenco del motore.
-        if site.is_none() && traces.cookies {
-            let result = self.cookies.clear();
+        // Quelli di un sito solo li può togliere anche il prossimo elenco del motore, se ne ha.
+        if traces.cookies {
+            let result = match &site {
+                None => self.cookies.clear(),
+                Some(site) if self.is_isolated() => {
+                    self.cookies.forget(site);
+                    // Se l'utente non li conserva, sul disco non ce ne sono.
+                    if self.choices.keeps_cookies() {
+                        self.cookies.save()
+                    } else {
+                        Ok(())
+                    }
+                }
+                Some(_) => Ok(()),
+            };
             self.check_cookies(result);
         }
-        self.send(Command::Forget(site, traces));
-        self.send(Command::Sites);
+        self.tell_all(&Command::Forget(site, traces));
+        self.list_sites();
         self.outcome = "Eliminati. Le pagine aperte ne ricordano ancora una parte: ricaricale.";
     }
 
@@ -1621,7 +1752,7 @@ impl Browser {
         }
     }
 
-    fn check_cookies(&mut self, result: io::Result<()>) {
+    pub(crate) fn check_cookies(&mut self, result: io::Result<()>) {
         if let Err(error) = result {
             eprintln!("cookie non aggiornati sul disco: {error}");
             self.remark = Some("Non è stato possibile aggiornare i cookie conservati sul disco.");
@@ -1634,7 +1765,7 @@ impl Browser {
             None => self.choices.forget(site),
         };
         self.keep(result);
-        self.send(Command::Trust(self.choices.trusted()));
+        self.tell_all(&Command::Trust(self.choices.trusted()));
     }
 
     /// Un componente delle impostazioni. Falso se è di qualcun altro.
@@ -1653,6 +1784,9 @@ impl Browser {
                 self.cookies.erase()
             };
             self.check_cookies(result);
+        } else if id == ISOLATE {
+            let result = self.choices.set_isolates(!self.choices.isolates());
+            self.keep(result);
         } else if let Some(index) = place(SEARCH, SEARCHES.len()) {
             let result = self.choices.set_search(index);
             self.keep(result);
@@ -1718,7 +1852,7 @@ impl Browser {
         if is_page {
             self.tab.is_loading = true;
         }
-        self.requests.insert(request);
+        self.engine.requests.insert(request);
         self.send(Command::Respond {
             request,
             status: 200,
@@ -1728,7 +1862,7 @@ impl Browser {
             self.send(Command::Part(request, part.to_vec()));
         }
         self.send(Command::Complete(request));
-        self.requests.remove(&request);
+        self.engine.requests.remove(&request);
     }
 
     /// Combinazioni del browser, dalla pagina e dalla barra. Falso se non lo è.
@@ -1832,7 +1966,7 @@ impl Browser {
         self.tab.zoom.unwrap_or(self.choices.zoom())
     }
 
-    fn tell_zoom(&mut self) {
+    pub(crate) fn tell_zoom(&mut self) {
         let zoom = self.zoom();
         if self.tab.told_zoom.is_some_and(|told| told != zoom) {
             self.tab.told_zoom = Some(zoom);
@@ -1914,10 +2048,10 @@ impl Browser {
             return;
         };
         if percent != old_percent {
-            self.send(Command::Scale(percent));
+            self.tell_all(&Command::Scale(percent));
         }
         if size != old_size {
-            self.send(Command::Resize(limited(size, largest)));
+            self.tell_all(&Command::Resize(limited(size, largest)));
         }
     }
 
@@ -2016,13 +2150,17 @@ impl Application for Browser {
         true
     }
 
+    fn free_memory(&mut self) {
+        self.close_idle_engines();
+    }
+
     fn zoned(&mut self, utc_quarters: i8) {
         self.history.utc_quarters = utc_quarters;
     }
 
     fn screens_changed(&mut self, screens: &[ScreenInfo], _: TransparencyCost) {
         // La memoria delle immagini non cambia più, finché vive il motore.
-        if self.motor.is_none() {
+        if self.all_engines().all(|one| one.motor.is_none()) {
             let side = |length: fn(&ScreenInfo) -> u32, least: u16| {
                 let longest = screens.iter().map(length).max().unwrap_or(0);
                 longest.clamp(least.into(), MAX_SIDE.into()) as u16
@@ -2059,7 +2197,7 @@ impl Application for Browser {
                         self.keep(result);
                     }
                     // Che la pagina fermata non sia arrivata non dice nulla di quella nuova.
-                    self.unclaimed = None;
+                    self.engine.unclaimed = None;
                     self.open_page(address);
                 }
             }
@@ -2090,9 +2228,9 @@ impl Application for Browser {
             }
             Action::Activate(downloads::SAVE) => {
                 if let Some(download) = &mut self.downloads.current {
-                    let number = download.number;
+                    let (engine, number) = download.number;
                     download.stage = downloads::Stage::Arriving;
-                    self.send(Command::Download(number, true));
+                    self.tell_engine(engine, Command::Download(number, true));
                     self.focus(PAGE);
                 }
             }
@@ -2284,19 +2422,23 @@ impl Application for Browser {
     }
 
     fn pause(&self) -> Option<Duration> {
-        match (&self.motor, self.largest) {
-            (Some(_), _) if self.has_more => Some(Duration::ZERO),
-            (Some(_), _) => Some(CHECK),
-            (None, _) if self.history.has_changed() => Some(CHECK),
-            (None, Some(_)) if self.failure.is_none() => Some(Duration::ZERO),
-            _ => None,
+        let has_work = |one: &Running| match one.motor {
+            Some(_) => one.has_more,
+            None => one.failure.is_none() && self.largest.is_some(),
+        };
+        if self.all_engines().any(has_work) {
+            Some(Duration::ZERO)
+        } else {
+            let has_motor = self.all_engines().any(|one| one.motor.is_some());
+            (has_motor || self.history.has_changed()).then_some(CHECK)
         }
     }
 
     #[cfg(target_os = "nova")]
     fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
         let keeper = self.downloads.keeper.iter();
-        let arrived = self.motor.iter().map(|motor| motor.arrived());
+        let motors = self.all_engines().filter_map(|one| one.motor.as_ref());
+        let arrived = motors.map(|motor| motor.arrived());
         arrived
             .chain(keeper.filter_map(|keeper| keeper.handle()))
             .collect()
@@ -2306,26 +2448,42 @@ impl Application for Browser {
         if self.history.is_due() {
             self.save_history();
         }
-        if self.motor.is_none()
-            && self.failure.is_none()
-            && let Some(largest) = self.largest
-        {
+        let mut has_changed = self.downloads.work();
+        self.with_each_engine(|browser| has_changed |= browser.work_engine());
+        self.board_own();
+        self.prepare_engine();
+        has_changed
+    }
+}
+
+impl Browser {
+    /// Legge i messaggi del motore corrente, o lo avvia. Vero se è cambiato qualcosa.
+    fn work_engine(&mut self) -> bool {
+        if self.engine.motor.is_none() {
+            let Some(largest) = self.largest.filter(|_| self.engine.failure.is_none()) else {
+                return false;
+            };
             self.start_motor(largest);
             return true;
         }
-        let mut has_changed = self.downloads.work();
-        self.has_more = false;
+        let number = self.engine.number;
+        let mut has_changed = false;
+        self.engine.has_more = false;
         self.hear();
-        self.everywhere(|browser| has_changed |= browser.give_up());
+        self.everywhere_here(|browser| has_changed |= browser.give_up());
         for _ in 0..MAX_EVENTS {
-            let Some(motor) = &mut self.motor else {
+            // Un messaggio può aver portato altrove.
+            self.board(number);
+            let Some(motor) = &mut self.engine.motor else {
                 break;
             };
             let result = match motor.next() {
                 Ok(None)
                     if self.tabs().any(|tab| {
-                        tab.opened
-                            .is_some_and(|start| start.elapsed() > self.longest_load)
+                        tab.engine == Some(number)
+                            && tab
+                                .opened
+                                .is_some_and(|start| start.elapsed() > self.longest_load)
                     }) =>
                 {
                     Err(Broken::Silent)
@@ -2336,10 +2494,12 @@ impl Application for Browser {
             };
             has_changed = true;
             if let Err(broken) = result {
+                self.board(number);
                 self.lose(&broken);
             }
         }
-        self.has_more = self.motor.is_some();
+        self.board(number);
+        self.engine.has_more = self.engine.motor.is_some();
         has_changed
     }
 }

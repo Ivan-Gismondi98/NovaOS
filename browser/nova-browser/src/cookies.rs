@@ -3,24 +3,80 @@
 //! Sul disco va solo la parte con una scadenza, cifrata con una chiave che sta tra i segreti dell'utente: senza la sua
 //! password non si legge. Senza chiave non si scrive niente.
 
-use std::{io, mem};
+use std::collections::BTreeMap;
+use std::io;
 
+use nova_engine_client::MAX_COOKIES;
 use zeroize::Zeroize;
 
+use crate::address::site_of;
 use crate::safe::{COOKIES, Safe};
+
+/// I cookie di un sito, come li scrive il motore: uno per riga.
+#[derive(Default, PartialEq, Eq)]
+struct Jar {
+    lasting: String,
+    passing: String,
+}
+
+impl Drop for Jar {
+    fn drop(&mut self) {
+        self.lasting.zeroize();
+        self.passing.zeroize();
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Cookies {
     safe: Option<Safe>,
-    /// Gli ultimi ricevuti, da ridare a un motore nuovo.
-    lasting: String,
-    passing: String,
+    /// Gli ultimi ricevuti, da ridare a un motore nuovo. Con un nome vuoto, quelli di cui non si capisce il sito.
+    jars: BTreeMap<String, Jar>,
+}
+
+/// Il sito di un cookie. Non si fida di una riga ambigua: un motore ingannato potrebbe scriverne una per un altro sito.
+fn owner(line: &str) -> &str {
+    let mut domains = line.split(';').skip(1).filter_map(|part| {
+        let (name, value) = part.split_once('=')?;
+        name.trim().eq_ignore_ascii_case("domain").then_some(value)
+    });
+    match (domains.next(), domains.next()) {
+        (Some(domain), None) => site_of(domain.trim().trim_start_matches('.')),
+        _ => "",
+    }
+}
+
+fn sort(lasting: &str, passing: &str) -> BTreeMap<String, Jar> {
+    let mut jars = BTreeMap::<String, Jar>::new();
+    for line in lasting.split_inclusive('\n') {
+        jars.entry(owner(line).into())
+            .or_default()
+            .lasting
+            .push_str(line);
+    }
+    for line in passing.split_inclusive('\n') {
+        jars.entry(owner(line).into())
+            .or_default()
+            .passing
+            .push_str(line);
+    }
+    jars
+}
+
+/// Ciò che sta in un messaggio solo.
+fn join<'a>(parts: impl Iterator<Item = &'a String>) -> String {
+    let mut text = String::new();
+    for line in parts.flat_map(|part| part.split_inclusive('\n')) {
+        if text.len() + line.len() <= MAX_COOKIES {
+            text.push_str(line);
+        }
+    }
+    text
 }
 
 impl Cookies {
     /// Quelli dell'ultima volta. Se l'utente non li vuole, si elimina ciò che resta.
     pub(crate) fn open(safe: Safe, is_wanted: bool) -> Self {
-        let lasting = if is_wanted {
+        let mut lasting = if is_wanted {
             safe.read(&COOKIES)
                 .and_then(|data| String::from_utf8(data).ok())
                 .unwrap_or_default()
@@ -30,10 +86,11 @@ impl Cookies {
             }
             String::new()
         };
+        let jars = sort(&lasting, "");
+        lasting.zeroize();
         Self {
             safe: Some(safe),
-            lasting,
-            passing: String::new(),
+            jars,
         }
     }
 
@@ -46,23 +103,38 @@ impl Cookies {
         self.safe.is_some()
     }
 
-    /// Da ridare a un motore appena avviato.
-    pub(crate) fn groups(&self) -> impl Iterator<Item = String> {
-        let groups = [&self.lasting, &self.passing].into_iter();
-        groups.filter(|group| !group.is_empty()).cloned()
+    /// Da ridare a un motore appena avviato, che è di tutti i siti.
+    pub(crate) fn groups(&self) -> Vec<String> {
+        let lasting = join(self.jars.values().map(|jar| &jar.lasting));
+        let passing = join(self.jars.values().map(|jar| &jar.passing));
+        let groups = [lasting, passing].into_iter();
+        groups.filter(|group| !group.is_empty()).collect()
     }
 
+    /// Quelli di un sito, da dare al suo motore.
+    pub(crate) fn of(&self, site: &str) -> String {
+        let jar = self.jars.get(site);
+        join(jar.into_iter().flat_map(|jar| [&jar.lasting, &jar.passing]))
+    }
+
+    /// I siti che ne hanno.
+    pub(crate) fn sites(&self) -> impl Iterator<Item = &str> {
+        self.jars
+            .keys()
+            .map(String::as_str)
+            .filter(|site| !site.is_empty())
+    }
+
+    /// Quelli di tutti i siti, dal solo motore che c'è.
     pub(crate) fn update(
         &mut self,
-        lasting: String,
-        passing: String,
+        lasting: &str,
+        passing: &str,
         is_wanted: bool,
     ) -> io::Result<()> {
-        self.passing.zeroize();
-        self.passing = passing;
-        let mut old = mem::replace(&mut self.lasting, lasting);
-        let is_new = old != self.lasting;
-        old.zeroize();
+        let old = join(self.jars.values().map(|jar| &jar.lasting));
+        self.jars = sort(lasting, passing);
+        let is_new = old != join(self.jars.values().map(|jar| &jar.lasting));
         if is_new && is_wanted {
             self.save()
         } else {
@@ -70,11 +142,34 @@ impl Cookies {
         }
     }
 
+    /// Quelli di questi siti, dal motore che li mostra: gli altri che manda non valgono. Restituisce i siti per cui è cambiato
+    /// qualcosa.
+    pub(crate) fn change(&mut self, sites: &[String], lasting: &str, passing: &str) -> Vec<String> {
+        let mut told = sort(lasting, passing);
+        let mut changed = Vec::new();
+        for site in sites.iter().filter(|site| !site.is_empty()) {
+            let new = told.remove(site).unwrap_or_default();
+            if *self.jars.get(site).unwrap_or(&Jar::default()) == new {
+                continue;
+            }
+            changed.push(site.clone());
+            if new == Jar::default() {
+                self.jars.remove(site);
+            } else {
+                self.jars.insert(site.clone(), new);
+            }
+        }
+        changed
+    }
+
     pub(crate) fn save(&mut self) -> io::Result<()> {
-        let content = &self.lasting;
-        self.safe
+        let mut content = join(self.jars.values().map(|jar| &jar.lasting));
+        let result = self
+            .safe
             .as_mut()
-            .map_or(Ok(()), |safe| safe.write(&COOKIES, content.as_bytes()))
+            .map_or(Ok(()), |safe| safe.write(&COOKIES, content.as_bytes()));
+        content.zeroize();
+        result
     }
 
     /// Dal disco soltanto: la finestra aperta li tiene.
@@ -85,9 +180,12 @@ impl Cookies {
     }
 
     pub(crate) fn clear(&mut self) -> io::Result<()> {
-        self.lasting.zeroize();
-        self.passing.zeroize();
+        self.jars.clear();
         self.erase()
+    }
+
+    pub(crate) fn forget(&mut self, site: &str) {
+        self.jars.remove(site);
     }
 }
 
@@ -119,7 +217,28 @@ mod tests {
     }
 
     fn found(folder: &Path, key: u8) -> Vec<String> {
-        Cookies::open(safe(folder, key), true).groups().collect()
+        Cookies::open(safe(folder, key), true).groups()
+    }
+
+    #[test]
+    fn an_engine_speaks_only_for_its_sites() {
+        let line =
+            |value: &str, domain: &str| format!("0 1 1 9 a={value}; Path=/; Domain={domain}\n");
+        let mut cookies = Cookies::default();
+        let sites = ["negozio.it".to_owned()];
+        let (own, other) = (line("1", "www.negozio.it"), line("2", "banca.it"));
+        let told = format!("{own}{other}");
+        assert_eq!(cookies.change(&sites, &told, ""), sites);
+        assert_eq!(cookies.of("negozio.it"), own);
+        assert!(cookies.of("banca.it").is_empty());
+        assert!(cookies.change(&sites, &told, "").is_empty());
+        // Una riga con due nomi non è di nessuno.
+        let twice = own.replace("\n", "; domain=banca.it\n");
+        cookies.change(&["banca.it".into()], &twice, "");
+        assert!(cookies.of("banca.it").is_empty());
+        // Uno che non c'è più è stato eliminato.
+        assert_eq!(cookies.change(&sites, "", &other), sites);
+        assert_eq!(cookies.sites().count(), 0);
     }
 
     #[test]
@@ -128,11 +247,9 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let file = folder.join("cookie");
         let mut cookies = Cookies::open(safe(&folder, 1), true);
-        cookies
-            .update("durevole".into(), "passeggero".into(), true)
-            .unwrap();
+        cookies.update("durevole", "passeggero", true).unwrap();
         // A un motore nuovo della stessa finestra si ridanno tutti.
-        assert_eq!(cookies.groups().count(), 2);
+        assert_eq!(cookies.groups().len(), 2);
         let data = fs::read(&file).unwrap();
         assert!(
             !data
@@ -159,18 +276,13 @@ mod tests {
         cookies.save().unwrap();
         assert_ne!(fs::read(&file).unwrap(), data);
         cookies.clear().unwrap();
-        assert!(!file.exists() && cookies.groups().next().is_none());
+        assert!(!file.exists() && cookies.groups().is_empty());
 
         // Chi non li vuole conservare non ne lascia.
-        cookies.update("a".into(), String::new(), false).unwrap();
+        cookies.update("a", "", false).unwrap();
         assert!(!file.exists());
         cookies.save().unwrap();
-        assert!(
-            Cookies::open(safe(&folder, 1), false)
-                .groups()
-                .next()
-                .is_none()
-        );
+        assert!(Cookies::open(safe(&folder, 1), false).groups().is_empty());
         assert!(!file.exists());
         fs::remove_dir_all(folder).unwrap();
     }

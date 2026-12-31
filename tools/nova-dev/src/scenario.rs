@@ -4283,7 +4283,9 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Scrivania di mario",
             "Motore pronto in",
+            "Motore riservato a un sito",
             "Prima pagina in",
+            "Motore riservato a un sito",
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
             "Motore pronto in",

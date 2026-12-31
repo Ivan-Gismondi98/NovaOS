@@ -87,9 +87,19 @@ impl Shared {
     }
 }
 
+/// Una pagina chiesta dal browser, che Servo non ha ancora cominciato.
+struct Wanted {
+    address: Url,
+    /// Quante volte si può ancora chiedere.
+    attempts: u32,
+    last: Instant,
+}
+
 /// Le pagine di una scheda.
 pub(crate) struct Page {
     pub(crate) tab: u32,
+    /// L'ha aperta un'altra pagina.
+    is_opened: bool,
     shared: Rc<Shared>,
     /// C'è un'immagine nuova da disegnare.
     has_changed: Cell<bool>,
@@ -97,10 +107,12 @@ pub(crate) struct Page {
     request: Cell<Option<u32>>,
     /// Ultima azione dell'utente sulla pagina.
     acted: Cell<Option<Instant>>,
-    /// Pagina chiesta dal browser, finché Servo non la comincia, e quante volte si può ancora chiedere. Vedere [`Page::open`].
-    wanted: RefCell<Option<(Url, u32)>>,
+    /// Pagina chiesta dal browser, finché Servo non la comincia. Vedere [`Page::open`].
+    wanted: RefCell<Option<Wanted>>,
     /// La pagina mostrata, mentre se ne attende un'altra.
     leaving: RefCell<Option<Url>>,
+    /// L'utente torna a un'altra pagina della cronologia, che forse è ancora in memoria.
+    pub(crate) returning: Cell<bool>,
     /// Server dell'ultima pagina intera chiesta: le sue parti possono partire prima che il suo indirizzo cambi.
     coming: RefCell<Option<String>>,
     /// Testo da incollare, finché la pagina non ha gestito l'azione. In altri momenti non lo può leggere.
@@ -149,15 +161,17 @@ pub(crate) fn shorten(mut text: String, most: usize) -> String {
 }
 
 impl Page {
-    pub(crate) fn new(tab: u32, shared: Rc<Shared>) -> Self {
+    pub(crate) fn new(tab: u32, is_opened: bool, shared: Rc<Shared>) -> Self {
         Self {
             tab,
+            is_opened,
             shared,
             has_changed: Cell::new(false),
             request: Cell::new(None),
             acted: Cell::new(None),
             wanted: RefCell::default(),
             leaving: RefCell::default(),
+            returning: Cell::new(false),
             coming: RefCell::default(),
             pasted: RefCell::default(),
             pressed: Cell::new(None),
@@ -177,7 +191,11 @@ impl Page {
     /// Servo tralascia in silenzio una pagina chiesta mentre ne sta aprendo un'altra, e non dice quando ha rinunciato alla
     /// precedente. Per questo si chiede di nuovo con [`Page::insist`], finché non comincia.
     pub(crate) fn open(&self, view: &WebView, address: Url) {
-        *self.wanted.borrow_mut() = Some((address.clone(), ATTEMPTS));
+        *self.wanted.borrow_mut() = Some(Wanted {
+            address: address.clone(),
+            attempts: ATTEMPTS,
+            last: Instant::now(),
+        });
         if let Some(request) = self.request.take()
             && self.shared.resources().abandon(request)
         {
@@ -191,14 +209,18 @@ impl Page {
         self.wanted.borrow().is_some()
     }
 
-    /// Da chiamare ogni [`PAUSE`] mentre [`Page::is_waiting`]. Se la pagina è già cominciata, Servo tralascia la richiesta.
+    /// Da chiamare spesso mentre [`Page::is_waiting`]: ripete la richiesta ogni [`PAUSE`]. Se la pagina è già cominciata,
+    /// Servo la tralascia.
     pub(crate) fn insist(&self, view: &WebView) {
         let mut wanted = self.wanted.borrow_mut();
-        if let Some((address, attempts)) = &mut *wanted {
-            view.load(address.clone());
-            *attempts -= 1;
+        if let Some(wanted) = &mut *wanted
+            && wanted.last.elapsed() >= PAUSE
+        {
+            view.load(wanted.address.clone());
+            wanted.attempts -= 1;
+            wanted.last = Instant::now();
         }
-        wanted.take_if(|(_, attempts)| *attempts == 0);
+        wanted.take_if(|wanted| wanted.attempts == 0);
     }
 
     fn is_leaving(&self, address: &Url) -> bool {
@@ -207,7 +229,7 @@ impl Page {
 
     fn is_wanted(&self, address: &Url) -> bool {
         let wanted = self.wanted.borrow();
-        wanted.as_ref().is_some_and(|(wanted, _)| wanted == address)
+        wanted.as_ref().is_some_and(|wanted| wanted.address == *address)
     }
 
     /// Manda un evento di questa scheda.
@@ -267,7 +289,24 @@ impl Page {
         None
     }
 
-    fn ask(&self, load: WebResourceLoad) {
+    /// Chiede al browser se questa pagina di un sito può partire da qui.
+    fn visit(&self, view: Option<&WebView>, load: WebResourceLoad) {
+        // Con una pagina che l'ha aperta può scambiare messaggi, che non passano da un motore all'altro.
+        let is_free = !self.is_opened || view.is_some_and(|view| script::nova::is_free(view.id()));
+        let can_move = is_free && load.request.method == http::Method::GET;
+        let address = shorten(load.request.url.to_string(), MAX_ADDRESS);
+        let request = self.shared.resources().hold(load);
+        if let Some(request) = request {
+            self.request.set(Some(request));
+            self.send(&Event::Visit {
+                request,
+                address,
+                can_move,
+            });
+        }
+    }
+
+    fn ask(&self, view: Option<&WebView>, load: WebResourceLoad) {
         if load.request.is_for_main_frame && self.is_wanted(load.request.url.as_url()) {
             self.wanted.take();
         }
@@ -276,8 +315,7 @@ impl Page {
         if !load.request.url.as_str().starts_with(OWN) {
             let is_site = matches!(load.request.url.scheme(), "http" | "https");
             if load.request.is_for_main_frame && is_site {
-                let address = shorten(load.request.url.to_string(), MAX_ADDRESS);
-                self.send(&Event::Visit(address));
+                self.visit(view, load);
             }
             return;
         }
@@ -294,7 +332,7 @@ impl Page {
 
 impl ServoDelegate for Page {
     fn load_web_resource(&self, load: WebResourceLoad) {
-        self.ask(load);
+        self.ask(None, load);
     }
 }
 
@@ -376,6 +414,10 @@ impl WebViewDelegate for Page {
             // Il titolo può essere arrivato prima dell'indirizzo a cui appartiene, e se è uguale al precedente Servo non lo
             // annuncia.
             self.notify_page_title_changed(view.clone(), view.page_title());
+            // Una pagina rimasta in memoria è già intera, e Servo non lo dice.
+            if self.returning.take() {
+                self.send(&Event::Loaded);
+            }
         }
     }
 
@@ -387,6 +429,7 @@ impl WebViewDelegate for Page {
             LoadStatus::Started => {
                 // Le azioni sulla pagina di prima non valgono per questa.
                 self.acted.take();
+                self.returning.take();
                 self.send(&Event::Loading);
             }
             LoadStatus::HeadParsed => {}
@@ -413,7 +456,7 @@ impl WebViewDelegate for Page {
         self.shared.count.set(self.shared.count.get() + 1);
         self.send(&Event::Opened(tab));
         self.shared.opened.borrow_mut().push(Opened {
-            page: Rc::new(Self::new(tab, self.shared.clone())),
+            page: Rc::new(Self::new(tab, true, self.shared.clone())),
             request,
         });
     }
@@ -469,7 +512,7 @@ impl WebViewDelegate for Page {
             *self.coming.borrow_mut() = load.request.url.host_str().map(str::to_owned);
         }
         if let Some(load) = self.block(&view, load) {
-            self.ask(load);
+            self.ask(Some(&view), load);
         }
     }
 }

@@ -53,7 +53,8 @@ pub(crate) enum Stage {
 }
 
 pub(crate) struct Download {
-    pub(crate) number: u32,
+    /// Il motore che lo legge, e come lo chiama.
+    pub(crate) number: (u32, u32),
     host: String,
     pub(crate) name: String,
     length: Option<u64>,
@@ -81,7 +82,7 @@ pub(crate) enum Reception {
 impl Downloads {
     pub(crate) fn receive(
         &mut self,
-        number: u32,
+        number: (u32, u32),
         host: &str,
         name: &str,
         length: Option<u64>,
@@ -122,7 +123,7 @@ impl Downloads {
     }
 
     /// L'utente non lo vuole, o non lo vuole più. Restituisce il numero da dire al motore, se lo sta ancora leggendo.
-    pub(crate) fn drop_current(&mut self) -> Option<u32> {
+    pub(crate) fn drop_current(&mut self) -> Option<(u32, u32)> {
         let current = self.current.take()?;
         if let Stage::Asked = current.stage {
             self.refused = Some((current.host, Instant::now()));
@@ -131,7 +132,7 @@ impl Downloads {
     }
 
     /// Falso se il file è troppo lungo.
-    pub(crate) fn add(&mut self, number: u32, piece: &[u8]) -> bool {
+    pub(crate) fn add(&mut self, number: (u32, u32), piece: &[u8]) -> bool {
         let Some(current) = &mut self.current else {
             return true;
         };
@@ -143,7 +144,7 @@ impl Downloads {
     }
 
     /// Il motore ha finito.
-    pub(crate) fn finish(&mut self, number: u32, is_complete: bool) {
+    pub(crate) fn finish(&mut self, number: (u32, u32), is_complete: bool) {
         let current = self.current.as_mut();
         let Some(current) = current
             .filter(|current| current.number == number && matches!(current.stage, Stage::Arriving))
@@ -158,8 +159,16 @@ impl Downloads {
         }
     }
 
+    /// Il motore da cui arriva un file.
+    pub(crate) fn engine(&self) -> Option<u32> {
+        self.current.as_ref().map(|current| current.number.0)
+    }
+
     /// Il motore non c'è più.
-    pub(crate) fn lose(&mut self) {
+    pub(crate) fn lose(&mut self, engine: u32) {
+        if self.engine() != Some(engine) {
+            return;
+        }
         match &mut self.current {
             Some(current) if matches!(current.stage, Stage::Arriving) => {
                 current.content = Vec::new();

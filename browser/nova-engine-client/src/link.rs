@@ -183,7 +183,9 @@ impl Link {
             Command::Respond { request, .. } | Command::Part(request, _) => {
                 self.requests.contains(request)
             }
-            Command::Complete(request) | Command::Refuse(request) => self.requests.remove(request),
+            Command::Complete(request) | Command::Refuse(request) | Command::Go(request) => {
+                self.requests.remove(request)
+            }
             _ => true,
         };
         if !is_wanted {
@@ -238,7 +240,7 @@ impl Link {
                 }
                 return Ok(None);
             }
-            Event::Request { request, .. }
+            Event::Request { request, .. } | Event::Visit { request, .. }
                 if self.requests.len() >= MAX_REQUESTS || !self.requests.insert(request) =>
             {
                 return Err(Broken::Format);

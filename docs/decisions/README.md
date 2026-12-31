@@ -514,6 +514,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0363](0363-servizi-delle-applicazioni.md) | Servizi scritti da chi sviluppa, usati dalle applicazioni che li richiedono | Da rivedere |
 | [0364](0364-servizio-dei-file-piu-pronto.md) | Il servizio dei file serve solo chi chiede e ricorda ciò che ha appena letto | Da rivedere |
 | [0370](0370-web-shield.md) | Web Shield: tracciatori fermati dal motore, avvisi su nomi, password e file ingannevoli | Da rivedere |
+| [0371](0371-un-motore-per-ogni-sito.md) | Un motore isolato per ogni sito, con i soli cookie di quel sito | Da rivedere |
 | [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |
 | [0381](0381-nova-assistant.md) | NOVA Assistant esegue solo ciò che scrive l'utente | Da rivedere |
 | [0382](0382-riordino-delle-cartelle.md) | Un riordino sposta solo ciò che l'utente ha visto e confermato | Da rivedere |

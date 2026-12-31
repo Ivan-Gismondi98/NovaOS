@@ -83,7 +83,7 @@ Un programma chiama il kernel con `int 0x80`, su [ARM64](arm64.md#programmi) con
 
 ## Thread
 
-Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): il [motore di NOVA Browser](../browser/motore.md) ne riceve 112. I programmi Linux che dichiarano quanta memoria usano ne dividono 384 tra i propri processi, vedere la [decisione 0330](../decisions/0330-programmi-con-molti-thread.md). I processi che dividono le pagine con chi li avvia (`SHARE_PAGES`) possono averne quanti lui. Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
+Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): ogni [motore di NOVA Browser](../browser/motore.md) ne riceve 96. I programmi Linux che dichiarano quanta memoria usano ne dividono 384 tra i propri processi, vedere la [decisione 0330](../decisions/0330-programmi-con-molti-thread.md), e così NOVA Browser tra i suoi motori. I processi che dividono le pagine con chi li avvia (`SHARE_PAGES`) possono averne quanti lui. Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
 
 - **Lo stack lo crea il kernel**, anche più grande della memoria del processo, che conta solo la parte usata. Sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
 - **La fine si attende** con l'handle restituito all'avvio.

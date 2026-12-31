@@ -533,7 +533,9 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
-        Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserVideo) => 240,
+        Devices::Desktop(Script::Browser | Script::BrowserVideo) => 240,
+        // Quasi ogni sito attende un motore nuovo.
+        Devices::Desktop(Script::BrowserSites) => 900,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
         // Un consiglio arriva dopo un minuto di lavoro senza sosta.
@@ -982,7 +984,6 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
             Devices::Engine { is_real: true }
             | Devices::Desktop(
                 Script::Browser
-                | Script::BrowserSites
                 | Script::BrowserVideo
                 | Script::BrowserFaults
                 | Script::BrowserHistory
@@ -990,6 +991,8 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
                 | Script::Tools,
             ),
         ) => "2048",
+        // Più di un motore, uno per ogni sito.
+        Some(Devices::Desktop(Script::BrowserSites)) => "6144",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(
             Script::NaturalVoice | Script::SlowVoice | Script::Craft(_) | Script::ClaudeCode,
