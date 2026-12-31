@@ -268,6 +268,7 @@ impl WindowManager {
             is_maximized: window.is_maximized(),
             is_minimized: window.is_minimized,
             desktop: window.desktop,
+            scale: window.scale(),
             title: window.title,
         }
     }

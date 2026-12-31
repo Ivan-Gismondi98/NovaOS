@@ -1,3 +1,4 @@
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use nova_display_protocol::{
@@ -6,7 +7,7 @@ use nova_display_protocol::{
 };
 
 use crate::geometry::{sides, size};
-use crate::{Bounds, MemoryId, Style, WindowKey};
+use crate::{Bounds, DrawnTitle, MemoryId, Style, WindowKey};
 
 /// Zone cambiate conservate per una finestra; oltre si ridisegna tutta.
 const MAX_CHANGES: usize = 32;
@@ -59,6 +60,8 @@ pub struct Window {
     /// Ridotta a icona: resta aperta, ma non si vede.
     pub(crate) is_minimized: bool,
     pub(crate) title: Title,
+    /// Disegnato dalla scrivania, per questo titolo.
+    pub(crate) drawn_title: Option<Arc<DrawnTitle>>,
     pub(crate) minimum: Size,
     pub(crate) cursor: Cursor,
     /// Contenuto che si vuole ottenere, senza barra del titolo.
@@ -119,6 +122,7 @@ impl Window {
             desktop: 0,
             is_minimized: false,
             title,
+            drawn_title: None,
             minimum,
             cursor: Cursor::default(),
             target,
@@ -163,6 +167,16 @@ impl Window {
 
     pub fn title(&self) -> &str {
         self.title.as_str()
+    }
+
+    /// Il titolo come lo ha disegnato la scrivania, se lo ha fatto.
+    pub fn drawn_title(&self) -> Option<&Arc<DrawnTitle>> {
+        self.drawn_title.as_ref()
+    }
+
+    /// Ingrandimento dell'ultima configurazione.
+    pub(crate) fn scale(&self) -> Scale {
+        self.sent.map_or(Scale::NORMAL, |sent| sent.scale)
     }
 
     /// Occupa tutto lo spazio libero, o tutto lo schermo.

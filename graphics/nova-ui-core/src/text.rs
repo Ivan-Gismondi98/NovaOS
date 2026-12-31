@@ -125,6 +125,16 @@ fn has_no_spaces(character: char) -> bool {
             | '\u{20000}'..='\u{3ffff}')
 }
 
+/// Vero se il testo ha lettere cinesi, giapponesi o coreane, che i caratteri dell'interfaccia non hanno.
+#[must_use]
+pub fn has_east_asian(text: &str) -> bool {
+    let is_wide_form =
+        |character| matches!(character, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}');
+    text.chars().any(|character| {
+        has_no_spaces(character) || is_hangul(character) || is_wide_form(character)
+    })
+}
+
 fn is_hangul(character: char) -> bool {
     matches!(character, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7a3}')
 }

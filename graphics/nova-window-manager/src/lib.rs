@@ -28,6 +28,7 @@ mod manager;
 mod outbox;
 mod overview;
 mod sharing;
+mod title;
 mod window;
 
 mod tests;
@@ -37,6 +38,7 @@ pub use input::{Edges, Part, TitleAction, TitleButtons, TitleClicks};
 pub use manager::{Changed, MAX_CLIENTS, MAX_WINDOWS, Violation, WindowManager};
 pub use outbox::MAX_WAITING;
 pub use sharing::{NOTICE_TIME, Outgoing, PasteSource};
+pub use title::DrawnTitle;
 pub use window::{Content, Fill, Window};
 
 use nova_display_protocol::WindowId;

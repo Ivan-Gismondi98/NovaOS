@@ -132,6 +132,8 @@ impl Live {
             "cat prove/copia.txt" | "cat lettera.txt" => LETTER,
             "ls viaggio" => "北京.txt\n東京.txt\n서울.txt\n",
             "cat lingue.txt" => LANGUAGES,
+            // Come lo scenario `scritture-scrivania`: il programma cambia il titolo della finestra.
+            "cat titolo.txt" => "\x1b]0;旅行ノート 여행 臺北\x07",
             "touch vuoto.txt" => "touch: vuoto.txt: permesso negato\n",
             "rm lettera.txt" if !self.can_change => "rm: lettera.txt: permesso negato\n",
             "/applicazione/programma" => {

@@ -14,7 +14,8 @@ use nova_display_protocol::{
     Appearance, Button, Cargo, Configuration, Cursor, Damage, Denial, Desktops, Destination,
     EventKind, Image, Images, KeyboardLayout, Layout, Load, MAX_EVENTS, Margins, Message,
     Modifiers, Motion, News, Notification, Operation, Panel, Phase, Place, Point, Pointing,
-    Previews, Refusal, Request, Scale, Shortcut, Size, Slot, Speech, ThemeName, Title, WindowId,
+    Previews, Refusal, Request, Scale, Shortcut, Size, Slot, Speech, ThemeName, Title, TitleImage,
+    WindowId,
 };
 
 use crate::*;
@@ -3588,4 +3589,51 @@ fn a_second_screen_hides_only_its_title() {
     let window = manager.window(other).unwrap();
     assert_eq!(window.bounds(STYLE), LEFT);
     assert!(!visible(&manager).contains(&desktop.key(DOCK)));
+}
+
+#[test]
+fn only_the_desktop_draws_titles_and_only_the_current_one() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    program.show(&mut manager, 1);
+    let desktop = Program::desktop(&mut manager);
+    let known = news(&mut manager, desktop.client);
+    let opened = known.into_iter().find_map(|news| match news {
+        News::Open(window) => Some(window),
+        _ => None,
+    });
+    let opened = opened.unwrap();
+    let image = TitleImage {
+        number: opened.number,
+        title: opened.title,
+        scale: opened.scale,
+        width: 3,
+        height: 2,
+    };
+    let drawn = |manager: &WindowManager| {
+        let window = manager.windows().find(|window| !window.is_panel()).unwrap();
+        window.drawn_title().map(|drawn| drawn.coverage.clone())
+    };
+    let read = || vec![7; 6];
+    assert_eq!(
+        manager.draw_title(program.client, &image, read),
+        Err(Violation)
+    );
+    assert_eq!(
+        manager.draw_title(desktop.client, &image, || vec![7; 5]),
+        Err(Violation)
+    );
+    assert_eq!(drawn(&manager), None);
+    assert_eq!(manager.draw_title(desktop.client, &image, read), Ok(()));
+    assert_eq!(drawn(&manager), Some(vec![7; 6]));
+
+    // Lo stesso titolo resta, uno nuovo toglie l'immagine, e quella del vecchio arriva tardi.
+    program.ask(&mut manager, &Request::SetTitle(WindowId(1), opened.title));
+    assert_eq!(drawn(&manager), Some(vec![7; 6]));
+    let title = Title::new("Altro");
+    program.ask(&mut manager, &Request::SetTitle(WindowId(1), title));
+    assert_eq!(drawn(&manager), None);
+    let unused = || panic!("non serve");
+    assert_eq!(manager.draw_title(desktop.client, &image, unused), Ok(()));
+    assert_eq!(drawn(&manager), None);
 }
