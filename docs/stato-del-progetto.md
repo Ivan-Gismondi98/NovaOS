@@ -1,10 +1,10 @@
 # Stato del progetto
 
-A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 2:40**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
+A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un computer vuoto. Fotografia del **31 dicembre 2026, ore 3:20**; i numeri aggiornati sono sempre nel [README](../README.md#avanzamento), l'elenco completo in [avanzamento](avanzamento.md).
 
 ## In breve
 
-- **41,2% fatto.** Su 365 voci, 8 sono complete, 297 funzionano solo in QEMU e valgono metà, 60 sono da fare.
+- **41,4% fatto.** Su 366 voci, 8 sono complete, 300 funzionano solo in QEMU e valgono metà, 58 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -17,16 +17,16 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 4 | Processori, interrupt e timer | 37% |
 | 5 | Thread, processi e scheduler | 50% |
 | 6 | Comunicazione e servizi isolati | 50% |
-| 7 | Driver e dispositivi virtuali | 42% |
+| 7 | Driver e dispositivi virtuali | 43% |
 | 8 | Archiviazione e filesystem | 47% |
 | 9 | Servizi di base, identità e sicurezza | 43% |
 | 10 | Rete | 37% |
 | 11 | Audio | 42% |
 | 12 | Schermo, finestre e input | 35% |
 | 13 | Desktop e applicazioni | 46% |
-| 14 | Pacchetti e aggiornamenti | 39% |
+| 14 | Pacchetti e aggiornamenti | 42% |
 | 14B | Compatibilità con Linux | 37% |
-| 15 | Installazione, riparazione e copie | 43% |
+| 15 | Installazione, riparazione e copie | 44% |
 | 16 | Browser e password | 40% |
 | 17 | AI facoltativa | 38% |
 | 18 | ARM64 | 31% |

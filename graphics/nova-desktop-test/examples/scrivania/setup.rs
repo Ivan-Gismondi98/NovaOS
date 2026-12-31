@@ -422,7 +422,10 @@ pub(crate) fn install_without_uefi(output: &Path) -> Outcome<String> {
     room.click("Cancella e installa")?;
     // Una chiavetta USB 2.0 si legge lentamente.
     room.line("attendi-con-calma NOVA OS installato: 1.0.0");
-    room.world.borrow_mut().news.push_back(News::Installed([1, 0, 0]));
+    room.world
+        .borrow_mut()
+        .news
+        .push_back(News::Installed([1, 0, 0]));
     room.look("installato")?;
     room.click("Riavvia")?;
     if room.world.borrow().end != Some(End::Restart) {

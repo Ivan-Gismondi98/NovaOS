@@ -582,9 +582,7 @@ fn trouble(error: nova_recovery::Error) -> Trouble {
             nova_installer::Error::Size
             | nova_installer::Error::Table
             | nova_installer::Error::Shared,
-        ) => {
-            Trouble::NotAllowed
-        }
+        ) => Trouble::NotAllowed,
         Error::Disk | Error::Install(_) => Trouble::Disk,
     }
 }
