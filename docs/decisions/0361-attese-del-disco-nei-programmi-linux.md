@@ -28,6 +28,7 @@ Si aggiungeva un difetto del filesystem: svuotare un file di 500 MB fermava il s
 - Un programma con un thread solo segue la strada di prima, che richiede un passaggio in meno.
 - Per ogni cartella concessa possono essere in viaggio sei richieste, di cui due con contenuti. Il servizio risponde nello stesso ordine.
 - Una lettura o scrittura che usa la posizione del file la sposta subito, e la corregge se trasferisce meno. Così due thread che scrivono nello stesso file non si sovrascrivono.
+- Da quando una chiamata deve attendere, ciò che resta da eseguire non cambia più nulla. All'inizio non era così: la posizione poteva avanzare due volte, e un file grande scritto con più chiamate restava con un buco di zeri (corretto il 31 dicembre 2026).
 - Come su Linux, un segnale non interrompe l'attesa del disco.
 - `rsext4` libera insieme i blocchi vicini, con un solo controllo della mappa: vedere [`rsext4-0013`](../../third_party/README.md).
 
@@ -40,6 +41,7 @@ Si aggiungeva un difetto del filesystem: svuotare un file di 500 MB fermava il s
 ## Verifica
 
 - Scenario `linux-thread`: mentre un thread scrive 1 MB con una sola chiamata, un altro ne esegue più di mille. Prima ne eseguiva una. Sei thread insieme creano, scrivono, leggono, accorciano, spostano, elencano ed eliminano file, e scrivono in uno comune senza perdere righe.
+- Nello stesso scenario, un file da 2 MB scritto e riletto a pezzi, anche da una copia del file aperto e in fondo: dopo ogni chiamata la posizione è quella attesa e il contenuto non cambia.
 - Brave in QEMU, senza KVM, mentre un altro programma scrive 500 MB alla volta sullo stesso disco. Dal tasto all'immagine sullo schermo:
 
 | | Prima | Dopo |
