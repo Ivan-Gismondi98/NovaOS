@@ -86,7 +86,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | Network Performance Engine | 10 | 0,12 |
 | Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
 | Suoni di sospensione e risveglio, parte dei 9 eventi mancanti | 11 | 0,07 per tutti e 9 |
-| Testi cinesi, giapponesi e coreani, e la loro scrittura | 13 | 0,06 ciascuna |
+| Testi cinesi, giapponesi e coreani in titoli, scrivania e terminale, e la loro scrittura | 13 | 0,06 ciascuna |
 
 ### Serve un computer fisico
 

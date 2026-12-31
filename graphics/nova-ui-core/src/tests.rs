@@ -196,6 +196,25 @@ fn long_text_wraps_or_is_shortened() {
         texts(Node::text(long, TextRole::Body).width(Length::Fill)),
         ["Servizio au…"]
     );
+    // Dodici caratteri per riga. Mai una virgola, un punto o una parentesi chiusa all'inizio, né una aperta alla fine.
+    let paragraph = |text| texts(Node::paragraph(text, TextRole::Body));
+    assert_eq!(
+        paragraph("NOVA 日本語中国語字、漢字と仮名（かな）の文章。"),
+        ["NOVA 日本語中国語", "字、漢字と仮名（かな）の", "文章。"]
+    );
+    assert_eq!(
+        paragraph("一二三四五六七八九十一（二"),
+        ["一二三四五六七八九十一", "（二"]
+    );
+    // In coreano si va a capo tra le parole, finché entrano.
+    assert_eq!(
+        paragraph("한국어로 문장을 쓰는 시험입니다"),
+        ["한국어로 문장을 쓰는", "시험입니다"]
+    );
+    assert_eq!(
+        paragraph("가나다라마바사아자차카타파하"),
+        ["가나다라마바사아자차카타", "파하"]
+    );
 }
 
 #[test]

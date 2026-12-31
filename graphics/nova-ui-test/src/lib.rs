@@ -9,6 +9,7 @@ pub mod script;
 pub mod settings;
 pub mod steps;
 pub mod tour;
+pub mod writings;
 
 use nova_display_protocol::Modifiers;
 use nova_preferences::Preferences;

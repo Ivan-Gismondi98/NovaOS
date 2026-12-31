@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nova-theme = { path = "../nova-theme" }
+unicode-linebreak = "=0.1.5"
 
 [lints]
 workspace = true

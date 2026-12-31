@@ -61,6 +61,7 @@ mod vm;
 mod volume;
 mod wifi;
 mod windows;
+mod writings;
 
 use std::process::ExitCode;
 

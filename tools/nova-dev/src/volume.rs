@@ -20,7 +20,7 @@ use crate::desktop::Script;
 use crate::std_library;
 use crate::{
     Error, cargo, claude_code, crafts, disk, engine, image, intelligence, known_cards, linux,
-    local_store, natural_voice, package, refresh, repository, sdk,
+    local_store, natural_voice, package, refresh, repository, sdk, writings,
 };
 
 const MIB: u64 = 1 << 20;
@@ -822,6 +822,16 @@ pub(crate) fn create_fonts(
         }
         fs::write(output, data)?;
     }
+    create_with_desktop(directory, programs, "prova-pacchetti", architecture)
+}
+
+/// Come [`create_applications`], con i caratteri cinesi, giapponesi e coreani e un'applicazione che li usa.
+pub(crate) fn create_writings(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
+    writings::install(&content_path(directory), find(programs, "prova-scritture")?)?;
     create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
@@ -3129,6 +3139,12 @@ pub(crate) fn reference_preferences(arguments: &[&str]) -> Result<(), Error> {
 /// L'applicazione di prova dei componenti, per Linux.
 pub(crate) fn reference_components(arguments: &[&str]) -> Result<(), Error> {
     graphics_command(arguments, &["--package", "nova-ui-test"])
+}
+
+/// Come [`reference_components`], per la finestra con testi cinesi, giapponesi e coreani.
+pub(crate) fn reference_writings(arguments: &[&str]) -> Result<(), Error> {
+    let options = ["--package", "nova-ui-test", "--bin", "nova-writings-test"];
+    graphics_command(arguments, &options)
 }
 
 /// Da indicare prima di preparare una macchina che non può sospendersi: la scrivania non offre il comando.

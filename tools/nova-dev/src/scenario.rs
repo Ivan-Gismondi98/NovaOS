@@ -143,6 +143,8 @@ pub(crate) enum Devices {
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
     Components,
+    /// Un'applicazione con testi cinesi, giapponesi e coreani, e i loro caratteri installati.
+    Writings,
     /// Come [`Self::Windows`], con un programma di accesso, due finestre fatte di componenti e un riavvio.
     Preferences,
     /// Come [`Self::Interaction`], con la vera sessione, la scrivania e due applicazioni installate.
@@ -311,6 +313,7 @@ impl Devices {
                 | Self::Packages
                 | Self::Applications
                 | Self::Fonts
+                | Self::Writings
                 | Self::LinuxApplications
                 | Self::LinuxTools(_)
                 | Self::LinuxSound(_)
@@ -2456,6 +2459,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Una sola copia per tutte le applicazioni",
             "Caratteri aggiornati",
             "Caratteri rimossi, ma non a chi li stava usando",
+            "Scrivania terminata: exit code: 0",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "scritture",
+        description: "testi cinesi, giapponesi e coreani in una finestra, con i caratteri installati",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Writings,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scritture pronte",
+            "Testi cinesi, giapponesi e coreani mostrati",
             "Scrivania terminata: exit code: 0",
             KERNEL_FINISHED,
         ],
@@ -6361,6 +6382,7 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     volume::reference_windows("schermate", &["build"])?;
     volume::reference_windows("interazione", &["build"])?;
     volume::reference_windows("riservatezza", &["build"])?;
+    volume::reference_writings(&["build"])?;
     let run = |scenario: &Scenario| -> Result<String, Error> {
         vm::boot(options, scenario, &builder.create(scenario)?)
     };
